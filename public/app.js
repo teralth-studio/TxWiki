@@ -184,8 +184,9 @@ async function brandFormDialog(settings) {
     const result = await settledSweetAlert({
       ...settings,
       html: savedBody || settings.html,
-      didOpen: popup => {
-        if (!savedBody) settings.didOpen?.(popup);
+      // didOpen is deferred: initialize before a user can edit or submit the form.
+      willOpen: popup => {
+        if (!savedBody) settings.willOpen?.(popup);
         const body = Swal.getHtmlContainer();
         body.dataset.brandDialog = 'true';
         body.addEventListener('brand-icon-picker', event => {
@@ -202,6 +203,7 @@ async function brandFormDialog(settings) {
           selection = null;
         }
       },
+      didOpen: popup => { if (!savedBody) settings.didOpen?.(popup); },
     });
     if (!picker) return result;
     let name = '';
@@ -209,7 +211,7 @@ async function brandFormDialog(settings) {
       title: t('Elegir ícono', 'Choose icon'), html: picker.grid,
       showConfirmButton: false, showCancelButton: true,
       cancelButtonText: t('Cancelar', 'Cancel'),
-      didOpen: () => {
+      willOpen: () => {
         Swal.getHtmlContainer().onclick = event => {
           const button = event.target.closest('[data-icon-name]');
           if (button) { name = button.dataset.iconName; Swal.close(); }
@@ -257,7 +259,7 @@ function bindBrandFields(root, prefix, { onChange = () => {}, upload = uploadBra
       await settledSweetAlert({
         title: t('Elegir ícono', 'Choose icon'), html: grid, showConfirmButton: false,
         showCancelButton: true, cancelButtonText: t('Cancelar', 'Cancel'),
-        didOpen: () => { Swal.getHtmlContainer().onclick = event => {
+        willOpen: () => { Swal.getHtmlContainer().onclick = event => {
           const button = event.target.closest('[data-icon-name]');
           if (button) { choose(button.dataset.iconName); Swal.close(); }
         }; },
@@ -3171,7 +3173,7 @@ async function navigationItemModal(isSpace, item, save) {
     title, width: 'min(640px, 94vw)', showCancelButton: true, reverseButtons: true,
     cancelButtonText: t('Cancelar', 'Cancel'), confirmButtonText: t('Guardar', 'Save'),
     html: `<form class="navigation-modal"><div class="navigation-field-pair"><label><span class="admin-label">${t('División de idioma','Language division')}</span><select id="navigationLanguage" class="settings-input">${languages.map(code => `<option value="${esc(code)}" ${code === focusLanguage ? 'selected' : ''}>${esc(navigationLanguageName(code))}</option>`).join('')}</select></label><label><span class="admin-label">${isSpace ? t('Título del espacio','Space title') : t('Título','Title')}</span><input class="settings-input" id="navigationTitle" maxlength="${isSpace ? 120 : 80}" value="${esc(titles[focusLanguage] || '')}"></label></div>${isSpace ? routeField + brand : brand + routeField}</form>`,
-    didOpen: popup => {
+    willOpen: popup => {
       form = $('.navigation-modal', popup);
       const language = $('#navigationLanguage', form), input = $('#navigationTitle', form), route = $('#navigationRoute', form);
       input.oninput = () => { titles[language.value] = input.value; };
@@ -6348,7 +6350,7 @@ function runEditorAdvancedTool(tool, content) {
       showConfirmButton: false,
       showCloseButton: true,
       customClass: { popup: 'wiki-swal-popup editor-swal-popup' },
-      didOpen: popup => {
+      willOpen: popup => {
         popup.querySelectorAll('[data-symbol]').forEach(button => {
           button.onclick = () => {
             content.focus();
@@ -6386,7 +6388,7 @@ function runEditorAdvancedTool(tool, content) {
       showConfirmButton: false,
       showCloseButton: true,
       customClass: { popup: 'wiki-swal-popup editor-swal-popup' },
-      didOpen: popup => {
+      willOpen: popup => {
         const apply = (color) => {
           content.focus();
           restoreSavedSelection();
@@ -6447,7 +6449,7 @@ function runEditorAdvancedTool(tool, content) {
         confirmButton: 'primary-button',
         cancelButton: 'secondary-button',
       },
-      didOpen: () => {
+      willOpen: () => {
         const mode = Swal.getPopup().querySelector('[data-image-mode]');
         mode.onchange = () => {
           Swal.getPopup().querySelector('.image-url-field').hidden = mode.value !== 'url';
@@ -7480,7 +7482,8 @@ async function promptSpoilerTitle(value = '') {
     },
     confirmButtonText: t('Guardar', 'Save'),
     cancelButtonText: t('Cancelar', 'Cancel'),
-    didOpen: (popup) => {
+    focusConfirm: false,
+    willOpen: (popup) => {
       const input = popup.querySelector('[data-spoiler-title]');
       if (!input) throw new Error('Spoiler title field was not found.');
       input.value = value;
@@ -7567,7 +7570,7 @@ async function runEditorCommand(command, content) {
         confirmButtonText: t('Insertar', 'Insert'),
         cancelButtonText: t('Cancelar', 'Cancel'),
         focusConfirm: false,
-        didOpen: (popup) => {
+        willOpen: (popup) => {
           const select = popup.querySelector('select[data-editor-field="language"]');
           if (!select) return;
           const wrapper = document.createElement('div'), trigger = document.createElement('button'), list = document.createElement('div');
@@ -7850,7 +7853,7 @@ async function categoriesTab(root) {
         cancelButton: 'secondary-button',
       },
       focusConfirm: false,
-      didOpen: () => {
+      willOpen: () => {
         const form = Swal.getHtmlContainer(),
           language = $('#newCategoryLanguage', form),
           name = $('#newCategoryName', form),

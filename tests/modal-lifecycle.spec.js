@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'node:path';
+import { delaySweetAlertDidOpen } from './helpers/sweetalert.js';
 
 let server, origin;
 test.beforeAll(async () => {
@@ -20,6 +21,7 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
       localStorage.setItem('wiki-theme', theme);
       document.cookie = 'teralth_cookie_consent=accepted; path=/';
     }, theme);
+    await delaySweetAlertDidOpen(page);
     const errors = [], categories = [], spaces = [{ slug: 'main', name: 'Documentation', titles: { en: 'Documentation' }, icon: 'none' }];
     page.on('pageerror', error => errors.push(error.message));
     let writes = 0, rejectNext = false, holdNext = false, releaseWrite;

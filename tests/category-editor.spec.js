@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'node:path';
+import { delaySweetAlertDidOpen } from './helpers/sweetalert.js';
 
 let server, origin;
 const image = '/media/abcdefghijklmnop.webp';
@@ -16,6 +17,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { if (server) await new Promise(resolve => server.close(resolve)); });
 
 for (const theme of ['light', 'dark']) test(`categories create and edit preserve translations and all three brand modes in ${theme}`, async ({ page }) => {
+  await delaySweetAlertDidOpen(page);
   await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
   const categories = [], requests = [];
   let rejectParent = false;

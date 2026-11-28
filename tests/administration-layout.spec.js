@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'path';
+import { delaySweetAlertDidOpen } from './helpers/sweetalert.js';
 
 let server;
 let origin;
@@ -53,8 +54,9 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-for (const tool of ['special-chars', 'text-color', 'highlight']) {
+for (const tool of ['special-chars', 'text-color', 'highlight', 'image']) {
   test(`editor ${tool} dialog binds controls on its first opening`, async ({ page }) => {
+    await delaySweetAlertDidOpen(page);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${origin}/admin/pages`);
@@ -68,10 +70,14 @@ for (const tool of ['special-chars', 'text-color', 'highlight']) {
       const value = await symbol.getAttribute('data-symbol');
       await symbol.click();
       await expect(page.locator('#editContent')).toContainText(value);
+    } else if (tool === 'image') {
+      await popup.locator('[data-image-mode]').selectOption('upload');
+      await expect(popup.locator('[data-image-file]')).toBeVisible();
+      await popup.locator('.swal2-cancel').click();
     } else await popup.locator('[data-color]').first().click();
     await expect(page.locator('.swal2-container')).toHaveCount(0);
     await page.locator(`[data-command="${tool}"]`).click();
-    await popup.locator('.swal2-close').click();
+    await popup.locator(tool === 'image' ? '.swal2-cancel' : '.swal2-close').click();
     await expect(page.locator('.swal2-container')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
@@ -360,6 +366,7 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
 }
 
 test('admin connections render masked configuration and login lists configured providers', async ({ page }) => {
+  await delaySweetAlertDidOpen(page);
   await page.route('**/api/admin/connections', route => route.fulfill({ json: {
     connections: [{ provider: 'google', clientId: 'public-client-id', redirectUri: 'https://wiki.test/auth/oauth/google/callback' }],
     providers: [{ provider: 'google', name: 'Google', redirectUri: 'https://wiki.test/auth/oauth/google/callback' }],
@@ -495,6 +502,7 @@ for (const [theme, expected] of [['light', 'rgb(229, 229, 229)'], ['dark', 'rgb(
   });
 
   test('spoiler title input aligns with the code block format field', async ({ page }) => {
+    await delaySweetAlertDidOpen(page);
     await page.goto(`${origin}/admin/pages`);
     await page.locator('#pageRows .edit-page').click();
     await page.locator('#editContent').click();
@@ -502,6 +510,9 @@ for (const [theme, expected] of [['light', 'rgb(229, 229, 229)'], ['dark', 'rgb(
     const spoilerDialog = page.locator('.editor-swal-popup:visible'),
       spoilerInput = spoilerDialog.locator('[data-spoiler-title]');
     await expect(spoilerInput).toBeVisible();
+    await spoilerInput.fill('Title typed before didOpen');
+    await expect(spoilerDialog).toHaveAttribute('data-test-did-open-settled', 'true');
+    await expect(spoilerInput).toHaveValue('Title typed before didOpen');
     const inputBox = await spoilerInput.boundingBox();
     const spoilerCancel = spoilerDialog.locator('.swal2-cancel');
     await spoilerCancel.click();
