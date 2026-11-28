@@ -137,6 +137,14 @@ function hasExactKeys(value, keys) {
   );
 }
 
+function invalidFileRecord(file, index, reason, installation = false) {
+  // Only expose the signed manifest's bounded relative name, never server paths
+  // or file contents. JSON quoting escapes control characters in diagnostics.
+  const name = typeof file?.path === 'string' ? JSON.stringify(file.path.slice(0, 240)) : '(missing path)';
+  const section = installation ? 'installation' : 'update';
+  return new UpdateError(`Invalid ${section} file list: entry #${index + 1} ${name}: ${reason}.`);
+}
+
 function parseUpdatePublicKey(value) {
   const text = String(value).trim();
   if (text.startsWith('-----BEGIN')) return crypto.createPublicKey(text.replaceAll('\\n', '\n'));
@@ -205,15 +213,16 @@ function validateManifest(manifest, entries) {
 
   const expected = new Set([manifestName, signatureName, publicKeyName]);
   const filePaths = new Set();
-  for (const file of manifest.files) {
+  for (const [index, file] of manifest.files.entries()) {
+    if (!hasExactKeys(file, ['path', 'sha256']))
+      throw invalidFileRecord(file, index, 'expected only path and sha256');
     const normalizedPath = typeof file.path === 'string' ? file.path.toLowerCase() : '';
-    if (
-      !hasExactKeys(file, ['path', 'sha256']) ||
-      !safeFilePath(file.path) ||
-      !/^[a-f0-9]{64}$/.test(file.sha256) ||
-      filePaths.has(normalizedPath)
-    )
-      throw new UpdateError('La lista de archivos del paquete no es válida.');
+    if (!safeFilePath(file.path))
+      throw invalidFileRecord(file, index, 'path is unsafe or unsupported by this updater');
+    if (typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256))
+      throw invalidFileRecord(file, index, 'invalid SHA-256 digest');
+    if (filePaths.has(normalizedPath))
+      throw invalidFileRecord(file, index, 'duplicate path (case-insensitive)');
     filePaths.add(normalizedPath);
     expected.add(`files/${file.path}`);
   }
@@ -239,15 +248,16 @@ function validateManifest(manifest, entries) {
   }
 
   const installationPaths = new Set();
-  for (const file of manifest.installation || []) {
+  for (const [index, file] of (manifest.installation || []).entries()) {
+    if (!hasExactKeys(file, ['path', 'sha256']))
+      throw invalidFileRecord(file, index, 'expected only path and sha256', true);
     const normalizedPath = typeof file.path === 'string' ? file.path.toLowerCase() : '';
-    if (
-      !hasExactKeys(file, ['path', 'sha256']) ||
-      !safeInstallationPath(file.path) ||
-      !/^[a-f0-9]{64}$/.test(file.sha256) ||
-      installationPaths.has(normalizedPath)
-    )
-      throw new UpdateError('La lista de archivos de instalación no es válida.');
+    if (!safeInstallationPath(file.path))
+      throw invalidFileRecord(file, index, 'path is unsafe or unsupported by this updater', true);
+    if (typeof file.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(file.sha256))
+      throw invalidFileRecord(file, index, 'invalid SHA-256 digest', true);
+    if (installationPaths.has(normalizedPath))
+      throw invalidFileRecord(file, index, 'duplicate path (case-insensitive)', true);
     installationPaths.add(normalizedPath);
     expected.add(file.path);
   }

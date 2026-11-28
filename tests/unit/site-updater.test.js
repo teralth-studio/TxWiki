@@ -135,12 +135,43 @@ test('signed update packages reject invalid signatures, unsafe paths, and change
     const unsafeArchive = await writePackage(directory, unsafe);
     await assert.rejects(
       verifyUpdatePackage(unsafeArchive.file, unsafeArchive.publicKey),
-      /lista de archivos del paquete no es válida/,
+      /Invalid update file list: entry #1 .*outside\.js.*unsafe or unsupported/,
     );
 
     const altered = await writePackage(directory, manifest, { 'files/public/app.js': 'changed' });
     await assert.rejects(verifyUpdatePackage(altered.file, altered.publicKey), /verificación del archivo/);
   });
+});
+
+test('manifest errors identify the entry and cause without crashing on malformed records', async () => {
+  await temporaryDirectory(async directory => {
+    const hash = digest('safe');
+    const base = { format: 'teralth-wiki-update-v1', id: 'diagnostics', version: '2.0.1', migrations: [] };
+    const cases = [
+      { files: [null], expected: /entry #1 .*missing path.*expected only path and sha256/ },
+      { files: [{ path: 'public/app.js', sha256: hash, extra: true }], expected: /entry #1 "public\/app\.js".*expected only path and sha256/ },
+      { files: [{ path: 'public/app.js', sha256: 'invalid' }], expected: /entry #1 "public\/app\.js".*invalid SHA-256/ },
+      { files: [{ path: 'scripts/Example.js', sha256: hash }, { path: 'scripts/example.js', sha256: hash }], expected: /entry #2 .*duplicate path/ },
+      { files: [{ path: 'public/app.js', sha256: hash }], installation: [null], expected: /Invalid installation file list: entry #1 .*missing path/ },
+    ];
+    for (const { expected, ...records } of cases) {
+      const archive = await writePackage(directory, { ...base, ...records });
+      await assert.rejects(verifyUpdatePackage(archive.file, archive.publicKey), error => {
+        assert.ok(error instanceof UpdateError);
+        assert.equal(error.status, 400);
+        assert.match(error.message, expected);
+        assert.ok(!error.message.includes(directory));
+        return true;
+      });
+    }
+  });
+});
+
+test('the updater permits the 2.0.1 public assets while retaining a restricted path policy', () => {
+  for (const file of ['public/oauth-complete.js', 'public/profile-ui.js', 'public/error-screen.js', 'public/errors.css', 'public/buttons.css', 'public/errors/404.html', 'public/errors/500.html', 'public/errors/README.txt'])
+    assert.equal(safeFilePath(file), true, file);
+  for (const file of ['public/unknown.js', 'public/errors/404.js', 'public/errors/200.html', 'public/errors/../server.js', '.env', 'package.json'])
+    assert.equal(safeFilePath(file), false, file);
 });
 
 test('updates admin status handles an empty update history and populated history', async () => {
