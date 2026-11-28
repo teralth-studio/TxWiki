@@ -13,6 +13,7 @@ const scripts = new Map([
   ['/error-screen.js', 'error-screen.js'],
   ['/profile-ui.js', 'profile-ui.js'],
   ['/oauth-complete.js', 'oauth-complete.js'],
+  ['/theme-bootstrap.js', 'theme-bootstrap.js'],
   ['/app.js', 'app.js'],
   ['/admin-updates.js', 'admin-updates.js'],
   ['/maintenance.js', 'maintenance.js'],

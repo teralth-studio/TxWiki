@@ -46,6 +46,21 @@ test('application bundle initializes the updates module before the app code', ()
   assert.equal(context.window.appSawUpdates, 'function');
 });
 
+test('theme bootstrap is external and applies the saved light theme', () => {
+  const root = path.join(__dirname, '..', '..');
+  const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'public', 'theme-bootstrap.js'), 'utf8');
+  assert.match(html, /<script src="\/theme-bootstrap\.js"><\/script>/);
+  assert.doesNotMatch(html, /<script\b(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i);
+
+  const classes = new Set();
+  vm.runInNewContext(source, {
+    localStorage: { getItem: key => key === 'wiki-theme' ? 'light' : null },
+    document: { documentElement: { classList: { add: value => classes.add(value) } } },
+  });
+  assert.ok(classes.has('theme-light'));
+});
+
 test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded', async () => {
   const app = express();
   app.use(publicScripts);
@@ -931,6 +946,7 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       ['/admin-updates.js', 'admin-updates.js'],
       ['/maintenance.js', 'maintenance.js'],
       ['/installer.js', 'installer.js'],
+      ['/theme-bootstrap.js', 'theme-bootstrap.js'],
       ['/vendor/sweetalert/sweetalert2.all.min.js', path.join('vendor', 'sweetalert', 'sweetalert2.all.min.js')]
     ]) {
       const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8');
