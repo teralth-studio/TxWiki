@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { loginDetails } = require('../../scripts/login-details');
-const { credentialBinding } = require('../../scripts/session-security');
+const { credentialBinding, persistAuthenticatedSession, PERSISTENT_COOKIE_MS } = require('../../scripts/session-security');
 
 const chromeWindows = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 const safariMac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
@@ -51,15 +51,17 @@ test('ordinary password login passes the request to its success notification', a
     verifyCaptcha: async () => true, query: async () => [user], bcrypt: { compare: async () => true },
     Buffer, DUMMY_HASH: 'dummy', token: () => 'csrf', userView: value => ({ id: value.id }),
     credentialBinding,
+    persistAuthenticatedSession,
     notifySuccessfulLogin: (value, req) => { notification = { value, req }; },
   });
   const req = { body: { email: 'person', password: 'correct' }, session: {} };
-  req.session.regenerate = done => { req.session = { save: callback => callback() }; done(); };
+  req.session.regenerate = done => { req.session = { cookie: {}, save: callback => callback() }; done(); };
   let response, failure;
   await handler(req, { json: value => { response = value; } }, error => { failure = error; });
   assert.equal(failure, undefined);
   assert.equal(response.user.id, user.id);
   assert.equal(req.session.credentialBinding, credentialBinding(user.id, user.password_hash));
+  assert.equal(req.session.cookie.maxAge, PERSISTENT_COOKIE_MS);
   assert.equal(notification.value, user);
   assert.equal(notification.req, req);
 });

@@ -3,10 +3,10 @@ const { test } = require('node:test');
 const express = require('express');
 const session = require('express-session');
 const {
-  SESSION_ABSOLUTE_MS,
-  SESSION_IDLE_MS,
-  enforceAbsoluteSessionLifetime,
-  rejectLegacySessions,
+  ANONYMOUS_SESSION_MS,
+  PERSISTENT_COOKIE_MS,
+  persistAuthenticatedSession,
+  refreshAuthenticatedSession,
 } = require('../../scripts/session-security');
 const { createSiteRateLimiter } = require('../../scripts/site-rate-limit');
 
@@ -17,101 +17,54 @@ async function listen(app) {
 }
 
 function close(server) {
+  server.closeAllConnections();
   return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 
-test('sessions roll for 30 minutes, expire server-side, and discard legacy sessions', async () => {
-  const app = express();
-  const store = new session.MemoryStore();
-  app.use(session({
-    name: 'test.sid',
-    secret: 'integration-test-secret-not-used-in-production',
-    store,
-    resave: false,
-    saveUninitialized: false,
-    rolling: true,
-    cookie: { httpOnly: true, sameSite: 'strict', maxAge: SESSION_IDLE_MS }
-  }));
-  app.use(rejectLegacySessions);
-  app.use(enforceAbsoluteSessionLifetime);
+test('authenticated sessions persist beyond old idle and absolute limits, renew cookies and revoke on logout', async () => {
+  const app = express(), store = new session.MemoryStore();
+  app.use(session({ name: 'teralth.sid', secret: 'integration-test-secret-not-used-in-production', store,
+    resave: false, saveUninitialized: false, rolling: true,
+    cookie: { httpOnly: true, sameSite: 'strict', maxAge: ANONYMOUS_SESSION_MS } }));
+  app.use(refreshAuthenticatedSession);
   app.post('/login', (req, res) => {
     req.session.regenerate(error => {
       if (error) return res.sendStatus(500);
       req.session.user = { id: 1 };
-      return res.json({ id: req.sessionID });
+      persistAuthenticatedSession(req.session);
+      res.json({ id: req.sessionID });
     });
   });
   app.get('/private', (req, res) => res.sendStatus(req.session?.user ? 204 : 401));
-  const server = await listen(app);
-  const url = `http://127.0.0.1:${server.address().port}`;
+  app.post('/logout', (req, res) => req.session.destroy(error => error ? res.sendStatus(500) : res.clearCookie('teralth.sid').sendStatus(204)));
+  const server = await listen(app), url = `http://127.0.0.1:${server.address().port}`;
   try {
-    assert.equal(SESSION_IDLE_MS, 1800000);
-    const login = await fetch(url + '/login', { method: 'POST' });
-    const id = (await login.json()).id;
-    const cookieHeader = login.headers.get('set-cookie');
-    assert.match(cookieHeader, /HttpOnly/i);
-    assert.match(cookieHeader, /SameSite=Strict/i);
-    const cookie = cookieHeader.split(';')[0];
-    const privateResponse = await fetch(url + '/private', { headers: { cookie } });
-    assert.equal(privateResponse.status, 204);
-    assert.ok(privateResponse.headers.get('set-cookie'));
+    const login = await fetch(url + '/login', { method: 'POST' }), id = (await login.json()).id;
+    const header = login.headers.get('set-cookie'), cookie = header.split(';')[0];
+    assert.match(header, /HttpOnly/i); assert.match(header, /SameSite=Strict/i);
+    assert.ok(Date.parse(header.match(/Expires=([^;]+)/i)[1]) > Date.now() + 399 * 86400000);
     const stored = JSON.parse(store.sessions[id]);
-    assert.equal(stored.cookie.originalMaxAge, SESSION_IDLE_MS);
-    assert.ok(stored.authenticatedAt);
-    assert.equal(Date.now() - stored.authenticatedAt < SESSION_ABSOLUTE_MS, true);
-    stored.cookie.expires = new Date(Date.now() - 1).toISOString();
+    assert.ok(Math.abs(stored.cookie.originalMaxAge - PERSISTENT_COOKIE_MS) < 10);
+    stored.authenticatedAt = Date.now() - 60 * 86400000;
+    // A still-valid legacy cookie is upgraded instead of logging the user out.
+    stored.cookie.originalMaxAge = ANONYMOUS_SESSION_MS;
+    stored.cookie.expires = new Date(Date.now() + ANONYMOUS_SESSION_MS).toISOString();
     store.sessions[id] = JSON.stringify(stored);
+    const response = await fetch(url + '/private', { headers: { cookie } });
+    assert.equal(response.status, 204);
+    assert.ok(Date.parse(response.headers.get('set-cookie').match(/Expires=([^;]+)/i)[1]) > Date.now() + 399 * 86400000);
+    assert.equal((await fetch(url + '/private')).status, 401);
+    assert.equal((await fetch(url + '/logout', { method: 'POST', headers: { cookie } })).status, 204);
+    assert.equal(store.sessions[id], undefined);
     assert.equal((await fetch(url + '/private', { headers: { cookie } })).status, 401);
-
-    const legacyLogin = await fetch(url + '/login', { method: 'POST' });
-    const legacyId = (await legacyLogin.json()).id;
-    const legacyCookie = legacyLogin.headers.get('set-cookie').split(';')[0];
-    const legacy = JSON.parse(store.sessions[legacyId]);
-    legacy.cookie.originalMaxAge = 8 * 60 * 60 * 1000;
-    store.sessions[legacyId] = JSON.stringify(legacy);
-    assert.equal((await fetch(url + '/private', { headers: { cookie: legacyCookie } })).status, 401);
-    assert.equal(store.sessions[legacyId], undefined);
-  } finally {
-    await close(server);
-  }
+  } finally { await close(server); }
 });
 
-test('authenticated sessions expire after the absolute lifetime', async () => {
-  const app = express();
-  const store = new session.MemoryStore();
-  app.use(session({
-    name: 'teralth.sid',
-    secret: 'integration-test-secret-not-used-in-production',
-    store,
-    resave: false,
-    saveUninitialized: false,
-    rolling: true,
-    cookie: { httpOnly: true, sameSite: 'strict', maxAge: SESSION_IDLE_MS },
-  }));
-  app.use(rejectLegacySessions);
-  app.use(enforceAbsoluteSessionLifetime);
-  app.get('/login', (req, res) => {
-    req.session.user = { id: 1 };
-    req.session.authenticatedAt = Date.now();
-    req.session.save(() => res.sendStatus(204));
-  });
-  app.get('/private', (req, res) => res.sendStatus(req.session?.user ? 204 : 401));
-  const server = await listen(app);
-  const url = `http://127.0.0.1:${server.address().port}`;
-  try {
-    const login = await fetch(url + '/login');
-    const cookie = login.headers.get('set-cookie').split(';')[0];
-    const [id] = Object.keys(store.sessions);
-    const stored = JSON.parse(store.sessions[id]);
-    stored.authenticatedAt = Date.now() - SESSION_ABSOLUTE_MS - 1;
-    store.sessions[id] = JSON.stringify(stored);
-
-    const response = await fetch(url + '/private', { headers: { cookie } });
-    assert.equal(response.status, 401);
-    assert.equal(store.sessions[id], undefined);
-    assert.match(response.headers.get('set-cookie'), /teralth\.sid=;/i);
-  } finally {
-    await close(server);
+test('anonymous and pending authentication keep their short lifetime', () => {
+  for (const extra of [{}, { pendingTwoFactor: { id: 1 } }, { pendingVerification: { id: 1 } }]) {
+    const data = { cookie: new session.Cookie({ maxAge: ANONYMOUS_SESSION_MS }), ...extra };
+    persistAuthenticatedSession(data);
+    assert.ok(Math.abs(data.cookie.originalMaxAge - ANONYMOUS_SESSION_MS) < 10);
   }
 });
 

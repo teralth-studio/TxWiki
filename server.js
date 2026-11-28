@@ -6,7 +6,7 @@ const express = require('express');
 const multer = require('multer');
 const helmet = require('helmet');
 const session = require('express-session');
-const MySQLStore = require('express-mysql-session')(session);
+const MySQLStore = require('./scripts/mysql-session-store');
 const { createDatabase, databaseType } = require('./scripts/database');
 const SqliteSessionStore = require('./scripts/sqlite-session-store');
 const bcrypt = require('bcryptjs');
@@ -26,10 +26,10 @@ const {
 const { requireCurrentAdminSession } = require('./scripts/admin-session');
 const { requirePrimaryAdmin, resolveSmtpPassword } = require('./scripts/smtp-security');
 const {
-  SESSION_IDLE_MS,
+  ANONYMOUS_SESSION_MS,
   credentialBinding,
-  enforceAbsoluteSessionLifetime,
-  rejectLegacySessions,
+  persistAuthenticatedSession,
+  refreshAuthenticatedSession,
 } = require('./scripts/session-security');
 const { createSiteRateLimiter } = require('./scripts/site-rate-limit');
 const { senderEmailAddress, validEmailAddress } = require('./scripts/auth/email-address');
@@ -429,6 +429,7 @@ app.use(
         fontSrc: ["'self'"],
         scriptSrc: [
           "'self'",
+          'https://static.cloudflareinsights.com',
           'https://www.google.com/recaptcha/',
           'https://www.gstatic.com/recaptcha/',
           'https://js.hcaptcha.com',
@@ -448,6 +449,7 @@ app.use(
         frameAncestors: ["'none'"],
         connectSrc: [
           "'self'",
+          'https://cloudflareinsights.com',
           'https://www.google.com/recaptcha/',
           'https://www.gstatic.com/recaptcha/',
           'https://hcaptcha.com',
@@ -476,7 +478,7 @@ const sessionCookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
   sameSite: 'strict',
-  maxAge: SESSION_IDLE_MS,
+  maxAge: ANONYMOUS_SESSION_MS,
   path: '/',
 };
 app.use((req, res, next) => {
@@ -555,8 +557,7 @@ app.use(
     cookie: sessionCookieOptions,
   }),
 );
-app.use(rejectLegacySessions);
-app.use(enforceAbsoluteSessionLifetime);
+app.use(refreshAuthenticatedSession);
 app.use('/api/admin/uploads', uploadDiagnostics);
 app.use('/api/admin/spaces/:slug/logo', uploadDiagnostics);
 app.use('/api', (req, res, next) => {
@@ -2855,6 +2856,7 @@ app.post('/api/auth/login', loginLimiter, loginAccountLimiter, async (req, res, 
     req.session.user = userView(u);
     req.session.credentialBinding = credentialBinding(u.id, u.password_hash);
     req.session.authenticatedAt = Date.now();
+    persistAuthenticatedSession(req.session);
     req.session.csrfToken = token();
     req.session.save(async (e) => {
       if (e) return next(e);
@@ -2928,6 +2930,7 @@ app.post('/api/auth/password', auth, loginLimiter, async (req, res, next) => {
     req.session.user = { ...userView(u), mustChangePassword: false };
     req.session.credentialBinding = credentialBinding(u.id, nextPasswordHash);
     req.session.authenticatedAt = Date.now();
+    persistAuthenticatedSession(req.session);
     if (previousTwoFactorBinding) req.session.twoFactorBinding = previousTwoFactorBinding;
     req.session.csrfToken = token();
     req.session.save((e) =>
@@ -4570,6 +4573,7 @@ app.patch('/api/admin/users/:id/role', auth, requirePermission('users.role'), as
         [targetId],
       );
       req.session.user = userView(updated);
+      persistAuthenticatedSession(req.session);
       req.session.credentialBinding = previousCredentialBinding;
       if (previousTwoFactorBinding) req.session.twoFactorBinding = previousTwoFactorBinding;
       req.session.csrfToken = token();

@@ -27,6 +27,7 @@ class SqliteSessionStore extends session.Store {
   }
 
   expiration(sessionData) {
+    if (sessionData?.user) return null;
     const value = sessionData?.cookie?.expires;
     if (!value) return null;
     const timestamp = Date.parse(value);

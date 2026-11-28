@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const OTPAuth = require('otpauth');
 const QRCode = require('qrcode');
-const { credentialBinding } = require('./session-security');
+const { credentialBinding, persistAuthenticatedSession } = require('./session-security');
 
 const LIFETIME = 10 * 60 * 1000;
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -134,6 +134,7 @@ function registerTwoFactorRoutes(app, { pool, query, auth, limiter, bcrypt, sess
       conn.release(); conn = null;
       await regenerate(req.session);
       req.session.user = userView(user);
+      persistAuthenticatedSession(req.session);
       req.session.credentialBinding = credentialBinding(user.id, user.password_hash);
       req.session.twoFactorBinding = sessionBinding(user.id, user.two_factor_secret);
       req.session.csrfToken = token();

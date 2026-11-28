@@ -5,7 +5,7 @@ const multer = require('multer');
 const sharp = require('sharp');
 const { providers, createSecretStore, validateConnection, providerIdentity } = require('./oauth-providers');
 const { binding } = require('./two-factor');
-const { credentialBinding } = require('./session-security');
+const { credentialBinding, persistAuthenticatedSession } = require('./session-security');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const save = session => new Promise((resolve, reject) => session.save(error => error ? reject(error) : resolve()));
 const regenerate = session => new Promise((resolve, reject) => session.regenerate(error => error ? reject(error) : resolve()));
@@ -219,6 +219,7 @@ function registerProfileRoutes(app, deps) {
       req.session.user = userView(account);
       req.session.credentialBinding = credentialBinding(account.id, account.password_hash);
       req.session.authenticatedAt = Date.now();
+      persistAuthenticatedSession(req.session);
       notifySuccessfulLogin(account, req);
     }
     await save(req.session);

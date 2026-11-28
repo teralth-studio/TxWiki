@@ -4,7 +4,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const vm = require('node:vm');
 const { senderEmailAddress, validEmailAddress } = require('../../scripts/auth/email-address');
-const { credentialBinding } = require('../../scripts/session-security');
+const { credentialBinding, persistAuthenticatedSession, PERSISTENT_COOKIE_MS } = require('../../scripts/session-security');
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
 function route(pathname, nextPath, dependencies) {
@@ -18,6 +18,7 @@ function route(pathname, nextPath, dependencies) {
     senderEmailAddress,
     validEmailAddress,
     credentialBinding,
+    persistAuthenticatedSession,
     backupTimeZone: 'America/Guayaquil',
     ...dependencies,
   };
@@ -278,7 +279,7 @@ test('successful password change queues the account notification and keeps its r
     Buffer,
   });
   const req = { body: { currentPassword: 'old', password: 'Valid123!' }, session: { user: { id: 8 } } };
-  req.session.regenerate = done => { req.session = { save: callback => callback() }; done(); };
+  req.session.regenerate = done => { req.session = { cookie: {}, save: callback => callback() }; done(); };
   const res = response();
   let failure;
   await handler(req, res, error => { failure = error; });
@@ -291,6 +292,7 @@ test('successful password change queues the account notification and keeps its r
   assert.equal(notifications[0][2], 'Password updated');
   assert.deepEqual(invalidations, [8]);
   assert.equal(req.session.credentialBinding, credentialBinding(8, 'new-hash'));
+  assert.equal(req.session.cookie.maxAge, PERSISTENT_COOKIE_MS);
 });
 
 test('administrator password recovery queues an English subject', async () => {
