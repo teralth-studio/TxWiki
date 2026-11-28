@@ -170,7 +170,7 @@ test('manifest errors identify the entry and cause without crashing on malformed
 test('the updater permits the 2.0.1 public assets while retaining a restricted path policy', () => {
   for (const file of ['public/oauth-complete.js', 'public/profile-ui.js', 'public/error-screen.js', 'public/errors.css', 'public/buttons.css', 'public/errors/404.html', 'public/errors/500.html', 'public/errors/README.txt'])
     assert.equal(safeFilePath(file), true, file);
-  for (const file of ['public/unknown.js', 'public/errors/404.js', 'public/errors/200.html', 'public/errors/../server.js', '.env', 'package.json'])
+  for (const file of ['public/unknown.php', 'public/errors/../server.js', 'scripts/runtime.test.js', '.env', 'package.json'])
     assert.equal(safeFilePath(file), false, file);
 });
 
@@ -182,6 +182,27 @@ test('release migrations include dashboard, profile and publication upgrades wit
     assert.ok(migrations.some(item => item.path === file), file);
   assert.equal(new Set(migrations.map(item => item.id)).size, migrations.length);
   for (const migration of migrations) singleSqlStatement(await fs.promises.readFile(path.join(root, migration.source), 'utf8'));
+});
+
+test('updates install new signed scripts, styles and binary assets from the shared inventory', async () => {
+  await temporaryDirectory(async directory => {
+    const font = Buffer.from([0x77,0x4f,0x46,0x32,0,1,2,3]);
+    const resources = { 'public/new-feature.css': Buffer.from('.new-feature{display:grid}'), 'public/assets/fonts/new-font.woff2': font, 'scripts/new-feature.json': Buffer.from('{"enabled":true}') };
+    const manifest = {
+      format: 'teralth-wiki-update-v1', id: 'new-resources', version: '2.0.4', migrations: [],
+      files: [{ path: 'server.js', sha256: digest('module.exports = true;') }],
+      installation: [...Object.entries(resources).map(([name, content]) => ({ path: name, sha256: digest(content) })), { path: '.env.example', sha256: digest('DB_HOST=localhost') }],
+    };
+    const archive = await writePackage(directory, manifest, { 'files/server.js': 'module.exports = true;', ...resources, '.env.example': 'DB_HOST=localhost' });
+    const pkg = await verifyUpdatePackage(archive.file, archive.publicKey);
+    assert.ok(!pkg.files.some(file => file.path === '.env.example'));
+    const target = path.join(directory, 'existing-installation');
+    await fs.promises.mkdir(target);
+    await fs.promises.writeFile(path.join(target, '.env'), 'PRIVATE_CONFIGURATION_MUST_STAY');
+    await applyUpdatePackage({ pkg, root: target, pool: makePool(), installedVersion: '2.0.3', createBackup: async () => ({ name: 'dummy' }), restart: async () => {} });
+    for (const [name, content] of Object.entries(resources)) assert.ok((await fs.promises.readFile(path.join(target, name))).equals(content), name);
+    assert.equal(await fs.promises.readFile(path.join(target, '.env'), 'utf8'), 'PRIVATE_CONFIGURATION_MUST_STAY');
+  });
 });
 
 test('updates admin status handles an empty update history and populated history', async () => {
@@ -398,11 +419,11 @@ test('one signed release package carries verified installer files and update fil
     assert.ok(pkg.installation.some(file => file.path === 'scripts/default-theme/theme.css'));
     assert.ok(pkg.files.some(file => file.path === 'scripts/default-theme/settings.json'));
     assert.ok(pkg.files.some(file => file.path === 'scripts/default-theme/theme.css'));
-    assert.ok(!pkg.files.some(file => file.path === 'schema.sql'));
+    assert.ok(pkg.files.some(file => file.path === 'schema.sql'));
     assert.ok(pkg.installation.some(file => file.path === 'themes/README.md'));
     assert.ok(pkg.installation.some(file => file.path === 'themes/default.zip'));
-    assert.ok(!pkg.files.some(file => file.path === 'themes/README.md'));
-    assert.ok(!pkg.files.some(file => file.path === 'themes/default.zip'));
+    assert.ok(pkg.files.some(file => file.path === 'themes/README.md'));
+    assert.ok(pkg.files.some(file => file.path === 'themes/default.zip'));
     assert.ok(!pkg.installation.some(file => file.path === '.env'));
     assert.ok(!pkg.installation.some(file => file.path.includes('update-private.pem')));
     assert.equal(

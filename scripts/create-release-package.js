@@ -116,9 +116,13 @@ async function createReleasePackage({
   trustedPublicKey,
 }) {
   const installationFiles = await collectInstallationFiles(projectRoot);
+  // Keep the first hop readable by 2.0.1/2.0.2. New verifiers merge the complete
+  // signed runtime inventory from installation; do not drop those assets there.
+  const legacyPublic = /^public\/(?:(?:app|admin-updates|installer|maintenance|oauth-complete|profile-ui|error-screen)\.js|(?:styles|installer|maintenance|errors|buttons)\.css|(?:index|installer|maintenance)\.html|errors\/(?:[45]\d{2}\.html|README\.txt))$/;
   const files = installationFiles.filter(
     file =>
       safeFilePath(file) &&
+      (!file.startsWith('public/') || legacyPublic.test(file)) &&
       // 2.0.1 rejects schema.sql in update manifests. Fresh installations still
       // receive it; existing sites upgrade through signed migrations and the
       // independent runtime schema-repair helpers shipped below scripts/.

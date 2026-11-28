@@ -41,8 +41,9 @@ test.beforeAll(async () => {
   app.get('/production-errors', sendPublicHtml('index.html'));
   // Exercise the same bundled JS/CSS as production, including terminal errors.
   app.use(publicScripts, publicStaticOnly);
+  app.get('/', sendPublicHtml('index.html'));
   app.use(express.static(path.join(process.cwd(), 'public')));
-  app.get(/^\/admin(?:\/.*)?$/, (req, res) => res.sendFile(path.join(process.cwd(), 'public', 'index.html')));
+  app.get(/^\/admin(?:\/.*)?$/, sendPublicHtml('index.html'));
   await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
 });
@@ -50,6 +51,19 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 });
+
+for (const width of [390, 1440]) {
+  test(`production dashboard bypasses a stale unversioned CSS cache at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let staleRequests = 0;
+    await page.route('**/styles.css', route => { staleRequests++; return route.fulfill({ contentType: 'text/css', body: 'body { color:red }' }); });
+    await page.goto(`${origin}/admin/dashboard`);
+    await expect(page.locator('.dashboard-metrics')).toHaveCSS('display', 'grid');
+    await expect(page.locator('.admin-nav-group h2').first()).toHaveCSS('font-size', '10px');
+    expect(staleRequests).toBe(0);
+    expect(await page.locator('link[href*="/styles-"]').getAttribute('href')).toMatch(/\/styles-[a-f0-9]{16}\.css$/);
+  });
+}
 
 for (const width of [390, 768, 1440]) {
   test(`bundled 404 fills the viewport without standalone error assets at ${width}px`, async ({ page }) => {

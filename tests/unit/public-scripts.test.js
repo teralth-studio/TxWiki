@@ -64,9 +64,9 @@ test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded
       const body = await response.text();
       assert.equal(response.status, 200);
       assert.match(body, /id="updateApp"/);
-      assert.match(body, /src="\/admin-updates\.js"/);
-      assert.match(body, /href="\/maintenance\.css"/);
-      assert.match(body, /href="\/styles\.css"/);
+      assert.match(body, /src="\/admin-updates-[a-f0-9]{16}\.js"/);
+      assert.match(body, /href="\/maintenance-[a-f0-9]{16}\.css"/);
+      assert.match(body, /href="\/styles-[a-f0-9]{16}\.css"/);
       assert.doesNotMatch(body, /id="adminNavigation"/);
       assert.doesNotMatch(body, /id="maintenanceTitle"/);
     } finally {
@@ -988,8 +988,8 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       assert.match(response.headers.get('cache-control'), /no-store/);
       assert.ok(Buffer.byteLength(body) < Buffer.byteLength(source), url);
       if (script === '/app.js') assert.match(body, /src="\/app-[a-f0-9]{16}\.js"/, url);
-      else assert.ok(body.includes(`src="${script}"`), url);
-      if (file === 'installer.html') assert.match(body, /href="\/installer\.css"/);
+      else assert.match(body, new RegExp('src="' + script.replace('.js', '-[a-f0-9]{16}\\.js') + '"'), url);
+      if (file === 'installer.html') assert.match(body, /href="\/installer-[a-f0-9]{16}\.css"/);
       assert.doesNotMatch(body, /(?:src|href)="[^"]*\?v=/);
       assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8'), source);
     }

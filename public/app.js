@@ -1,4 +1,10 @@
 const pageLoadStartedAt = performance.now();
+function localAssetUrl(url) {
+  const revision = document.documentElement?.dataset?.assetRevision;
+  return /^[a-f0-9]{16}$/.test(revision || '') && url.startsWith('/') && !url.startsWith('//')
+    ? url.replace(/\.(js|css)$/, `-${revision}.$1`)
+    : url;
+}
 const $ = (selector, root = document) => root.querySelector(selector);
 document.addEventListener('click', async (event) => {
   const copy = event.target.closest('.code-copy-button');
@@ -58,7 +64,7 @@ const lazySweetAlert = {
       sweetAlertLoadPromise = new Promise((resolve, reject) => {
         const stylesheet = document.createElement('link');
         stylesheet.rel = 'stylesheet';
-        stylesheet.href = '/vendor/sweetalert/sweetalert2.min.css';
+        stylesheet.href = localAssetUrl('/vendor/sweetalert/sweetalert2.min.css');
         let cssReady;
         const cssLoaded = new Promise((resolve) => {
           cssReady = resolve;
@@ -67,7 +73,7 @@ const lazySweetAlert = {
         stylesheet.onerror = cssReady;
         document.head.append(stylesheet);
         const script = document.createElement('script');
-        script.src = '/vendor/sweetalert/sweetalert2.all.min.js';
+        script.src = localAssetUrl('/vendor/sweetalert/sweetalert2.all.min.js');
         script.async = true;
         script.onload = () =>
           cssLoaded.then(() => {
@@ -2418,7 +2424,7 @@ function loadAdminUpdatesModule() {
   if (!adminUpdatesLoadPromise) {
     adminUpdatesLoadPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/admin-updates.js';
+      script.src = localAssetUrl('/admin-updates.js');
       script.async = true;
       script.onload = () => {
         if (typeof window.TeralthAdminUpdates?.render === 'function') resolve(window.TeralthAdminUpdates);
@@ -2437,7 +2443,7 @@ let profileModulePromise;
 function loadProfileModule() {
   if (!profileModulePromise) profileModulePromise = new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = '/profile-ui.js';
+    script.src = localAssetUrl('/profile-ui.js');
     script.onload = () => window.TxWikiProfile ? resolve(window.TxWikiProfile) : reject(new Error('Profile module did not initialize.'));
     script.onerror = () => { profileModulePromise = null; reject(new Error('Profile module could not be loaded.')); };
     document.head.append(script);
@@ -5812,7 +5818,7 @@ function ensurePrismLoaded() {
   if (!prismLoadPromise) {
     prismLoadPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = '/vendor/prism/prism.js';
+      script.src = localAssetUrl('/vendor/prism/prism.js');
       script.async = true;
       script.onload = () => window.Prism ? resolve(window.Prism) : reject(new Error('Prism did not initialize.'));
       script.onerror = () => reject(new Error('Prism could not be loaded.'));

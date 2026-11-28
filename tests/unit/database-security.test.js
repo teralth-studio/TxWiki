@@ -22,3 +22,12 @@ test('SQLite binds untrusted values and rejects unsafe identifiers', async () =>
     await pool.end();
   }
 });
+
+test('SQLite releases updater locks without an alias so a subsequent update can run', async () => {
+  const pool = new SqlitePool(':memory:');
+  try {
+    assert.equal((await pool.query("SELECT GET_LOCK('updater-test',0) AS acquired"))[0][0].acquired, 1);
+    assert.equal((await pool.query("SELECT RELEASE_LOCK('updater-test')"))[0][0].released, 1);
+    assert.equal((await pool.query("SELECT GET_LOCK('updater-test',0) AS acquired"))[0][0].acquired, 1);
+  } finally { await pool.end(); }
+});

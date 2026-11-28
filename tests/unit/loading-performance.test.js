@@ -44,6 +44,16 @@ test('prepared assets negotiate compression, retain validators across encodings,
   assert.equal(plain.headers['content-encoding'], undefined);
   assert.deepEqual(plain.body, identity.body);
   const html = (await request('/')).body.toString();
+  const versionedCss = html.match(/href="(\/styles-[a-f0-9]{16}\.css)"/)?.[1];
+  assert.ok(versionedCss, 'CSS must use a new filename after an asset revision');
+  const currentCss = await request(versionedCss);
+  assert.equal(currentCss.status, 200);
+  assert.match(currentCss.headers['cache-control'], /immutable/);
+  assert.match(currentCss.body.toString(), /\.dashboard-metrics/);
+  const staleCss = await request('/styles-0000000000000000.css');
+  assert.equal(staleCss.status, 200);
+  assert.match(staleCss.headers['cache-control'], /no-store/);
+  assert.deepEqual(staleCss.body, currentCss.body);
   assert.doesNotMatch(html, /(?:src|href)=["']\/(?:error-screen\.js|errors\.css)/);
   const template = fs.readFileSync(require.resolve('../../public/index.html'), 'utf8');
   assert.doesNotMatch(template, /(?:src|href)=["']\/(?:error-screen\.js|errors\.css)/);

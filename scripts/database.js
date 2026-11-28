@@ -54,8 +54,8 @@ function normalizeSql(sql, state, params) {
   if (/information_schema\.KEY_COLUMN_USAGE/i.test(source)) return { metadata: 'foreign-keys', sql: source, params };
   if (/information_schema\.COLUMNS/i.test(source)) return { metadata: 'columns', sql: source, params };
   if (/information_schema\.TABLES/i.test(source)) return { metadata: 'tables', sql: source, params };
-  const lock = source.match(/^SELECT\s+(GET_LOCK|RELEASE_LOCK)\s*\(\s*'([^']+)'\s*,?\s*\d*\s*\)\s+AS\s+([A-Za-z0-9_]+)/i);
-  if (lock) return { lock: { action: lock[1].toLowerCase(), key: lock[2], alias: lock[3] }, sql: source, params };
+  const lock = source.match(/^SELECT\s+(GET_LOCK|RELEASE_LOCK)\s*\(\s*'([^']+)'\s*,?\s*\d*\s*\)(?:\s+AS\s+([A-Za-z0-9_]+))?\s*;?$/i);
+  if (lock) return { lock: { action: lock[1].toLowerCase(), key: lock[2], alias: lock[3] || (lock[1].toUpperCase() === 'GET_LOCK' ? 'acquired' : 'released') }, sql: source, params };
 
   const args = [...params];
   source = source.replace(/\?\?/g, () => {

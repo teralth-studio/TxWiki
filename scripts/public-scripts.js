@@ -37,6 +37,26 @@ const cache = new Map();
 const encodedAssets = new Map();
 const gzip = promisify(zlib.gzip);
 const brotli = promisify(zlib.brotliCompress);
+let revisionPromise;
+
+function publicAssetRevision() {
+  if (!revisionPromise) revisionPromise = (async () => {
+    const files = [...new Set([...scripts.values(), ...styles.values()])].sort();
+    const hash = crypto.createHash('sha256');
+    for (const file of files) hash.update(file).update('\0').update(await fs.promises.readFile(path.join(publicRoot, file))).update('\0');
+    return hash.digest('hex').slice(0, 16);
+  })().catch(error => { revisionPromise = null; throw error; });
+  return revisionPromise;
+}
+
+function revisionPath(url, revision) {
+  return url.replace(/\.(js|css)$/, `-${revision}.$1`);
+}
+
+function originalAssetPath(pathname) {
+  const original = pathname.replace(/-[a-f0-9]{16}(\.(?:js|css))$/, '$1');
+  return original !== pathname && (scripts.has(original) || styles.has(original) || original === '/vendor/prism/prism.js') ? original : null;
+}
 
 function encodedAsset(body, encoding) {
   const key = encoding + ':' + crypto.createHash('sha256').update(body).digest('hex');
@@ -172,6 +192,12 @@ function sendPublicHtml(file, transformHtml) {
         });
         if (!replaced) throw new Error('The public page template is missing its app script.');
       }
+      const revision = await publicAssetRevision();
+      body = body.replace(/<html\b/i, `<html data-asset-revision="${revision}"`);
+      body = body.replace(/\b(src|href)=(['"])([^'"]+)\2/gi, (match, attribute, quote, url) => {
+        if (url === '/app.js' || (!scripts.has(url) && !styles.has(url))) return match;
+        return `${attribute}=${quote}${revisionPath(url, revision)}${quote}`;
+      });
       res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
       return res.type('html').send(body);
     } catch (error) {
@@ -222,6 +248,22 @@ function publicScripts(req, res, next) {
   }
   if (invalidStaticPath(pathname)) return next();
   const key = pathname.toLowerCase();
+  const original = originalAssetPath(key);
+  // The established /app-<contenthash>.js route has its own content fingerprint.
+  if (original && original !== '/app.js') {
+    return publicAssetRevision().then(revision => {
+      const handler = styles.has(original) ? publicStaticOnly : publicScripts;
+      const url = req.url;
+      req.url = original;
+      const priorSet = res.set.bind(res);
+      res.set = function (name, value) {
+        if (typeof name === 'string' && name.toLowerCase() === 'cache-control')
+          value = key === revisionPath(original, revision) ? 'public, max-age=31536000, immutable' : 'no-store, no-cache, must-revalidate';
+        return priorSet(name, value);
+      };
+      handler(req, res, error => { req.url = url; next(error); });
+    }).catch(next);
+  }
   const versionedApp = key.match(/^\/app-([a-f0-9]{16})\.js$/);
   if (versionedApp) {
     return (async () => {

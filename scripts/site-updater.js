@@ -70,12 +70,13 @@ function safeArchiveName(name) {
 function safeFilePath(value) {
   if (
     typeof value !== 'string' ||
+    /\.(?:test|spec)\.js$/.test(value) ||
     value.length > 240 ||
     value.includes('\\') ||
     value.includes('\0') ||
     value.startsWith('/') ||
     /^[A-Za-z]:/.test(value) ||
-    value.split('/').some((part) => !part || part === '.' || part === '..' || /[. ]$/.test(part))
+    value.split('/').some((part) => !part || part.startsWith('.') || /[. ]$/.test(part))
   )
     return false;
   return (
@@ -85,12 +86,14 @@ function safeFilePath(value) {
     value === 'schema.sql' ||
     value === 'schema.sqlite.sql' ||
     value === 'pterodactyl-start.js' ||
+    /^public\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|txt)$/.test(value) ||
+    /^public\/(?:[A-Za-z0-9_.-]+\/)*LICENSE(?:[A-Za-z0-9_.-]*)$/.test(value) ||
     /^public\/(?:app|admin-updates|installer|maintenance|oauth-complete|profile-ui|error-screen)\.js$/.test(value) ||
     /^public\/(?:styles|installer|maintenance|errors|buttons)\.css$/.test(value) ||
     /^public\/errors\/(?:[45]\d{2}\.html|README\.txt)$/.test(value) ||
     /^public\/(?:index|installer|maintenance)\.html$/.test(value) ||
     /^languages\/language_[A-Za-z0-9-]+\.json$/.test(value) ||
-    /^scripts\/[A-Za-z0-9._/-]+\.js$/.test(value) ||
+    /^scripts\/[A-Za-z0-9._/-]+\.(?:js|json|css|html|sql)$/.test(value) ||
     /^scripts\/default-theme\/(?:settings\.json|theme\.css)$/.test(value) ||
     value === 'themes/README.md' ||
     value === 'themes/default.zip' ||
@@ -401,6 +404,18 @@ async function verifyUpdatePackage(file, publicKeyValue, { onProgress = () => {}
       throw new UpdateError(`La verificación del archivo de instalación ${target} falló.`);
     return { path: target, content };
   });
+  // Installation and updates share one signed inventory. Older verifiers read
+  // only files/; current verifiers also install every approved runtime resource
+  // from the fully hash-verified installation inventory (fonts, icons, vendor
+  // assets and new scripts included). Never copy configuration or user data.
+  const runtimeFiles = new Map(files.map(file => [file.path.toLowerCase(), file]));
+  for (const file of installation) {
+    if (!safeFilePath(file.path)) continue;
+    const previous = runtimeFiles.get(file.path.toLowerCase());
+    if (previous && !previous.content.equals(file.content))
+      throw new UpdateError(`Conflicting signed contents for ${file.path}.`);
+    if (!previous) { files.push(file); runtimeFiles.set(file.path.toLowerCase(), file); }
+  }
   for (const migration of migrations) singleSqlStatement(migration.sql);
   onProgress(18);
   return { id: manifest.id, version: manifest.version, files, migrations, installation };
@@ -413,14 +428,15 @@ async function preflightUpdatePackage(pkg, { root, connection, onProgress = () =
     if (!safeFilePath(file.path) || !Buffer.isBuffer(file.content))
       throw new UpdateError('El paquete contiene un archivo no válido.');
     requiredBytes += file.content.length;
+    const extension = path.extname(file.path).toLowerCase();
+    const binary = /\.(?:png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/i.test(file.path) || file.path === 'themes/default.zip';
     let text;
     try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(file.content);
+      text = binary ? '' : new TextDecoder('utf-8', { fatal: true }).decode(file.content);
     } catch {
       throw new UpdateError(`El archivo ${file.path} no contiene texto UTF-8 válido.`);
     }
     if (text.includes('\0')) throw new UpdateError(`El archivo ${file.path} contiene datos no válidos.`);
-    const extension = path.extname(file.path).toLowerCase();
     try {
       if (extension === '.js') new vm.Script(text, { filename: path.basename(file.path), displayErrors: false });
       else if (extension === '.json') JSON.parse(text);
