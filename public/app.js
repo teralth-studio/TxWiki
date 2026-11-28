@@ -158,11 +158,30 @@ async function uploadBrandImage(file) {
   return (await imageUploadResponse(response)).url;
 }
 
+async function settledSweetAlert(settings) {
+  let release;
+  const closed = new Promise(resolve => { release = resolve; });
+  const result = await Swal.fire({
+    ...(settings.preConfirm ? {
+      showLoaderOnConfirm: true,
+      allowOutsideClick: () => !Swal.isLoading(),
+      allowEscapeKey: () => !Swal.isLoading(),
+    } : {}),
+    ...(settings.preDeny ? { showLoaderOnDeny: true } : {}),
+    ...settings,
+    didClose: (...args) => { try { settings.didClose?.(...args); } finally { release(); } },
+    didDestroy: (...args) => { try { settings.didDestroy?.(...args); } finally { release(); } },
+  });
+  if (!Swal.getPopup?.()) release();
+  await closed;
+  return result;
+}
+
 async function brandFormDialog(settings) {
   let savedBody = null, selection = null;
   for (;;) {
     let picker = null;
-    const result = await Swal.fire({
+    const result = await settledSweetAlert({
       ...settings,
       html: savedBody || settings.html,
       didOpen: popup => {
@@ -186,7 +205,7 @@ async function brandFormDialog(settings) {
     });
     if (!picker) return result;
     let name = '';
-    await Swal.fire({
+    await settledSweetAlert({
       title: t('Elegir ícono', 'Choose icon'), html: picker.grid,
       showConfirmButton: false, showCancelButton: true,
       cancelButtonText: t('Cancelar', 'Cancel'),
@@ -235,7 +254,7 @@ function bindBrandFields(root, prefix, { onChange = () => {}, upload = uploadBra
       options.onclick = event => { const button = event.target.closest('[data-icon-name]'); if (button) choose(button.dataset.iconName); };
       $('button', options).focus();
     } else {
-      await Swal.fire({
+      await settledSweetAlert({
         title: t('Elegir ícono', 'Choose icon'), html: grid, showConfirmButton: false,
         showCancelButton: true, cancelButtonText: t('Cancelar', 'Cancel'),
         didOpen: () => { Swal.getHtmlContainer().onclick = event => {
@@ -415,6 +434,8 @@ async function loadTranslations(lang) {
 const pendingButtonLoads = new WeakMap();
 function beginButtonLoading(button) {
   if (!button || button.tagName !== 'BUTTON') return () => {};
+  // SweetAlert owns its buttons and restores them after asynchronous validation.
+  if (button.closest('.swal2-popup')) return () => {};
   let current = pendingButtonLoads.get(button);
   if (current) {
     current.count++;
@@ -451,13 +472,26 @@ function endButtonLoading(button, current) {
   else button.setAttribute('aria-busy', current.ariaBusy);
   pendingButtonLoads.delete(button);
 }
+const DEFAULT_SUPPORT_COLORS = Object.freeze({
+  background: '#171b2b', backgroundEnd: '#15161b',
+  buttonBackground: '#813cf0', buttonBackgroundEnd: '#514ee4',
+});
+function resolvedSupportColors(support = {}) {
+  const colors = {};
+  for (const [start, end] of [['background', 'backgroundEnd'], ['buttonBackground', 'buttonBackgroundEnd']]) {
+    const custom = /^#[\da-f]{6}$/i.test(support[start] || '');
+    colors[start] = custom ? support[start] : DEFAULT_SUPPORT_COLORS[start];
+    colors[end] = custom ? support[end] || '' : DEFAULT_SUPPORT_COLORS[end];
+  }
+  return colors;
+}
 function applySupportBackground(element, textElements, start, end) {
     if (!/^#[\da-f]{6}$/i.test(start || '') || (end && !/^#[\da-f]{6}$/i.test(end))) {
       element.style.removeProperty('background');
       textElements.forEach(item => item.style.removeProperty('color'));
       return;
     }
-    element.style.background = end ? `linear-gradient(100deg, ${start}, ${end})` : start;
+    element.style.background = end ? `linear-gradient(100deg, ${start}, ${end}) ${start}` : start;
     const luminance = (hex) => {
       const rgb = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255)
         .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
@@ -469,12 +503,13 @@ function applySupportBackground(element, textElements, start, end) {
     textElements.forEach(item => { item.style.color = black > white ? '#111111' : '#ffffff'; });
 }
 function setSupportCardAppearance(card, title, description, button, buttonText, localized, support, translations) {
+  const colors = resolvedSupportColors(support);
   title.textContent = localized.title || translations['support.title'] || 'Need Help?';
   description.textContent = localized.description || translations['support.description'] ||
     'Our support team is available 24/7 to help with any questions.';
   buttonText.textContent = localized.button || translations['support.contact'] || 'Contact Support';
-  applySupportBackground(card, [title, description], support.background, support.backgroundEnd);
-  applySupportBackground(button, [button], support.buttonBackground, support.buttonBackgroundEnd);
+  applySupportBackground(card, [card, title, description], colors.background, colors.backgroundEnd);
+  applySupportBackground(button, [button, buttonText], colors.buttonBackground, colors.buttonBackgroundEnd);
 }
 function renderSupportCard() {
   const card = $('#supportCard');
@@ -913,7 +948,7 @@ function showError(target, error) {
 }
 async function confirmUnsaved() {
   if (!state.dirty) return true;
-  const result = await Swal.fire({
+  const result = await settledSweetAlert({
     icon: 'warning',
     title: t('Hay cambios sin guardar', 'Unsaved changes'),
     text: t('¿Quieres continuar y descartar los cambios?', 'Continue and discard these changes?'),
@@ -1085,7 +1120,7 @@ function twoFactorChallenge(recovery = false) {
 }
 async function disableTwoFactor() {
   let internalError;
-  const result = await Swal.fire({
+  const result = await settledSweetAlert({
     icon: 'question',
     title: t('Desactivar 2FA', 'Disable 2FA'),
     text: t('Introduce tu contraseña para confirmar.', 'Enter your password to confirm.'),
@@ -1117,7 +1152,7 @@ async function disableTwoFactor() {
   }
 }
 async function logout() {
-  const result = await Swal.fire({
+  const result = await settledSweetAlert({
     icon: 'question',
     title: t('¿Cerrar sesión?', 'Sign out?'),
     text: state.dirty
@@ -2452,7 +2487,7 @@ function loadProfileModule() {
 }
 function profileDependencies() {
   const dialogs = {
-    fire: (...args) => window.Swal.fire(...args),
+    fire: settings => settledSweetAlert(settings),
     getPopup: () => window.Swal.getPopup(),
     showValidationMessage: message => window.Swal.showValidationMessage(message),
   };
@@ -2658,7 +2693,7 @@ async function themesTab(root) {
       try { theme = (await api('/api/admin/themes')).themes.find((item) => item.slug === edit.dataset.editTheme); }
       catch (error) { showError($('#adminPanel'), error); return; }
       if (!theme) return;
-      const result = await Swal.fire({
+      const result = await settledSweetAlert({
         title: `${t('Ajustes del tema', 'Theme settings')}: ${esc(theme.name)}`,
         html: `<div class="theme-settings-form">${theme.settings.map((setting) => settingField(setting, theme.values?.[setting.key] ?? setting.default)).join('') || `<p class="theme-settings-empty">${htmlT('Este tema no tiene opciones configurables.', 'This theme has no configurable settings.')}</p>`}</div>`,
         width: 'min(760px, calc(100vw - 28px))',
@@ -2694,14 +2729,14 @@ async function themesTab(root) {
     const remove = event.target.closest('[data-delete-theme]');
     if (remove) {
       const slug = remove.dataset.deleteTheme;
-      const confirmed = await Swal.fire({ icon: 'warning', title: t('¿Eliminar tema?', 'Delete theme?'), text: t('Se eliminarán permanentemente los archivos de este tema.', 'This theme files will be permanently deleted.'), showCancelButton: true, confirmButtonText: t('Eliminar', 'Delete'), cancelButtonText: t('Cancelar', 'Cancel'), confirmButtonColor: '#c94747' });
+      const confirmed = await settledSweetAlert({ icon: 'warning', title: t('¿Eliminar tema?', 'Delete theme?'), text: t('Se eliminarán permanentemente los archivos de este tema.', 'This theme files will be permanently deleted.'), showCancelButton: true, confirmButtonText: t('Eliminar', 'Delete'), cancelButtonText: t('Cancelar', 'Cancel'), confirmButtonColor: '#c94747' });
       if (!confirmed.isConfirmed) return;
       try { await api(`/api/admin/themes/${encodeURIComponent(slug)}`, { method: 'DELETE' }); notify({ icon: 'success', title: t('Tema eliminado', 'Theme deleted') }); await load(); }
       catch (error) { notify({ icon: 'error', title: t('No se pudo eliminar', 'Could not delete'), text: error.message }); }
       return;
     }
     if (event.target.closest('[data-install-theme]')) {
-      const installResult = await Swal.fire({
+      const installResult = await settledSweetAlert({
         title: t('Instalar tema', 'Install theme'),
         html: `<p class="theme-install-copy">${htmlT('Sube un ZIP con settings.json y theme.css en la raíz. Puede incluir preview.png y recursos en assets/. Crea una copia de seguridad antes de instalar.', 'Upload a ZIP with settings.json and theme.css at its root. It may include preview.png and assets/ resources. Create a backup before installing.')}</p><label class="theme-upload-field"><span>${htmlT('Archivo ZIP del tema', 'Theme ZIP file')}</span><input type="file" id="themeZipFile" accept=".zip,application/zip"></label><div class="theme-backup-row"><span><i class="fa-solid fa-shield-halved"></i> ${htmlT('Protege los datos actuales antes de instalar.', 'Protect the current data before installing.')}</span></div><p id="themeBackupStatus" class="theme-backup-status" aria-live="polite" hidden></p>`,
         width: 'min(620px, calc(100vw - 28px))',
@@ -2773,19 +2808,10 @@ function supportCardTab(root) {
   supportSection.innerHTML = `
     <h2>${t('Bloque de soporte', 'Support card')}</h2>
     <p>${t('Personaliza el contenido por idioma y los colores del bloque.', 'Customize the content for each language and the card colors.')}</p>
-    <div class="support-enabled-control">
-      <span class="support-enabled-copy">
-        <label for="supportCardEnabled"><strong>${t('Mostrar bloque de soporte', 'Show support card')}</strong></label>
-        <small>${t('Visible en la barra lateral de la documentación.', 'Visible on the documentation sidebar.')}</small>
-      </span>
-      <label class="language-switch" for="supportCardEnabled">
-        <input type="checkbox" id="supportCardEnabled" ${storedSupport.enabled === false ? '' : 'checked'} ${can('settings.support') ? '' : 'disabled'}>
-        <span class="language-switch-track"></span>
-      </label>
-    </div>
+    <label class="admin-switch-row"><input type="checkbox" role="switch" id="supportCardEnabled" ${storedSupport.enabled === false ? '' : 'checked'} ${can('settings.support') ? '' : 'disabled'}> ${t('Mostrar bloque de soporte', 'Show support card')}</label>
     <div class="support-editor">
       <div class="support-editor-fields">
-        <section class="support-editor-group">
+        <section class="support-editor-group settings-group">
           <h3>${t('Contenido', 'Content')}</h3>
           <div class="support-fields">
             <label class="support-field-wide"><span class="admin-label">${t('Idioma', 'Language')}</span><select class="settings-input" id="supportLanguage">${config.languages.map(code => `<option value="${esc(code)}">${esc(settingsLanguageName(code))}</option>`).join('')}</select></label>
@@ -2793,20 +2819,20 @@ function supportCardTab(root) {
             <label class="support-field-wide"><span class="admin-label">${t('Descripción', 'Description')}</span><textarea class="settings-input" id="supportDescriptionInput" maxlength="500" rows="3"></textarea></label>
           </div>
         </section>
-        <section class="support-editor-group">
+        <section class="support-editor-group settings-group">
           <h3>${t('Botón de contacto', 'Contact button')}</h3>
           <div class="support-fields" id="supportContactFields">
             <label><span class="admin-label">${t('Texto del botón', 'Button text')}</span><input class="settings-input" id="supportButtonInput" maxlength="80"></label>
           </div>
         </section>
-        <section class="support-editor-group">
+        <section class="support-editor-group settings-group">
           <h3>${t('Apariencia', 'Appearance')}</h3>
           <p>${t('Usa colores hexadecimales; deja los campos vacíos para usar los colores predeterminados.', 'Use hex colors; leave fields empty for the default colors.')}</p>
           <div class="support-fields support-colors">
-            <label><span class="admin-label">${t('Fondo del bloque', 'Card background')}</span><span class="support-color-input"><input class="settings-input" id="supportBackground" placeholder="#171b2b" maxlength="7" value="${esc(storedSupport.background || '')}"></span></label>
-            <label><span class="admin-label">${t('Segundo color del bloque (opcional)', 'Card gradient end (optional)')}</span><span class="support-color-input"><input class="settings-input" id="supportBackgroundEnd" placeholder="#15161b" maxlength="7" value="${esc(storedSupport.backgroundEnd || '')}"></span></label>
-            <label><span class="admin-label">${t('Fondo del botón', 'Button background')}</span><span class="support-color-input"><input class="settings-input" id="supportButtonBackground" placeholder="#813cf0" maxlength="7" value="${esc(storedSupport.buttonBackground || '')}"></span></label>
-            <label><span class="admin-label">${t('Segundo color del botón (opcional)', 'Button gradient end (optional)')}</span><span class="support-color-input"><input class="settings-input" id="supportButtonBackgroundEnd" placeholder="#514ee4" maxlength="7" value="${esc(storedSupport.buttonBackgroundEnd || '')}"></span></label>
+            <label><span class="admin-label">${t('Fondo del bloque', 'Card background')}</span><span class="support-color-input"><input class="settings-input" id="supportBackground" placeholder="${DEFAULT_SUPPORT_COLORS.background}" maxlength="7" value="${esc(storedSupport.background || '')}"></span></label>
+            <label><span class="admin-label">${t('Segundo color del bloque (opcional)', 'Card gradient end (optional)')}</span><span class="support-color-input"><input class="settings-input" id="supportBackgroundEnd" placeholder="${DEFAULT_SUPPORT_COLORS.backgroundEnd}" maxlength="7" value="${esc(storedSupport.backgroundEnd || '')}"></span></label>
+            <label><span class="admin-label">${t('Fondo del botón', 'Button background')}</span><span class="support-color-input"><input class="settings-input" id="supportButtonBackground" placeholder="${DEFAULT_SUPPORT_COLORS.buttonBackground}" maxlength="7" value="${esc(storedSupport.buttonBackground || '')}"></span></label>
+            <label><span class="admin-label">${t('Segundo color del botón (opcional)', 'Button gradient end (optional)')}</span><span class="support-color-input"><input class="settings-input" id="supportButtonBackgroundEnd" placeholder="${DEFAULT_SUPPORT_COLORS.buttonBackgroundEnd}" maxlength="7" value="${esc(storedSupport.buttonBackgroundEnd || '')}"></span></label>
           </div>
         </section>
       </div>
@@ -2824,8 +2850,8 @@ function supportCardTab(root) {
   $('#supportContactFields', supportSection).insertAdjacentHTML('beforeend', `<label><span class="admin-label">${t('Contacto de soporte', 'Support contact URL or email')}</span><input class="settings-input" id="supportUrl" maxlength="500" placeholder="https://... o mailto:ayuda@..." value="${esc(config.site.supportUrl || '')}"></label>`);
   root.append(supportSection);
   for (const [id, fallback] of [
-    ['supportBackground', '#171b2b'], ['supportBackgroundEnd', '#15161b'],
-    ['supportButtonBackground', '#813cf0'], ['supportButtonBackgroundEnd', '#514ee4'],
+    ['supportBackground', DEFAULT_SUPPORT_COLORS.background], ['supportBackgroundEnd', DEFAULT_SUPPORT_COLORS.backgroundEnd],
+    ['supportButtonBackground', DEFAULT_SUPPORT_COLORS.buttonBackground], ['supportButtonBackgroundEnd', DEFAULT_SUPPORT_COLORS.buttonBackgroundEnd],
   ]) {
     const field = $('#' + id, root),
       picker = document.createElement('input');
@@ -2833,7 +2859,7 @@ function supportCardTab(root) {
     picker.value = /^#[\da-f]{6}$/i.test(field.value) ? field.value : fallback;
     picker.setAttribute('aria-label', field.closest('label').querySelector('.admin-label').textContent);
     picker.addEventListener('input', () => { field.value = picker.value; });
-    field.addEventListener('input', () => { if (/^#[\da-f]{6}$/i.test(field.value)) picker.value = field.value; });
+    field.addEventListener('input', () => { picker.value = /^#[\da-f]{6}$/i.test(field.value) ? field.value : fallback; });
     field.after(picker);
   }
   const supportLanguage = $('#supportLanguage', root);
@@ -2853,6 +2879,7 @@ function supportCardTab(root) {
   const updateSupportPreview = () => {
     const preview = $('#supportPreviewCard', root);
     preview.hidden = !$('#supportCardEnabled', root).checked;
+    $('.support-editor', supportSection).hidden = preview.hidden;
     $('#supportPreviewCanvas', root).dataset.disabled = String(preview.hidden);
     const support = {
       background: $('#supportBackground', root).value.trim(),
@@ -2872,6 +2899,7 @@ function supportCardTab(root) {
     updateSupportPreview();
   };
   supportSection.addEventListener('input', updateSupportPreview);
+  $('#supportCardEnabled', root).addEventListener('change', updateSupportPreview);
   supportLanguage.onchange = () => {
     supportDraft[supportLanguage.dataset.current] = readSupport();
     fillSupport(supportLanguage.value);
@@ -2883,6 +2911,10 @@ function supportCardTab(root) {
   updateSupportPreview();
   if (state.lang !== supportLanguage.value) void updatePreviewLanguage(supportLanguage.value);
   addSettingsSaveButton(root);
+  const supportActions = document.createElement('div');
+  supportActions.className = 'support-save-actions';
+  supportActions.append($('#saveSettings', root));
+  supportSection.append(supportActions);
   bindSettingsSave(root, () => ({
     supportUrl: $('#supportUrl', root).value,
     support: {
@@ -3135,7 +3167,7 @@ async function navigationItemModal(isSpace, item, save) {
     ? (item ? t('Editar espacio', 'Edit space') : t('Añadir espacio', 'Add space'))
     : (item ? t('Editar enlace', 'Edit header link') : t('Añadir enlace', 'Add header link'));
   let form, controller;
-  return (isSpace ? brandFormDialog : settings => Swal.fire(settings))({
+  return (isSpace ? brandFormDialog : settledSweetAlert)({
     title, width: 'min(640px, 94vw)', showCancelButton: true, reverseButtons: true,
     cancelButtonText: t('Cancelar', 'Cancel'), confirmButtonText: t('Guardar', 'Save'),
     html: `<form class="navigation-modal"><div class="navigation-field-pair"><label><span class="admin-label">${t('División de idioma','Language division')}</span><select id="navigationLanguage" class="settings-input">${languages.map(code => `<option value="${esc(code)}" ${code === focusLanguage ? 'selected' : ''}>${esc(navigationLanguageName(code))}</option>`).join('')}</select></label><label><span class="admin-label">${isSpace ? t('Título del espacio','Space title') : t('Título','Title')}</span><input class="settings-input" id="navigationTitle" maxlength="${isSpace ? 120 : 80}" value="${esc(titles[focusLanguage] || '')}"></label></div>${isSpace ? routeField + brand : brand + routeField}</form>`,
@@ -3149,6 +3181,7 @@ async function navigationItemModal(isSpace, item, save) {
       form.onsubmit = event => { event.preventDefault(); Swal.clickConfirm(); };
     },
     showLoaderOnConfirm: true, allowOutsideClick: () => !Swal.isLoading(),
+    allowEscapeKey: () => !Swal.isLoading(),
     preConfirm: async () => {
       const translated = Object.fromEntries(Object.entries(titles).map(([code, value]) => [code,value.trim()]).filter(([, value]) => value));
       if (!Object.keys(translated).length) {
@@ -3158,11 +3191,11 @@ async function navigationItemModal(isSpace, item, save) {
       if (!form.reportValidity() || !controller.valid()) return false;
       const value = controller.value(), route = $('#navigationRoute', form).value.trim();
       try {
-        await save(isSpace
+        return await save(isSpace
           ? { titles: translated, slug: route, icon: value.startsWith('/media/') ? 'none' : value, logo: value.startsWith('/media/') ? value : '' }
           : { titles: translated, url: route, external: /^https?:\/\//i.test(route), icon: value });
       } catch (error) {
-        Swal.showValidationMessage(esc(error.message));
+        Swal.showValidationMessage(esc(userErrorText(error)));
         return false;
       }
     },
@@ -3201,13 +3234,20 @@ async function navigationList(root, isSpace) {
     }
     draw();
   }
-  const open = item => navigationItemModal(isSpace, item, async payload => {
-    const response = await api(item ? endpoint + '/' + encodeURIComponent(item[idKey]) : endpoint, {
-      method: item ? 'PUT' : 'POST', body: JSON.stringify(payload),
+  const open = async item => {
+    let savedPayload;
+    const choice = await navigationItemModal(isSpace, item, async payload => {
+      savedPayload = payload;
+      return api(item ? endpoint + '/' + encodeURIComponent(item[idKey]) : endpoint, {
+        method: item ? 'PUT' : 'POST', body: JSON.stringify(payload),
+      });
     });
-    if (isSpace && item?.slug === state.space) state.space = payload.slug;
-    await refresh(response);
-  });
+    if (!choice.isConfirmed) return;
+    try {
+      if (isSpace && item?.slug === state.space) state.space = savedPayload.slug;
+      await refresh(choice.value);
+    } catch (error) { showError(root, error); }
+  };
   if (add) add.onclick = () => open();
   rows.onclick = async event => {
     const row = event.target.closest('[data-id]');
@@ -3215,13 +3255,19 @@ async function navigationList(root, isSpace) {
     const item = items.find(entry => entry[idKey] === row.dataset.id);
     if (event.target.closest('[data-edit]')) return open(item);
     if (!event.target.closest('[data-delete]')) return;
-    const answer = await Swal.fire({
+    const answer = await settledSweetAlert({
       icon: 'warning', title: isSpace ? t('¿Eliminar el espacio y sus páginas?', 'Delete this space and its pages?') : t('¿Eliminar este enlace?', 'Delete this link?'),
       text: navigationTitle(item), showCancelButton: true, reverseButtons: true,
       cancelButtonText: t('Cancelar','Cancel'), confirmButtonText: t('Eliminar','Delete'),
+      showLoaderOnConfirm: true,
+      allowOutsideClick: () => !Swal.isLoading(), allowEscapeKey: () => !Swal.isLoading(),
+      preConfirm: async () => {
+        try { return await api(endpoint + '/' + encodeURIComponent(item[idKey]), { method: 'DELETE' }); }
+        catch (error) { Swal.showValidationMessage(esc(userErrorText(error))); return false; }
+      },
     });
     if (!answer.isConfirmed) return;
-    try { await refresh(await api(endpoint + '/' + encodeURIComponent(item[idKey]), { method:'DELETE' })); }
+    try { await refresh(answer.value); }
     catch (error) { showError(root, error); }
   };
   let dragged = null, saving = false;
@@ -3392,7 +3438,7 @@ async function editLanguageTranslations(code) {
         )
         .join('') +
       '</div>';
-    const choice = await Swal.fire({
+    const choice = await settledSweetAlert({
       title: t('Editar traducciones', 'Edit translations') + ' · ' + esc(code),
       html,
       width: 'min(1000px, calc(100vw - 32px))',
@@ -3608,7 +3654,7 @@ async function usersTab(root) {
     (button) =>
       (button.onclick = async () => {
         const user = users.find((item) => String(item.id) === button.dataset.id),
-          choice = await Swal.fire({
+          choice = await settledSweetAlert({
             icon: 'warning',
             title: t('¿Eliminar esta cuenta permanentemente?', 'Permanently delete this account?'),
             text: t(
@@ -3643,7 +3689,7 @@ async function usersTab(root) {
     (button) =>
       (button.onclick = async () => {
         const user = users.find((item) => String(item.id) === button.dataset.id),
-          choice = await Swal.fire({
+          choice = await settledSweetAlert({
             icon: 'warning',
             title: t('¿Enviar contraseña temporal?', 'Send a temporary password?'),
             text:
@@ -4061,7 +4107,7 @@ async function rolesTab(root) {
     }
     const remove = event.target.closest('.remove-role');
     if (!remove) return;
-    const choice = await Swal.fire({
+    const choice = await settledSweetAlert({
       icon: 'warning',
       title: t('¿Quitar este rol?', 'Remove this role?'),
       text: t(
@@ -4410,7 +4456,7 @@ async function reverseProxyTab(root) {
   $('#checkProxy', root).onclick = async () => {
     try {
       const status = await api('/api/admin/reverse-proxy/status');
-      await Swal.fire({
+      await settledSweetAlert({
         title: t('Cabeceras recibidas por Express', 'Headers seen by Express'),
         html: '<pre class="proxy-status-output">' + esc(JSON.stringify(status, null, 2)) + '</pre>',
         confirmButtonText: t('Entendido', 'Got it'),
@@ -4608,7 +4654,7 @@ function renderPageRows(root) {
   $$('.delete-page', rows).forEach(
     (button) =>
       (button.onclick = async () => {
-        const choice = await Swal.fire({
+        const choice = await settledSweetAlert({
           icon: 'warning',
           title: t('¿Eliminar esta página?', 'Delete this page?'),
           text: t(
@@ -4703,7 +4749,7 @@ async function openEditor(root, page) {
       try {
         const historySpace = state.space;
         if (state.dirty) {
-          const discard = await Swal.fire({
+          const discard = await settledSweetAlert({
             icon: 'warning',
             title: t('Hay cambios sin guardar', 'Unsaved changes'),
             text: t('Restaurar una revisión descartará los cambios actuales.', 'Restoring a revision will discard your current changes.'),
@@ -4720,13 +4766,13 @@ async function openEditor(root, page) {
         if (state.space !== historySpace)
           throw new Error(t('El espacio de trabajo cambió durante la consulta.', 'The workspace changed while loading history.'));
         if (!revisions.revisions.length) {
-          await Swal.fire({
+          await settledSweetAlert({
             icon: 'info',
             text: t('Esta página aún no tiene revisiones anteriores.', 'This page has no previous revisions yet.'),
           });
           return;
         }
-        const choice = await Swal.fire({
+        const choice = await settledSweetAlert({
           title: t('Historial de revisiones', 'Revision history'),
           input: 'select',
           inputPlaceholder: t('Selecciona una revisión', 'Select a revision'),
@@ -4741,7 +4787,7 @@ async function openEditor(root, page) {
           cancelButtonText: t('Cancelar', 'Cancel'),
         });
         if (!choice.isConfirmed || !choice.value) return;
-        const confirmation = await Swal.fire({
+        const confirmation = await settledSweetAlert({
           icon: 'warning',
           title: t('¿Restaurar esta revisión?', 'Restore this revision?'),
           text: t('El estado actual se conservará en el historial.', 'The current page will be preserved in the history.'),
@@ -5205,7 +5251,7 @@ async function openEditor(root, page) {
       const block = format.closest('.code-block'),
         current = format.dataset.language || 'text';
       if (!block) return;
-      const choice = await Swal.fire({
+      const choice = await settledSweetAlert({
         title: t('Formato del código', 'Code format'),
         input: 'select',
         inputOptions: Object.fromEntries(codeLanguages),
@@ -5321,7 +5367,7 @@ async function openEditor(root, page) {
       try {
         const body = new FormData();
         body.append('image', file);
-        const altResult = await Swal.fire({
+        const altResult = await settledSweetAlert({
           title: t('Texto alternativo', 'Alternative text'),
           input: 'text',
           inputLabel: t('Describe la imagen para accesibilidad', 'Describe the image for accessibility'),
@@ -5702,7 +5748,7 @@ async function backupsTab(root) {
     event.preventDefault();
     const file = $('#backupFile', root).files[0];
     if (!file) return;
-    const confirmation = await Swal.fire({
+    const confirmation = await settledSweetAlert({
       icon: 'warning',
       title: t('¿Importar y restaurar este backup?', 'Import and restore this backup?'),
       text: t(
@@ -5878,7 +5924,7 @@ function bindFormattingToolbar(editor, content, source) {
         else if (cmd === 'heading') addSourceMarkup(source, $('[data-tool=heading]', editor).value);
         else if (cmd === 'text-color' || cmd === 'highlight') {
           const property = cmd === 'text-color' ? 'color' : 'mark';
-          Swal.fire({
+          settledSweetAlert({
             title:
               cmd === 'text-color'
                 ? t('Color de letra', 'Text color')
@@ -6279,7 +6325,7 @@ function runEditorAdvancedTool(tool, content) {
       '‡',
     ];
     const values = tool === 'emoji' ? emojis : chars;
-    Swal.fire({
+    settledSweetAlert({
       title:
         tool === 'emoji'
           ? t('Insertar emoji', 'Insert emoji')
@@ -6302,17 +6348,16 @@ function runEditorAdvancedTool(tool, content) {
       showConfirmButton: false,
       showCloseButton: true,
       customClass: { popup: 'wiki-swal-popup editor-swal-popup' },
-    });
-    Swal.getPopup()
-      ?.querySelectorAll('[data-symbol]')
-      .forEach(
-        (button) =>
-          (button.onclick = () => {
+      didOpen: popup => {
+        popup.querySelectorAll('[data-symbol]').forEach(button => {
+          button.onclick = () => {
             content.focus();
             document.execCommand('insertText', false, button.dataset.symbol);
             Swal.close();
-          }),
-      );
+          };
+        });
+      },
+    });
     return;
   }
   if (tool === 'text-color' || tool === 'highlight') {
@@ -6334,62 +6379,63 @@ function runEditorAdvancedTool(tool, content) {
         '#5949e8',
         '#a142e8',
       ];
-    Swal.fire({
+    settledSweetAlert({
       title:
         tool === 'text-color' ? t('Color de letra', 'Text color') : t('Resaltado de texto', 'Text highlight'),
       html: `<div class="editor-color-grid">${palette.map((color) => `<button type="button" class="editor-color-swatch" data-color="${color}" style="--swatch:${color}" aria-label="${color}"></button>`).join('')}</div><label class="editor-color-custom">${t('Selector de color', 'Color picker')}<input type="color" data-custom-color value="#526dff"></label><button type="button" class="secondary-button editor-remove-color">${t('Quitar color', 'Remove color')}</button>`,
       showConfirmButton: false,
       showCloseButton: true,
       customClass: { popup: 'wiki-swal-popup editor-swal-popup' },
-    });
-    const popup = Swal.getPopup();
-    const apply = (color) => {
-      content.focus();
-      restoreSavedSelection();
-      const sel = getSelection();
-      if (!sel?.rangeCount) return;
-      document.execCommand('styleWithCSS', false, true);
-      if (sel.isCollapsed)
-        document.execCommand(tool === 'text-color' ? 'foreColor' : 'hiliteColor', false, color);
-      else {
-        const span = document.createElement('span');
-        span.setAttribute('style', property + ':' + color);
-        try {
-          const range = sel.getRangeAt(0);
-          span.append(range.extractContents());
-          range.insertNode(span);
-          sel.removeAllRanges();
-          sel.addRange(range);
-        } catch {}
-      }
-      document.execCommand('styleWithCSS', false, false);
-      Swal.close();
-    };
-    popup
-      ?.querySelectorAll('[data-color]')
-      .forEach((button) => (button.onclick = () => apply(button.dataset.color)));
-    popup
-      ?.querySelector('[data-custom-color]')
-      ?.addEventListener('change', (event) => apply(event.target.value));
-    popup?.querySelector('.editor-remove-color')?.addEventListener('click', () => {
-      content.focus();
-      restoreSavedSelection();
-      if (getSelection()?.isCollapsed) leaveInlineFormattingAtCaret(content);
-      document.execCommand('removeFormat');
-      document.execCommand('styleWithCSS', false, true);
-      document.execCommand(
-        tool === 'text-color' ? 'foreColor' : 'hiliteColor',
-        false,
-        tool === 'text-color' ? 'inherit' : 'transparent',
-      );
-      document.execCommand('styleWithCSS', false, false);
-      Swal.close();
+      didOpen: popup => {
+        const apply = (color) => {
+          content.focus();
+          restoreSavedSelection();
+          const sel = getSelection();
+          if (!sel?.rangeCount) return;
+          document.execCommand('styleWithCSS', false, true);
+          if (sel.isCollapsed)
+            document.execCommand(tool === 'text-color' ? 'foreColor' : 'hiliteColor', false, color);
+          else {
+            const span = document.createElement('span');
+            span.setAttribute('style', property + ':' + color);
+            try {
+              const range = sel.getRangeAt(0);
+              span.append(range.extractContents());
+              range.insertNode(span);
+              sel.removeAllRanges();
+              sel.addRange(range);
+            } catch {}
+          }
+          document.execCommand('styleWithCSS', false, false);
+          Swal.close();
+        };
+        popup
+          ?.querySelectorAll('[data-color]')
+          .forEach((button) => (button.onclick = () => apply(button.dataset.color)));
+        popup
+          ?.querySelector('[data-custom-color]')
+          ?.addEventListener('change', (event) => apply(event.target.value));
+        popup?.querySelector('.editor-remove-color')?.addEventListener('click', () => {
+          content.focus();
+          restoreSavedSelection();
+          if (getSelection()?.isCollapsed) leaveInlineFormattingAtCaret(content);
+          document.execCommand('removeFormat');
+          document.execCommand('styleWithCSS', false, true);
+          document.execCommand(
+            tool === 'text-color' ? 'foreColor' : 'hiliteColor',
+            false,
+            tool === 'text-color' ? 'inherit' : 'transparent',
+          );
+          document.execCommand('styleWithCSS', false, false);
+          Swal.close();
+        });
+      },
     });
     return;
   }
   if (tool === 'image') {
     const html = `<label>${t('Método', 'Method')}<select class="swal2-input" data-image-mode><option value="url">${t('Insertar imagen mediante URL', 'Insert image by URL')}</option><option value="upload">${t('Subir imagen', 'Upload image')}</option></select></label><label class="image-url-field">URL<input class="swal2-input" data-image-url type="url" placeholder="https://"></label><label class="image-upload-field" hidden>${t('Archivo', 'File')}<input class="swal2-file" data-image-file type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label><label>${t('Texto alternativo', 'Alternative text')}<input class="swal2-input" data-image-alt maxlength="300"></label>`;
-    Swal.fire({
+    settledSweetAlert({
       title: t('Insertar imagen', 'Insert image'),
       html: `<div class="editor-swal-fields">${html}</div>`,
       showCancelButton: true,
@@ -7418,7 +7464,7 @@ function addSourceMarkup(textarea, command) {
   return true;
 }
 async function promptSpoilerTitle(value = '') {
-  const result = await Swal.fire({
+  const result = await settledSweetAlert({
     title: t('Texto visible del spoiler', 'Visible spoiler text'),
     html: '<div class="editor-swal-fields"><input class="swal2-input" data-spoiler-title type="text" aria-label="' +
       esc(t('Texto visible del spoiler', 'Visible spoiler text')) +
@@ -7505,7 +7551,7 @@ async function runEditorCommand(command, content) {
       prepareEditorWidgets(content);
     },
     modal = async ({ title, fields, validate }) => {
-      const result = await Swal.fire({
+      const result = await settledSweetAlert({
         position: fields.includes('data-editor-field="language"') ? 'top' : 'center',
         title,
         html: `<div class="editor-swal-fields">${fields}</div>`,
@@ -7790,6 +7836,8 @@ async function categoriesTab(root) {
       html: categoryCreateMarkup,
       showCancelButton: true,
       showLoaderOnConfirm: true,
+      allowOutsideClick: () => !Swal.isLoading(),
+      allowEscapeKey: () => !Swal.isLoading(),
       confirmButtonText: category ? t('Guardar', 'Save') : t('Crear categoría', 'Create category'),
       cancelButtonText: t('Cancelar', 'Cancel'),
       reverseButtons: true,
@@ -7852,8 +7900,7 @@ async function categoriesTab(root) {
           });
           return true;
         } catch (error) {
-          if (isUserError(error)) Swal.showValidationMessage(userErrorText(error));
-          else showCouldNotStart(error, 'category-editor', { path: category ? 'category-edit' : 'category-create' });
+          Swal.showValidationMessage(esc(userErrorText(error)));
           return false;
         }
       },
@@ -7867,7 +7914,7 @@ async function categoriesTab(root) {
   $$('.remove-category', root).forEach(
     (button) =>
       (button.onclick = async () => {
-        const choice = await Swal.fire({
+        const choice = await settledSweetAlert({
           icon: 'warning',
           title: t('¿Eliminar esta categoría?', 'Delete this category?'),
           text: t(
@@ -7878,6 +7925,12 @@ async function categoriesTab(root) {
           confirmButtonText: t('Eliminar', 'Delete'),
           cancelButtonText: t('Cancelar', 'Cancel'),
           reverseButtons: true,
+          showLoaderOnConfirm: true,
+          allowOutsideClick: () => !Swal.isLoading(), allowEscapeKey: () => !Swal.isLoading(),
+          preConfirm: async () => {
+            try { await api('/api/admin/categories/' + button.dataset.id, { method: 'DELETE' }); return true; }
+            catch (error) { Swal.showValidationMessage(esc(userErrorText(error))); return false; }
+          },
           buttonsStyling: false,
           customClass: {
             popup: 'wiki-swal-popup',
@@ -7888,7 +7941,6 @@ async function categoriesTab(root) {
         });
         if (!choice.isConfirmed) return;
         try {
-          await api('/api/admin/categories/' + button.dataset.id, { method: 'DELETE' });
           await adminView('categories');
         } catch (e) {
           showError($('#adminPanel'), e);

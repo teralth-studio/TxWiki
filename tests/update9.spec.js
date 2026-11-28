@@ -166,6 +166,7 @@ test('header link editor retains translated titles and supports optional icons',
   expect(saved.titles).toEqual({en:'Help',es:'Ayuda'});
   expect(saved.icon).toBe('fa-solid fa-link');
   await page.goto(origin);
+  await page.waitForFunction(() => typeof state !== 'undefined' && state.config);
   await page.evaluate(() => {
     state.config.headerLinks = [{url:'https://example.test/help',titles:{en:'Help'},icon:'fa-solid fa-link',external:true}];
     renderHeaderLinks();

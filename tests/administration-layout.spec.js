@@ -53,6 +53,30 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const tool of ['special-chars', 'text-color', 'highlight']) {
+  test(`editor ${tool} dialog binds controls on its first opening`, async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`${origin}/admin/pages`);
+    await page.locator('#pageRows .edit-page').click();
+    await page.locator('#editContent').click();
+    await page.locator(`[data-command="${tool}"]`).click();
+    const popup = page.locator('.swal2-popup');
+    await expect(popup).toBeVisible();
+    if (tool === 'special-chars') {
+      const symbol = popup.locator('[data-symbol]').first();
+      const value = await symbol.getAttribute('data-symbol');
+      await symbol.click();
+      await expect(page.locator('#editContent')).toContainText(value);
+    } else await popup.locator('[data-color]').first().click();
+    await expect(page.locator('.swal2-container')).toHaveCount(0);
+    await page.locator(`[data-command="${tool}"]`).click();
+    await popup.locator('.swal2-close').click();
+    await expect(page.locator('.swal2-container')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
 test('editor markup keeps external-link fields inert and rejects unsafe link protocols', async ({ page }) => {
   await page.goto(`${origin}/admin/pages`);
   const result = await page.evaluate(() => {
@@ -212,6 +236,127 @@ for (const width of [390, 1440]) {
       await popup.locator('.swal2-cancel').click();
     });
   }
+}
+
+for (const width of [390, 1440]) for (const theme of ['dark', 'light']) for (const linked of [false, true]) {
+  test(`profile connection password prompt is labelled and compact for ${linked ? 'unlink' : 'link'} at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
+    let writes = 0, isLinked = linked;
+    await page.route('**/api/profile', route => route.fulfill({ json: {
+      user: { id: 1, username: 'Reader', email: 'reader@example.test', roleName: 'Reader', createdAt: '2026-01-02T12:00:00Z', twoFactorEnabled: false },
+      profile: { preferredLanguage: 'en', loginNotifications: true, avatar: '' },
+      connections: [{ provider: 'discord', name: 'Discord', linked: isLinked ? { displayName: 'Dummy reader' } : null }],
+    } }));
+    await page.route('**/api/profile/connections/discord{,/start}', async route => {
+      writes++;
+      expect(route.request().postDataJSON()).toEqual({ password: 'Dummy-current-password' });
+      expect(route.request().method()).toBe(linked ? 'DELETE' : 'POST');
+      isLinked = !linked;
+      await route.fulfill({ json: linked ? { ok: true } : { url: `${origin}/profile/connections` } });
+    });
+    await page.goto(`${origin}/profile/connections`);
+    await page.locator('[data-profile-provider="discord"]').click();
+    const popup = page.locator('.profile-password-popup');
+    const input = popup.getByLabel('Enter your current password', { exact: true });
+    const confirm = popup.locator('.swal2-confirm'), cancel = popup.locator('.swal2-cancel');
+    await expect(popup.locator('.swal2-title')).toHaveText(linked ? 'Unlink connection' : 'Link connection');
+    await expect(input).toHaveAttribute('type', 'password');
+    await expect(input).toHaveAttribute('autocomplete', 'current-password');
+    await expect(input).toBeFocused();
+    await expect(confirm).toBeDisabled();
+    await expect(cancel).toBeEnabled();
+    const popupBox = await popup.boundingBox(), inputBox = await input.boundingBox();
+    expect(popupBox.width).toBeLessThanOrEqual(Math.min(416, width - 32));
+    expect(inputBox.width).toBeLessThanOrEqual(320);
+    expect(Math.abs(inputBox.x + inputBox.width / 2 - popupBox.x - popupBox.width / 2)).toBeLessThan(2);
+    await expect(popup).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 254, 250)' : 'rgb(28, 29, 31)');
+    await popup.evaluate(element => Promise.all(element.getAnimations().filter(animation => animation.effect.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))));
+    await page.screenshot({ path: test.info().outputPath('password-dialog.png') });
+    for (const value of ['', 'Dummy-current-password', '']) {
+      await input.fill(value);
+      if (value) await expect(confirm).toBeEnabled(); else await expect(confirm).toBeDisabled();
+      await expect(cancel).toBeEnabled();
+      await cancel.click();
+      await expect(popup).toHaveCount(0);
+      expect(writes).toBe(0);
+      await expect(page.locator('[data-profile-provider="discord"]')).toBeFocused();
+      await page.locator('[data-profile-provider="discord"]').click();
+    }
+    await input.fill('Dummy-current-password');
+    await expect(confirm).toBeEnabled();
+    await input.fill('');
+    await expect(confirm).toBeDisabled();
+    await expect(cancel).toBeEnabled();
+    await input.fill('Dummy-current-password');
+    await page.locator('.swal2-confirm').click();
+    await expect.poll(() => writes).toBe(1);
+    await expect(page.locator('.profile-password-popup')).toHaveCount(0);
+  });
+}
+
+for (const locale of ['en', 'es']) {
+  test(`profile language selector shows full names and saves codes in ${locale}`, async ({ page }) => {
+    await page.addInitScript(value => localStorage.setItem('wiki-language', value), locale);
+    await page.route('**/api/config', route => route.fulfill({ json: { site: { name: 'Teralth Wiki' }, spaces: [{ slug: 'main', name: 'Documentation' }], languages: ['en', 'es'], languageCatalog: [], captcha: { enabled: false } } }));
+    let saved;
+    await page.route('**/api/profile', route => {
+      if (route.request().method() === 'PUT') { saved = route.request().postDataJSON(); return route.fulfill({ json: { ok: true } }); }
+      return route.fulfill({ json: {
+        user: { id: 1, username: 'Reader', email: 'reader@example.test', roleName: 'Reader', twoFactorEnabled: false },
+        profile: { fullName: '', preferredLanguage: 'es', avatar: '' }, connections: [],
+      } });
+    });
+    await page.goto(`${origin}/profile/settings`);
+    const select = page.locator('#profileSettings [name="preferredLanguage"]');
+    await expect(select).toHaveValue('es');
+    await expect(select.locator('option')).toHaveText(locale === 'es' ? ['Inglés', 'Español'] : ['English', 'Spanish']);
+    await select.selectOption('en');
+    await page.locator('#profileSettings button[type="submit"]').click();
+    await expect.poll(() => saved?.preferredLanguage).toBe('en');
+  });
+}
+
+for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
+  test(`recovery confirmation uses the compact labelled password prompt at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
+    await page.route('**/api/profile', route => route.fulfill({ json: {
+      user: { id: 1, username: 'Reader', roleName: 'Reader', twoFactorEnabled: true }, profile: { preferredLanguage: 'en', avatar: '' }, connections: [],
+    } }));
+    let writes = 0;
+    await page.route('**/api/auth/two-factor/recovery', route => {
+      writes++; expect(route.request().postDataJSON()).toEqual({ password: 'Dummy-current-password' });
+      return route.fulfill({ json: { codes: ['DUMMY-RECOVERY-CODE'] } });
+    });
+    await page.goto(`${origin}/profile/security`);
+    await page.locator('#profileRecovery').click();
+    const popup = page.locator('.profile-password-popup'), input = popup.getByLabel('Enter your current password', { exact: true });
+    await expect(popup.locator('.swal2-title')).toHaveText('Generate new recovery codes');
+    await expect(popup.locator('.swal2-html-container')).toHaveText('Previous codes will be invalidated.');
+    await expect(popup.locator('.swal2-confirm')).toBeDisabled();
+    await expect.poll(async () => {
+      const box = await popup.boundingBox(), field = await input.boundingBox();
+      return Math.min(field.x - box.x, box.x + box.width - field.x - field.width);
+    }).toBeGreaterThanOrEqual(20);
+    const box = await popup.boundingBox(), field = await input.boundingBox();
+    expect(field.width).toBeLessThanOrEqual(320);
+    expect(field.x - box.x).toBeGreaterThanOrEqual(20);
+    expect(box.x + box.width - field.x - field.width).toBeGreaterThanOrEqual(20);
+    await input.fill('Dummy-current-password');
+    await expect(popup.locator('.swal2-confirm')).toBeEnabled();
+    await input.fill('');
+    await expect(popup.locator('.swal2-confirm')).toBeDisabled();
+    await expect(popup.locator('.swal2-cancel')).toBeEnabled();
+    await popup.locator('.swal2-cancel').click();
+    await expect(popup).toHaveCount(0); expect(writes).toBe(0);
+    await page.locator('#profileRecovery').click();
+    await page.getByLabel('Enter your current password', { exact: true }).fill('Dummy-current-password');
+    await page.locator('.swal2-confirm').click();
+    await expect(page.locator('.two-factor-codes')).toContainText('DUMMY-RECOVERY-CODE');
+    expect(writes).toBe(1);
+    await page.locator('.swal2-confirm').click();
+  });
 }
 
 test('admin connections render masked configuration and login lists configured providers', async ({ page }) => {
@@ -681,6 +826,79 @@ for (const width of [1440, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.locator('#themeToggle').click();
     expect(await styles(logo)).toEqual(await styles(favicon));
+  });
+}
+
+for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
+  test(`support card shares the settings switch and public colors at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
+    let config = { site: { name: 'Teralth Wiki', support: {} }, spaces: [{ slug: 'main', name: 'Documentation' }], languages: ['en'], captcha: { enabled: false } }, submitted;
+    await page.route('**/api/config', route => route.fulfill({ json: config }));
+    await page.route('**/api/admin/settings', route => {
+      submitted = route.request().postDataJSON();
+      config = { ...config, site: { ...config.site, ...submitted } };
+      return route.fulfill({ json: { ok: true } });
+    });
+    await page.route('**/api/admin/captcha', route => route.fulfill({ json: { captcha: { enabled: true, provider: 'recaptcha', variant: 'v3', siteKey: '', secretConfigured: false, minScore: .5 } } }));
+    const switchStyle = locator => locator.evaluate(input => {
+      const style = getComputedStyle(input);
+      return { width: style.width, height: style.height, borderRadius: style.borderRadius, background: style.backgroundColor };
+    });
+    const colors = preview => page.evaluate(preview => {
+      const card = document.getElementById(preview ? 'supportPreviewCard' : 'supportCard');
+      const button = document.getElementById(preview ? 'supportPreviewButton' : 'supportLink');
+      const title = document.getElementById(preview ? 'supportPreviewTitle' : 'supportTitle');
+      const style = element => { const s = getComputedStyle(element); return { background: s.backgroundColor, image: s.backgroundImage, color: s.color }; };
+      return { card: style(card), button: style(button), titleColor: getComputedStyle(title).color };
+    }, preview);
+    await page.goto(`${origin}/admin/captcha`);
+    const captchaSwitch = page.locator('#captchaEnabled');
+    await expect(captchaSwitch).toBeChecked();
+    const checkedStyle = await switchStyle(captchaSwitch);
+    await captchaSwitch.uncheck();
+    const uncheckedStyle = await switchStyle(captchaSwitch);
+    await page.goto(`${origin}/admin/support-card`);
+    const toggle = page.getByRole('switch', { name: 'Show support card', exact: true });
+    await expect(toggle).toBeChecked();
+    expect(await switchStyle(toggle)).toEqual(checkedStyle);
+    await expect(toggle.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    const defaults = await colors(true);
+    expect(defaults.button.image).toContain('rgb(129, 60, 240)');
+    await page.locator('#supportTitleInput').fill('Keep pending title');
+    await toggle.uncheck();
+    expect(await switchStyle(toggle)).toEqual(uncheckedStyle);
+    await expect(page.locator('.support-editor')).toBeHidden();
+    const rowBox = await toggle.locator('..').boundingBox(), saveBox = await page.locator('#saveSettings').boundingBox();
+    expect(saveBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
+    expect(Math.abs(saveBox.x - rowBox.x)).toBeLessThan(2);
+    await page.locator('#saveSettings').click();
+    await expect.poll(() => submitted?.support?.enabled).toBe(false);
+    await toggle.check();
+    await expect(page.locator('#supportTitleInput')).toHaveValue('Keep pending title');
+    await page.locator('#saveSettings').click();
+    await expect.poll(() => submitted?.support?.enabled).toBe(true);
+    await page.goto(origin);
+    await expect(page.locator('#supportCard')).toBeVisible();
+    await expect.poll(() => colors(false)).toEqual(defaults);
+    await page.goto(`${origin}/admin/support-card`);
+    for (const [id, value] of Object.entries({ supportBackground:'#112233', supportBackgroundEnd:'#445566', supportButtonBackground:'#334455', supportButtonBackgroundEnd:'#556677' })) await page.locator('#'+id).fill(value);
+    const custom = await colors(true);
+    await page.locator('#saveSettings').click();
+    await expect.poll(() => submitted?.support?.buttonBackground).toBe('#334455');
+    await page.goto(origin);
+    await expect(page.locator('#supportCard')).toBeVisible();
+    await expect.poll(() => colors(false)).toEqual(custom);
+    await page.goto(`${origin}/admin/support-card`);
+    for (const id of ['supportBackground','supportBackgroundEnd','supportButtonBackground','supportButtonBackgroundEnd']) await page.locator('#'+id).fill('');
+    await expect(page.locator('#supportButtonBackground + input[type="color"]')).toHaveValue('#813cf0');
+    expect(await colors(true)).toEqual(defaults);
+    await page.locator('#saveSettings').click();
+    await expect.poll(() => submitted?.support?.buttonBackground).toBe('');
+    await page.goto(origin);
+    await expect(page.locator('#supportCard')).toBeVisible();
+    await expect.poll(() => colors(false)).toEqual(defaults);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
 

@@ -102,6 +102,7 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
   await dialog.locator('.swal2-confirm').click();
   await expect(dialog).toBeHidden();
   expect(categories[0].icon).toBe(image);
+  await expect(page.locator('.category-row img')).toHaveAttribute('src', image);
   await page.locator('.edit-category').click();
   await expect(page.locator('#categoryBrandMode')).toHaveValue('image');
   await expect(dialog.locator('[data-brand-preview] img')).toHaveAttribute('src', image);

@@ -68,7 +68,44 @@
     renderProfileIdentity(data.profile.avatar || data.user.avatar, data.user.username);
     const success = () => notify({ icon: 'success', title: t('Cambios guardados', 'Changes saved') });
     const field = (label, name, type = 'text', value = '') => `<label class="field"><span>${label}</span><input class="settings-input" name="${name}" type="${type}" value="${esc(value)}" ${type === 'password' ? 'autocomplete="current-password"' : ''}></label>`;
-    const passwordPrompt = async (title, text = '') => Swal.fire({ title, text, input: 'password', inputAttributes: { autocomplete: 'current-password' }, showCancelButton: true, confirmButtonText: t('Confirmar', 'Confirm'), cancelButtonText: t('Cancelar', 'Cancel'), inputValidator: value => !value ? t('Ingresa tu contraseña actual.', 'Enter your current password.') : undefined });
+    const preferredLanguageName = code => {
+      const configured = state.config.languageCatalog?.find(item => item.code === code)?.name;
+      if (configured) return configured;
+      try {
+        const name = new Intl.DisplayNames([state.lang || 'en'], { type: 'language' }).of(code);
+        return name ? name.charAt(0).toLocaleUpperCase(state.lang || 'en') + name.slice(1) : code;
+      } catch { return code; }
+    };
+    const passwordPrompt = async (title, text = '') => Swal.fire({
+      title, text, input: 'password', width: '26rem',
+      inputLabel: t('Ingresa tu contraseña actual', 'Enter your current password'),
+      inputAttributes: { autocomplete: 'current-password' },
+      customClass: { popup: 'profile-password-popup', input: 'profile-password-input', inputLabel: 'profile-password-label' },
+      showCancelButton: true, returnFocus: true, allowEscapeKey: true,
+      willOpen: popup => {
+        const input = popup.querySelector('input[type="password"]');
+        const confirm = popup.querySelector('.swal2-confirm');
+        const cancel = popup.querySelector('.swal2-cancel');
+        const update = () => {
+          confirm.disabled = input.value.length === 0;
+          cancel.disabled = false;
+        };
+        input.addEventListener('input', update);
+        input.addEventListener('change', update);
+        update();
+        // Use the loaded dialog instance, not the lazy loader captured by profile.
+        // Cancel must dismiss independently of input validation or confirm state.
+        const dialog = window.Swal;
+        cancel.addEventListener('click', event => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (dialog.getPopup() === popup)
+            dialog.close({ isConfirmed: false, isDenied: false, isDismissed: true, dismiss: 'cancel' });
+        }, { capture: true });
+      },
+      confirmButtonText: t('Confirmar', 'Confirm'), cancelButtonText: t('Cancelar', 'Cancel'),
+      inputValidator: value => !value ? t('Ingresa tu contraseña actual.', 'Enter your current password.') : undefined,
+    });
     const submit = (form, callback) => { form.onsubmit = async event => { event.preventDefault(); const button = form.querySelector('button[type="submit"]'); button.disabled = true; try { await callback(new FormData(form)); } catch (error) { notify({ icon: 'error', title: error.message }); } finally { button.disabled = false; } }; };
     if (section === 'summary') {
       const date = new Date(data.user.createdAt);
@@ -88,7 +125,7 @@
       root.querySelectorAll('[data-profile-provider]').forEach(button => { button.onclick = async () => {
         const unlink = button.dataset.linked === 'true';
         const response = await passwordPrompt(unlink ? t('Desvincular conexión', 'Unlink connection') : t('Vincular conexión', 'Link connection'));
-        if (!response.isConfirmed) return;
+        if (!response.isConfirmed) { button.focus({ preventScroll: true }); return; }
         try {
           const result = await api(`/api/profile/connections/${button.dataset.profileProvider}${unlink ? '' : '/start'}`, { method: unlink ? 'DELETE' : 'POST', body: JSON.stringify({ password: response.value }) });
           if (unlink) await profile(section, deps); else location.assign(result.url);
@@ -97,6 +134,8 @@
     }
     if (section === 'settings') {
       root.innerHTML = `<form id="profileSettings" class="admin-section"><h2><i class="fa-solid fa-user-gear"></i> ${t('Ajustes generales', 'General settings')}</h2><label class="field">${t('Avatar (JPEG o PNG, máximo 2 MB)', 'Avatar (JPEG or PNG, up to 2 MB)')}<input type="file" name="avatar" accept="image/jpeg,image/png"></label>${data.profile.avatar ? `<img class="profile-avatar" src="${esc(data.profile.avatar)}" alt="">` : ''}${field(t('Nombre de usuario', 'Username'), 'username', 'text', data.user.username)}${field(t('Nombre completo', 'Full name'), 'fullName', 'text', data.profile.fullName)}<label class="field">${t('Idioma preferido', 'Preferred language')}<select name="preferredLanguage" class="settings-input">${state.config.languages.map(language => `<option value="${esc(language)}" ${language === data.profile.preferredLanguage ? 'selected' : ''}>${esc(language)}</option>`).join('')}</select></label><button type="submit" class="primary-button">${t('Guardar cambios', 'Save changes')}</button></form><form id="profileEmail" class="admin-section"><h2><i class="fa-solid fa-envelope"></i> ${t('Cambiar correo', 'Change email')}</h2>${field(t('Correo electrónico', 'Email address'), 'email', 'email', data.user.email)}${field(t('Contraseña actual', 'Current password'), 'password', 'password')}<p>${t('Debes confirmar el nuevo correo antes de aplicar el cambio.', 'Confirm the new email address before the change is applied.')}</p><button type="submit" class="primary-button">${t('Cambiar correo', 'Change email')}</button></form>`;
+      for (const option of $('#profileSettings [name="preferredLanguage"]', root).options)
+        option.textContent = preferredLanguageName(option.value);
       submit($('#profileSettings'), async values => {
         const avatar = values.get('avatar');
         if (avatar?.size) { if (avatar.size > 2097152 || !['image/jpeg', 'image/png'].includes(avatar.type)) throw new Error(t('Selecciona un JPEG o PNG de hasta 2 MB.', 'Choose a JPEG or PNG up to 2 MB.')); const form = new FormData(); form.append('avatar', avatar); const result = await api('/api/profile/avatar', { method: 'POST', body: form }); data.profile.avatar = result.avatar; state.user.avatar = result.avatar; renderProfileIdentity(result.avatar, state.user.username); }
