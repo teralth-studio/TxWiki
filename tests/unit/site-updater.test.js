@@ -11,7 +11,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const yazl = require('yazl');
 const { createUpdatePackage } = require('../../scripts/create-update-package');
-const { collectInstallationFiles, createReleasePackage } = require('../../scripts/create-release-package');
+const { collectInstallationFiles, collectReleaseMigrations, createReleasePackage } = require('../../scripts/create-release-package');
 const {
   UpdateError,
   applyUpdatePackage,
@@ -172,6 +172,16 @@ test('the updater permits the 2.0.1 public assets while retaining a restricted p
     assert.equal(safeFilePath(file), true, file);
   for (const file of ['public/unknown.js', 'public/errors/404.js', 'public/errors/200.html', 'public/errors/../server.js', '.env', 'package.json'])
     assert.equal(safeFilePath(file), false, file);
+});
+
+test('release migrations include dashboard, profile and publication upgrades with stable legacy IDs', async () => {
+  const root = path.join(__dirname, '../..');
+  const migrations = await collectReleaseMigrations(root);
+  assert.equal(migrations.find(item => item.path === '20261123-background-job-history.sql').id, 'background-job-history-2026-11-23');
+  for (const file of ['20261127-dashboard-visitors.sql', '20261127-dashboard-stats.sql', '20261127-profile-users.sql', '20261127-profile-oauth-connections.sql', '20261127-profile-oauth-identities.sql', '20261127-profile-email-changes.sql', '20261127-space-titles.sql', ...Array.from({ length: 6 }, (_, i) => `20261127-publication-${i + 1}.sql`)])
+    assert.ok(migrations.some(item => item.path === file), file);
+  assert.equal(new Set(migrations.map(item => item.id)).size, migrations.length);
+  for (const migration of migrations) singleSqlStatement(await fs.promises.readFile(path.join(root, migration.source), 'utf8'));
 });
 
 test('updates admin status handles an empty update history and populated history', async () => {
@@ -376,7 +386,7 @@ test('one signed release package carries verified installer files and update fil
     assert.ok(pkg.files.some(file => file.path === 'server.js'));
     assert.ok(pkg.files.some(file => file.path === 'scripts/background-job-history.js'));
     assert.ok(pkg.migrations.some(migration => migration.path === '20261123-background-job-history.sql'));
-    assert.ok(!pkg.files.some(file => file.path === 'version.json'));
+    assert.ok(pkg.files.some(file => file.path === 'version.json'));
     assert.ok(pkg.files.some(file => file.path === 'pterodactyl-start.js'));
     assert.ok(pkg.installation.some(file => file.path === '.env.example'));
     assert.ok(pkg.installation.some(file => file.path === 'version.json'));
@@ -386,7 +396,9 @@ test('one signed release package carries verified installer files and update fil
     assert.ok(pkg.installation.some(file => file.path === 'pterodactyl-start.js'));
     assert.ok(pkg.installation.some(file => file.path === 'scripts/default-theme/settings.json'));
     assert.ok(pkg.installation.some(file => file.path === 'scripts/default-theme/theme.css'));
-    assert.ok(!pkg.files.some(file => file.path.startsWith('scripts/default-theme/')));
+    assert.ok(pkg.files.some(file => file.path === 'scripts/default-theme/settings.json'));
+    assert.ok(pkg.files.some(file => file.path === 'scripts/default-theme/theme.css'));
+    assert.ok(!pkg.files.some(file => file.path === 'schema.sql'));
     assert.ok(pkg.installation.some(file => file.path === 'themes/README.md'));
     assert.ok(pkg.installation.some(file => file.path === 'themes/default.zip'));
     assert.ok(!pkg.files.some(file => file.path === 'themes/README.md'));
@@ -515,7 +527,7 @@ test('update file allowlist and SQL parser reject paths and multiple statements'
   assert.equal(safeFilePath('public/maintenance.js'), true);
   assert.equal(safeFilePath('public/maintenance.css'), true);
   assert.equal(safeFilePath('public/maintenance.html'), true);
-  assert.equal(safeFilePath('schema.sql'), false);
+  assert.equal(safeFilePath('schema.sql'), true);
   assert.equal(safeFilePath('public/../server.js'), false);
   assert.equal(singleSqlStatement("INSERT INTO names VALUES ('one;two');"), "INSERT INTO names VALUES ('one;two')");
   assert.equal(

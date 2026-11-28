@@ -35,6 +35,35 @@ const excludedNames = new Set([
   'work',
 ]);
 
+async function collectReleaseMigrations(projectRoot = root) {
+  const directory = path.join(projectRoot, 'migrations');
+  const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+  // These reference bundles predate the one-statement-per-file contract. Their
+  // executable equivalents are the individually named migrations beside them.
+  const referenceBundles = new Set(['20261127-admin-dashboard.sql', '20261127-profile-connections.sql']);
+  const names = new Set(entries.filter(entry => entry.isFile()).map(entry => entry.name));
+  const replacements = {
+    '20261127-admin-dashboard.sql': ['20261127-dashboard-visitors.sql', '20261127-dashboard-stats.sql'],
+    '20261127-profile-connections.sql': ['20261127-profile-users.sql', '20261127-profile-oauth-connections.sql', '20261127-profile-oauth-identities.sql', '20261127-profile-email-changes.sql'],
+  };
+  for (const [bundle, required] of Object.entries(replacements))
+    if (names.has(bundle) && required.some(name => !names.has(name)))
+      throw new Error(`Release migration bundle ${bundle} is missing its single-statement replacements.`);
+  return entries.filter(entry => entry.name.endsWith('.sql') && !referenceBundles.has(entry.name))
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map(entry => {
+      if (!entry.isFile() || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}\.sql$/.test(entry.name))
+        throw new Error(`Invalid release migration: ${entry.name}`);
+      return {
+        id: entry.name === '20261123-background-job-history.sql'
+          ? 'background-job-history-2026-11-23'
+          : entry.name.slice(0, -4),
+        path: entry.name,
+        source: `migrations/${entry.name}`,
+      };
+    });
+}
+
 async function collectInstallationFiles(projectRoot = root) {
   const files = [];
   const addTree = async relativeDirectory => {
@@ -90,9 +119,10 @@ async function createReleasePackage({
   const files = installationFiles.filter(
     file =>
       safeFilePath(file) &&
-      // Keep update manifests compatible with installations whose verifier predates version.json.
-      file !== 'version.json' &&
-      !file.startsWith('scripts/default-theme/') &&
+      // 2.0.1 rejects schema.sql in update manifests. Fresh installations still
+      // receive it; existing sites upgrade through signed migrations and the
+      // independent runtime schema-repair helpers shipped below scripts/.
+      file !== 'schema.sql' &&
       file !== 'themes/README.md' &&
       file !== 'themes/default.zip' &&
       !file.endsWith('.test.js'),
@@ -102,13 +132,7 @@ async function createReleasePackage({
     id,
     version,
     files,
-    migrations: [
-      {
-        id: 'background-job-history-2026-11-23',
-        path: '20261123-background-job-history.sql',
-        source: 'migrations/20261123-background-job-history.sql',
-      },
-    ],
+    migrations: await collectReleaseMigrations(projectRoot),
     installationFiles,
     projectRoot,
     ...(destinationDirectory ? { destinationDirectory } : {}),
@@ -131,4 +155,4 @@ if (require.main === module)
     process.exitCode = 1;
   });
 
-module.exports = { collectInstallationFiles, createReleasePackage };
+module.exports = { collectInstallationFiles, collectReleaseMigrations, createReleasePackage };

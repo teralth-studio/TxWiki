@@ -1,6 +1,6 @@
 {
   "name": "teralth-wiki",
-  "version": "1.6.5",
+  "version": "2.0.2",
   "private": true,
   "description": "Configurable wiki with authentication, editing, and internationalization.",
   "main": "launcher.js",

@@ -735,6 +735,7 @@ async function applySchema() {
     }
   }
   await ensureBackgroundJobHistory(pool, activeDatabaseType);
+  await require('./scripts/dashboard-schema').ensureDashboardSchema(pool);
   await require('./scripts/profile-schema').ensureProfileSchema(pool);
   await ensurePublicationSchema(pool);
   for (const statement of activeDatabaseType === 'mysql' ? schemaIndexStatements : []) {

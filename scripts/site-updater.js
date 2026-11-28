@@ -82,6 +82,7 @@ function safeFilePath(value) {
     value === 'server.js' ||
     value === 'version.json' ||
     value === 'launcher.js' ||
+    value === 'schema.sql' ||
     value === 'schema.sqlite.sql' ||
     value === 'pterodactyl-start.js' ||
     /^public\/(?:app|admin-updates|installer|maintenance|oauth-complete|profile-ui|error-screen)\.js$/.test(value) ||
