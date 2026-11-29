@@ -1825,9 +1825,10 @@ a:hover {
 .category-create-popup .category-create-dialog {
   width: 100%;
   margin: 0;
-  padding: 16px;
-  border-color: var(--line);
-  background: var(--panel);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--text);
   box-shadow: none;
   text-align: left;
@@ -1837,12 +1838,16 @@ a:hover {
 }
 .category-create-popup .category-create-dialog .category-name-editor {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.35fr);
-  gap: 11px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
 }
 .category-create-popup .category-create-dialog .category-fields-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
 }
+.category-create-popup .category-open-default { display: flex; align-items: center; gap: 8px; margin: 0; }
+.category-create-popup .category-open-default input { flex: 0 0 auto; width: auto; margin: 0; }
 .category-create-popup .category-fields-grid > .brand-fields,
 .category-create-popup .category-fields-grid > label {
   grid-column: 1 / -1;
@@ -1854,9 +1859,6 @@ a:hover {
   .category-create-popup .category-create-dialog .category-name-editor,
   .category-create-popup .category-create-dialog .category-fields-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .category-create-popup .category-create-dialog {
-    padding: 12px;
   }
   .category-heading-actions {
     gap: 7px;
@@ -4921,14 +4923,14 @@ button[aria-busy='true'] {
   background: var(--panel-raised);
   color: var(--accent);
 }
-.editor-swal-popup {
+.editor-dialog-popup {
   width: min(560px, calc(100vw - 28px)) !important;
   overflow: visible !important;
 }
-.editor-swal-popup .swal2-html-container {
+.editor-dialog-popup .swal2-html-container {
   overflow: visible !important;
 }
-.editor-swal-popup .editor-swal-native-select {
+.editor-dialog-popup .editor-dialog-native-select {
   position: absolute !important;
   width: 1px !important;
   height: 1px !important;
@@ -4937,12 +4939,12 @@ button[aria-busy='true'] {
   opacity: 0 !important;
   pointer-events: none !important;
 }
-.editor-swal-select {
+.editor-dialog-select {
   position: relative;
   min-width: 0;
   margin-top: 8px;
 }
-.editor-swal-select-trigger {
+.editor-dialog-select-trigger {
   display: flex;
   width: 100%;
   min-height: 42px;
@@ -4957,12 +4959,12 @@ button[aria-busy='true'] {
   text-align: left;
   cursor: pointer;
 }
-.editor-swal-select-trigger:focus-visible,
-.editor-swal-select-option:focus-visible {
+.editor-dialog-select-trigger:focus-visible,
+.editor-dialog-select-option:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.editor-swal-select-list {
+.editor-dialog-select-list {
   position: absolute;
   inset: calc(100% + 5px) 0 auto;
   z-index: 10000;
@@ -4976,13 +4978,13 @@ button[aria-busy='true'] {
   box-shadow: 0 14px 36px #0008;
   overscroll-behavior: contain;
 }
-.editor-swal-select.opens-up .editor-swal-select-list {
+.editor-dialog-select.opens-up .editor-dialog-select-list {
   inset: auto 0 calc(100% + 5px);
 }
-.editor-swal-select-list[hidden] {
+.editor-dialog-select-list[hidden] {
   display: none;
 }
-.editor-swal-select-option {
+.editor-dialog-select-option {
   min-height: 32px;
   padding: 7px 10px;
   border: 0;
@@ -4992,34 +4994,34 @@ button[aria-busy='true'] {
   text-align: left;
   cursor: pointer;
 }
-.editor-swal-select-option:hover,
-.editor-swal-select-option[aria-selected='true'] {
+.editor-dialog-select-option:hover,
+.editor-dialog-select-option[aria-selected='true'] {
   background: var(--panel-raised);
   color: var(--accent);
 }
-.editor-swal-fields {
+.editor-dialog-fields {
   display: grid;
   gap: 12px;
   text-align: left;
 }
-.editor-swal-fields label {
+.editor-dialog-fields label {
   display: grid;
   gap: 6px;
   color: var(--text);
   font-size: 13px;
 }
-.editor-swal-fields .swal2-input,
-.editor-swal-fields .swal2-textarea {
+.editor-dialog-fields .swal2-input,
+.editor-dialog-fields .swal2-textarea {
   box-sizing: border-box;
   width: 100%;
   margin: 0;
 }
-.editor-swal-fields .editor-toggle {
+.editor-dialog-fields .editor-toggle {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.editor-swal-fields .editor-toggle input {
+.editor-dialog-fields .editor-toggle input {
   accent-color: var(--accent);
 }
 .editor-content .hint {
@@ -5206,7 +5208,7 @@ button[aria-busy='true'] {
   color: #30394a;
 }
 @media (max-width: 720px) {
-  .editor-swal-popup {
+  .editor-dialog-popup {
     padding: 18px !important;
   }
   .editor-content .hint {
@@ -5440,6 +5442,41 @@ button[aria-busy='true'] {
 }
 .editor-content {
   position: relative;
+}
+.editor-table-wrapper {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: auto;
+  margin: 10px 0;
+}
+.editor-table-surface {
+  position: relative;
+  width: max-content;
+  padding: 12px 38px 40px 12px;
+}
+.editor-content .editor-table-surface > table { margin: 0; }
+.editor-table-controls { position: absolute; inset: 0; pointer-events: none; }
+.editor-content .editor-table-control {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--panel, #18181b);
+  color: var(--text, #fafafa);
+  font-size: 18px;
+  line-height: 1;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 4;
 }
 .editor-content .table-edit-tools {
   display: none;
@@ -8822,7 +8859,7 @@ body:not(.auth-fullscreen):not(.editor-mode) .topbar,
 .shell:has(#articleWrap:not([hidden])) .article table {
   display: block;
   width: max-content;
-  min-width: 100%;
+  min-width: 0;
   max-width: 100%;
   margin: 1.5em 0;
   overflow: auto;
@@ -9948,9 +9985,11 @@ body.wiki-mode .shell:has(#articleWrap:not([hidden])) .toc {
   background: var(--bg);
 }
 body.wiki-mode .shell:has(#articleWrap:not([hidden])) .toc-inner {
-  position: sticky;
+  position: static;
   top: 0;
-  max-height: calc(100vh - 92px);
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -11977,6 +12016,7 @@ body.light.admin-mode .shell::before {
   }
   body.wiki-mode .shell:has(#articleWrap:not([hidden])) .toc-inner {
     position: static;
+    height: auto;
     max-height: none;
     overflow: visible;
   }
@@ -13158,7 +13198,7 @@ body.light .publication-badge { background: #fff7d6; color: #735400; border-colo
  body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) .reading-layout { grid-column: 1; grid-template-columns: minmax(0, 1fr); }
  body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) .main-column { padding-top: 56px; }
  body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) .toc { display: block; grid-column: 1; grid-row: 2; position: static; width: auto; height: auto; min-height: 0; padding: 24px; }
- body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) .toc-inner { position: static; max-height: none; overflow: visible; }
+ body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) .toc-inner { position: static; height: auto; max-height: none; overflow: visible; }
  body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) .site-footer { grid-column: 1; grid-row: 3; }
  #globalLoader .skeleton-screen:not([data-surface='admin']) { grid-template-columns: minmax(0, 1fr); }
  #globalLoader .skeleton-screen:not([data-surface='admin']) .skeleton-sidebar, #globalLoader .skeleton-screen:not([data-surface='admin']) .skeleton-toc { display: none; }
@@ -13265,16 +13305,273 @@ body.wiki-mode #tocLinks::before, body.wiki-mode #tocLinks .toc-tree-row::before
 body.admin-mode.editor-mode #toc { align-self: start; padding-top: 36px; }
 body.admin-mode.editor-mode #toc .toc-inner { top: 0; margin-top: 0; }
 body.admin-mode.editor-mode #articleTags { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--line); }
-.editor-mode #cancelEditor { margin-right: auto; }
 .editor-mode .editor-page-actions { display: flex; gap: 10px; align-items: center; margin-top: 22px; }
 .editor-tag-input { display: flex; gap: 10px; align-items: center; }
 .editor-tag-input input { flex: 1; min-width: 0; }
 .page-preview { text-align: left; overflow-wrap: anywhere; }
 .page-preview :is(img,iframe,video,table) { max-width: 100%; }
 .editor-preview-frame { display: block; width: 100%; height: min(65dvh, 650px); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+html.wiki-preview-root { min-width: 0; }
+.page-preview-popup .swal2-html-container { margin: 20px 16px 0; padding: 0; }
+.tx-dialog {
+  --bs-fg-body: var(--text);
+  --bs-bg-body: var(--panel);
+  --bs-border-color-translucent: var(--line);
+  --bs-border-width: 1px;
+  --bs-radius-7: 12px;
+  --bs-box-shadow-xl: 0 24px 72px rgb(0 0 0 / .3);
+  --bs-transition-timing-overlay: ease;
+  --bs-dialog-margin: 14px;
+  --bs-dialog-transition-duration: .16s;
+  color-scheme: dark;
+  font: 14px/1.6 'DM Sans', sans-serif;
+  text-align: left;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.tx-dialog[data-bs-theme='light'] { color-scheme: light; }
+.tx-dialog .dialog-header { gap: 20px; align-items: flex-start; }
+.tx-dialog .dialog-title { margin: 0; padding: 0; color: var(--text); font: 700 21px/1.4 Manrope, sans-serif; overflow-wrap: anywhere; }
+.tx-dialog .dialog-close { flex: 0 0 32px; width: 32px; height: 32px; min-height: 32px; padding: 0; font-size: 24px; margin-left: auto; }
+.tx-dialog .dialog-body { min-height: 0; overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.tx-dialog .dialog-body > p:first-child { margin-top: 0; }
+.tx-dialog .dialog-body > p:last-child { margin-bottom: 0; }
+.tx-dialog :is(.dialog-input,.dialog-textarea,.dialog-file) {
+  box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; margin: 0;
+  border: 1px solid var(--line); border-radius: 7px; padding: 10px 12px;
+  background: var(--bg); color: var(--text); font: inherit;
+}
+.tx-dialog .dialog-input-label { display: block; margin: 16px 0 8px; font-weight: 600; }
+.tx-dialog .dialog-input-label:empty { display: none; }
+.tx-dialog .dialog-footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.tx-dialog .dialog-footer > button { flex: 0 1 auto; max-width: 100%; }
+.tx-dialog [hidden] { display: none !important; }
+.tx-dialog .dialog-validation { margin-top: 14px; padding: 10px 12px; border-radius: 7px; background: #3b171c; color: #ffb3bb; }
+.tx-dialog[data-bs-theme='light'] .dialog-validation { background: #fff0f1; color: #a12032; }
+.tx-dialog[aria-busy='true'] .dialog-confirm { cursor: wait; opacity: .6; }
+.wiki-markdown-import { display: grid; gap: 12px; }
+.wiki-markdown-import__label { color: var(--text); font-weight: 600; }
+.wiki-markdown-import__file {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+}
+.wiki-markdown-import__file::file-selector-button {
+  min-height: 34px;
+  margin-right: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font: 600 13px 'DM Sans', sans-serif;
+  cursor: pointer;
+}
+.wiki-markdown-import__file::file-selector-button:hover {
+  border-color: var(--accent);
+}
+.wiki-markdown-import__file:focus-visible,
+.wiki-markdown-import__switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wiki-markdown-import__replace {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  cursor: pointer;
+}
+.wiki-markdown-import__switch {
+  appearance: none;
+  position: relative;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel-raised);
+  cursor: pointer;
+}
+.wiki-markdown-import__switch::before {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted);
+  content: '';
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+.wiki-markdown-import__switch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.wiki-markdown-import__switch:checked::before {
+  background: var(--bg);
+  transform: translateX(18px);
+}
+.tx-dialog.category-create-popup { --bs-dialog-width: 680px; }
+.tx-dialog.language-editor-popup { --bs-dialog-width: 1000px; }
+.tx-dialog.editor-dialog-popup { --bs-dialog-width: 560px; }
+.editor-dialog-fields { display: grid; gap: 12px; text-align: left; }
+.editor-dialog-fields label { display: grid; gap: 6px; color: var(--text); font-size: 14px; }
+.editor-dialog-fields .editor-toggle { display: flex; align-items: center; gap: 8px; }
+.editor-dialog-popup .editor-dialog-native-select { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.tx-dialog.profile-password-popup { --bs-dialog-width: 26rem; --bs-dialog-margin: 16px; }
+.profile-password-popup .profile-password-input { display: block; max-width: min(320px, calc(100vw - 80px)); margin: 0 auto; height: 44px; font-size: 16px; }
+.profile-password-popup .dialog-footer { justify-content: center; }
+.profile-password-popup .profile-password-label { display: block; text-align: center; }
+.tx-dialog .two-factor-qr { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto 16px; }
+.tx-dialog .two-factor-secret { margin: 0 auto 20px; text-align: center; overflow-wrap: anywhere; }
+.page-preview-popup .dialog-body { padding: 16px; }
+@media (max-width: 680px) {
+  .tx-dialog { --bs-dialog-margin: 10px; }
+  .tx-dialog :is(input, select, textarea) { font-size: 16px; }
+}
+body.wiki-mode.wiki-preview { display: block; min-width: 0; height: auto; min-height: 100vh; overflow: auto; }
+body.wiki-mode.wiki-preview #app.shell,
+body.wiki-mode.wiki-preview #app.shell .reading-layout {
+  display: block !important; width: 100% !important; height: auto !important; min-height: 0 !important; overflow: visible !important;
+}
+body.wiki-mode.wiki-preview #app.shell::before { display: none; }
+body.wiki-mode.wiki-preview #app.shell .main-column { width: 100% !important; min-height: 0 !important; padding: 0 !important; }
+body.wiki-mode.wiki-preview #app.shell #articleWrap { box-sizing: border-box; width: 100%; max-width: none; margin: 0; padding: 24px; }
 .page-row-main { flex-direction: column; gap: 5px; }
 .page-row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .page-row-title > :is(i,.page-icon-image) { flex: 0 0 18px; width: 18px; height: 18px; object-fit: contain; }
+/* TinyMCE's own controls share the site's light/dark tokens. */
+.wiki-tinymce-toolbar { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--panel, #111113); padding: 6px; z-index: 5; }
+.wiki-toolbar-placeholder { min-width: 0; margin-bottom: 12px; }
+.wiki-toolbar-placeholder.wiki-toolbar-settings-hidden { min-height: 0 !important; margin: 0; }
+.wiki-toolbar-settings-hidden .wiki-tinymce-toolbar { position: static !important; min-height: 0 !important; height: 0; padding: 0; margin: 0; border: 0; }
+.wiki-toolbar-settings-hidden .wiki-tinymce-toolbar > :not(.tox-tinymce-aux) { display: none !important; }
+.wiki-tinymce-toolbar.is-floating { position: fixed; z-index: 80; box-shadow: 0 8px 24px #0003; max-height: calc(100dvh - 80px); overflow: auto; }
+body .tox { color: var(--text); font-family: inherit; }
+body .tox :is(.tox-editor-header,.tox-toolbar,.tox-toolbar-overlord,.tox-toolbar__primary,.tox-toolbar__overflow,.tox-menubar,.tox-statusbar,.tox-dialog,.tox-dialog__header,.tox-dialog__body,.tox-dialog__footer,.tox-menu,.tox-collection--list .tox-collection__item) { background: var(--panel, #111113) !important; color: var(--text) !important; }
+body .tox :is(.tox-tbtn,.tox-label,.tox-collection__item-label,.tox-dialog__title,.tox-statusbar__text-container,.tox-statusbar__wordcount,.tox-statusbar a) { color: var(--text) !important; }
+body .tox .tox-tbtn { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+body .tox :is(.tox-tbtn svg,.tox-button--icon svg,.tox-collection__item-icon svg) { fill: var(--text) !important; }
+body .tox :is(.tox-tbtn:hover,.tox-tbtn--enabled,.tox-collection__item--active) { background: var(--line) !important; }
+body .tox :is(.tox-textfield,.tox-textarea,.tox-listboxfield .tox-listbox--select,.tox-selectfield select) { background: var(--bg) !important; color: var(--text) !important; border-color: var(--line) !important; }
+body .tox .tox-selectfield option { background: var(--panel) !important; color: var(--text) !important; }
+body .tox :is(.tox-dialog,.tox-menu,.tox-toolbar__group) { border-color: var(--line) !important; }
+body .tox-tinymce-aux { z-index: 2000; }
+body .tox-tooltip,body .tox-tooltip * { pointer-events:none; }
+body .wiki-tinymce-toolbar .tox-tinymce-inline { position: static !important; width: 100% !important; }
+.wiki-tinymce-toolbar .tox-editor-header { box-shadow: none !important; padding: 0 !important; }
+.wiki-tinymce-toolbar .tox-toolbar__group { padding: 0 3px !important; }
+.wiki-tinymce-toolbar .tox-toolbar { max-width:100%; }
+.wiki-tinymce-toolbar .tox-toolbar__group { flex-wrap: nowrap; }
+.wiki-tinymce-toolbar .tox-tbtn--select { max-width: 130px; }
+.page-level-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+.page-level-tabs button { padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); }
+.page-level-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+.wiki-editor-fullscreen-panel { position: fixed !important; inset: 0; z-index: 100; overflow: auto; background: var(--bg) !important; padding: 24px !important; width: 100% !important; margin: 0 !important; }
+.wiki-editor-fullscreen :is(.topbar,#sidebar,.site-footer,#toc,.page-level-tabs) { visibility: hidden; }
+.wiki-editor-fullscreen-panel .wiki-tinymce-toolbar { visibility: visible; }
+body.wiki-mode.wiki-editing #pageEditor { display: block; padding: 0; border: 0; background: transparent; }
+body.wiki-mode.wiki-editing #pageEditor[hidden] { display: none; }
+body.wiki-mode.wiki-editing #articleWrap { display: block; max-width: none; }
+body.wiki-mode.wiki-editing #editContent { min-height: 500px; border: 1px solid var(--line); border-radius: 8px; padding: 24px; }
+@media (max-width: 680px) {
+  .wiki-tinymce-toolbar .tox-toolbar-overlord { display: block; max-width:100%; }
+  body.wiki-mode.wiki-editing #editContent { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .tox * { scroll-behavior: auto !important; transition: none !important; } }
+
+/* Page authoring belongs to the administration shell. */
+.admin-page-editor-layout{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:28px;align-items:start}
+.admin-page-editor-layout>#pageEditor{min-width:0;margin:0;padding:24px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.admin-page-editor-layout #editContent{min-height:460px;padding:24px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.admin-editor-outline{position:sticky;top:24px;max-height:calc(100dvh - 120px);overflow:auto;min-width:0;padding:12px 0}
+.admin-editor-outline h2{margin:0 0 16px;font-size:14px}
+.admin-editor-outline nav:empty::after{content:attr(data-empty-label);color:var(--muted);font-size:13px;line-height:1.6}
+.admin-editor-outline a{display:block;padding:7px 0;color:var(--muted);text-decoration:none;overflow-wrap:anywhere;font-size:13px}
+.admin-editor-outline a.active{font-weight:700;color:var(--text)}
+.admin-page-editor-layout .editor-page-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
+.admin-page-editor-layout #saveDraft{margin-inline-start:auto}
+.admin-page-editor-layout .editor-page-actions>button{min-height:42px;margin:0}
+.admin-page-editor-layout .editor-page-header{margin-block:24px}
+.wiki-tinymce-toolbar .tox-menubar{display:flex;flex-wrap:wrap;gap:2px;padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:6px}
+body .tox .tox-mbtn{color:var(--text);background:transparent}
+body .tox .tox-mbtn:hover{background:var(--line)}
+.wiki-tinymce-toolbar.is-floating{overflow:visible}
+@media(max-width:1150px){.admin-page-editor-layout{grid-template-columns:minmax(0,1fr)}.admin-editor-outline{position:static;max-height:240px;border-top:1px solid var(--line)}}
+@media(max-width:600px){.admin-page-editor-layout>#pageEditor{padding:16px}.admin-page-editor-layout #editContent{padding:16px}.admin-page-editor-layout .editor-page-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.admin-page-editor-layout .editor-page-actions>button{width:100%;min-width:0;white-space:normal;justify-content:center}.admin-page-editor-layout #saveDraft{margin:0}.wiki-tinymce-toolbar{padding-inline:6px}.wiki-tinymce-toolbar .tox-mbtn{padding-inline:6px!important}}
+
+/* Three independent desktop panes; the existing fixed navbar keeps its placement. */
+body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) {
+  --public-header-height: 56px;
+}
+body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) > #readingLayout {
+  margin-top: var(--public-header-height);
+  height: calc(100dvh - var(--public-header-height));
+}
+body.wiki-mode #app.shell:has(#articleWrap:not([hidden])) > #readingLayout > .main-column {
+  padding-top: 0;
+}
+body.wiki-mode #app.shell.public-columns:has(#articleWrap:not([hidden])) {
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--toc-width);
+}
+body.wiki-mode #app.shell.public-columns:has(> #toc[hidden]) {
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 0;
+}
+body.wiki-mode #app.shell.public-columns:has(#articleWrap:not([hidden])) > .reading-layout {
+  grid-column: 2;
+  grid-template-columns: minmax(0, 1fr);
+  height: calc(100dvh - var(--public-header-height));
+}
+body.wiki-mode #app.shell.public-columns:has(#articleWrap:not([hidden])) > #readingLayout > .main-column {
+  min-height: calc(100dvh - var(--public-header-height) - 64px);
+}
+body.wiki-mode #app.shell.public-columns:has(#articleWrap:not([hidden])) > #toc {
+  grid-column: 3;
+  grid-row: 1;
+  position: relative;
+  top: auto;
+  margin-top: var(--public-header-height);
+  height: calc(100dvh - var(--public-header-height));
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  z-index: 2;
+}
+body.wiki-mode #app.shell.public-columns:has(#articleWrap:not([hidden])) > #toc > .toc-inner {
+  box-sizing: border-box;
+  padding-top: 20px;
+  padding-bottom: 24px;
+}
+body.wiki-mode #app.shell.public-columns:has(#articleWrap:not([hidden])) .site-footer {
+  grid-column: 1;
+}
+body.wiki-mode .public-columns :is(#readingLayout, #sidebar, .toc-inner):focus-visible {
+  outline: 2px solid var(--control-border, var(--line));
+  outline-offset: -2px;
+}
+
+/* Keep the gutter stable, but reveal a themed thumb only while its pane scrolls. */
+:where(*) { --scrollbar-thumb: transparent; scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent !important; }
+:where(*)::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+:where(*)::-webkit-scrollbar-track { background: transparent; }
+:where(*)::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb, transparent); border-radius: 8px; }
+:where(*)::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+:where(*)::-webkit-scrollbar-corner { background: transparent; }
+.scroll-active { --scrollbar-thumb: var(--muted, #a1a1aa); scrollbar-color: var(--scrollbar-thumb) transparent !important; }
+body :is(#sidebar, #readingLayout, .toc-inner, .dialog-body, .editor-content, .editor-source) {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
 @media (max-width: 680px) {
   .editor-field-grid, .brand-fields, .navigation-field-pair { gap: 14px 12px; }
   .editor-field-grid .settings-input, .navigation-modal .settings-input { min-width: 0; width: 100%; }
@@ -13284,4 +13581,354 @@ body.admin-mode.editor-mode #articleTags { margin-top: 22px; padding-top: 22px; 
   .brand-icon-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .editor-mode .editor-page-actions { flex-wrap: wrap; gap: 10px; }
   body.admin-mode.editor-mode #toc { padding-top: 24px; }
+}
+
+.editor-page-settings {
+  margin: 0 0 28px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel-raised, var(--panel)) 44%, var(--panel));
+}
+.editor-page-settings-heading,
+.editor-page-content-heading { margin-bottom: 18px; }
+.editor-page-settings-heading h3,
+.editor-page-content-heading h3 { margin: 0; color: var(--text); font-size: 16px; font-weight: 700; }
+.editor-page-settings-heading p,
+.editor-page-content-heading p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.editor-page-settings .editor-field-grid { margin-bottom: 0; }
+.editor-page-settings #redirectPageFields,
+.editor-page-settings #contentPageFields { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.editor-page-settings .page-publication-options { margin: 0; }
+.editor-page-settings .editor-tag-input { display: flex; flex-wrap: wrap; gap: 8px; }
+.editor-page-settings .editor-tag-input input { flex: 1 1 220px; min-width: 0; }
+.editor-page-settings .editor-tag-input button { flex: 0 0 auto; }
+.editor-page-content { min-width: 0; margin-top: 24px; }
+.editor-page-content-heading { margin-bottom: 12px; }
+.admin-page-editor-layout #editContent {
+  min-height: 500px;
+  padding: 26px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  line-height: 1.65;
+}
+.admin-page-editor-layout #editContent:focus { outline: none; }
+.admin-page-editor-layout #editContent:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.wiki-tinymce-toolbar {
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+.wiki-tinymce-toolbar .tox-editor-header {
+  border-radius: 8px;
+  background: transparent !important;
+}
+.wiki-tinymce-toolbar .tox-menubar { gap: 4px; padding: 2px 2px 8px; }
+.wiki-tinymce-toolbar .tox-toolbar__primary { gap: 4px; padding: 5px 2px 2px; background: transparent !important; }
+.wiki-tinymce-toolbar .tox-toolbar__group {
+  gap: 2px;
+  padding: 0 6px !important;
+  border-inline-end: 1px solid var(--line);
+}
+.wiki-tinymce-toolbar .tox-toolbar__group:last-child { border-inline-end: 0; }
+body .tox :is(.tox-dialog, .tox-menu, .tox-toolbar__overflow) {
+  border: 1px solid var(--line) !important;
+  border-radius: 10px !important;
+  background: color-mix(in srgb, var(--panel, #111113) 92%, transparent) !important;
+  color: var(--text) !important;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 28%) !important;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+body .tox .tox-dialog-wrap__backdrop {
+  background: rgb(9 9 11 / 42%) !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+body.light .tox .tox-dialog-wrap__backdrop { background: rgb(24 32 48 / 24%) !important; }
+body .tox .tox-dialog__header,
+body .tox .tox-dialog__body,
+body .tox .tox-dialog__footer { background: transparent !important; }
+body .tox .tox-collection--list .tox-collection__item,
+body .tox .tox-collection__item:hover,
+body .tox .tox-collection__item--active,
+body .tox .tox-collection__item--enabled {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+body .tox .tox-collection__item--active { font-weight: 600; }
+body .tox :is(.tox-collection__item, .tox-tbtn, .tox-mbtn):focus-visible {
+  outline: 2px solid var(--accent, #6d7cff) !important;
+  outline-offset: 2px !important;
+}
+body .tox :is(.tox-mbtn:focus, .tox-mbtn:focus-visible, .tox-mbtn--active) {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 14%, var(--panel, #18181b)) !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
+}
+body .tox .tox-textfield:focus,
+body .tox .tox-textarea:focus,
+body .tox .tox-selectfield select:focus,
+body .tox .tox-listboxfield .tox-listbox--select:focus {
+  border-color: var(--accent, #6d7cff) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #6d7cff) 28%, transparent) !important;
+}
+body.wiki-mode .toc-inner .toc-tree-row a.active,
+body.wiki-mode .toc-inner .toc-tree-row a:hover {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+}
+body.wiki-mode .toc-inner .toc-tree-row a.active::before { display: none !important; }
+@media (max-width: 680px) {
+  .editor-page-settings { padding: 16px; }
+  .admin-page-editor-layout #editContent { min-height: 360px; padding: 18px; }
+}
+
+body.admin-mode.wiki-editing #sidebar .category-toggle { display: none !important; }
+.wiki-tinymce-toolbar {
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+.wiki-tinymce-toolbar.is-floating { box-shadow: none !important; }
+body .wiki-tinymce-toolbar .tox.tox-tinymce-inline {
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+body .wiki-tinymce-toolbar :is(.tox-editor-header, .tox-toolbar, .tox-toolbar-overlord, .tox-toolbar__primary, .tox-menubar, .tox-statusbar) {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.wiki-tinymce-toolbar .tox-toolbar__group {
+  gap: 3px;
+  margin: 2px 3px;
+  padding: 2px 7px !important;
+  border-inline-end: 1px solid var(--line);
+}
+.wiki-tinymce-toolbar .tox-toolbar__group:last-child { border-inline-end: 0; }
+body .tox .tox-tbtn {
+  border-radius: 6px !important;
+  color: var(--text) !important;
+}
+body .tox .tox-tbtn:hover,
+body .tox .tox-tbtn--enabled,
+body .tox .tox-collection__item:hover,
+body .tox .tox-collection__item--active {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 16%, var(--panel, #18181b)) !important;
+}
+body .tox :is(.tox-collection__item, .tox-collection__item *, .tox-dialog__body-nav-item, .tox-dialog__body-nav-item *, .tox-dialog__body-content, .tox-dialog__body-content *, .tox-tab, .tox-tab *, .tox-label, .tox-form__group, .tox-dialog__title, .tox-statusbar__text-container, .tox-statusbar__wordcount, .tox-mbtn, .tox-tbtn) {
+  color: var(--text) !important;
+}
+body .tox :is(.tox-collection__item-icon svg, .tox-tbtn svg, .tox-button--icon svg) { fill: currentColor !important; }
+body .tox .tox-dialog__body-nav-item {
+  border-radius: 6px;
+  text-decoration: none !important;
+}
+body .tox .tox-dialog__body-nav-item:hover,
+body .tox .tox-dialog__body-nav-item--active {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 14%, var(--panel, #18181b)) !important;
+}
+body .tox .tox-dialog__body-nav-item--active {
+  color: var(--text) !important;
+  font-weight: 650;
+  border-inline-start: 2px solid var(--accent, #3b82f6);
+}
+body .tox .tox-tab {
+  border-radius: 6px 6px 0 0;
+  background: transparent !important;
+}
+body .tox .tox-tab:hover:not([aria-selected="true"]) {
+  background: color-mix(in srgb, var(--accent, #3b82f6) 14%, var(--panel, #18181b)) !important;
+}
+body .tox .tox-tab[aria-selected="true"] {
+  border-bottom-color: transparent !important;
+  background: transparent !important;
+  text-decoration: underline !important;
+  text-decoration-color: var(--accent, #3b82f6) !important;
+  text-underline-offset: 3px;
+}
+body .tox .tox-collection--grid .tox-collection__item {
+  border-radius: 6px;
+}
+body .tox .tox-collection--grid .tox-collection__item:hover,
+body .tox .tox-collection--grid .tox-collection__item:focus-visible {
+  outline: 2px solid var(--accent, #3b82f6) !important;
+  outline-offset: 1px !important;
+}
+body .tox .tox-button--primary { color: #fff !important; }
+body:not(.light) .tox { color-scheme: dark; }
+body.light .tox { color-scheme: light; }
+body .tox .tox-tooltip,
+body .tox .tox-tooltip__body {
+  border-color: var(--line) !important;
+  background: var(--panel) !important;
+  color: var(--text) !important;
+}
+body .tox .tox-toolbar__overflow .tox-toolbar__group {
+  margin: 3px;
+  padding: 5px !important;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+body .tox .tox-dropzone {
+  border-color: var(--line) !important;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel, #111113) 88%, var(--line, #27272a)) !important;
+  color: var(--muted, var(--text)) !important;
+}
+body .tox .tox-dropzone p {
+  color: var(--muted, var(--text)) !important;
+}
+body .tox .tox-dropzone .tox-button {
+  border-color: var(--line) !important;
+  background: var(--panel, #111113) !important;
+  color: var(--text) !important;
+}
+body .tox .tox-dropzone .tox-button:hover {
+  border-color: color-mix(in srgb, var(--accent, #3b82f6) 38%, var(--line)) !important;
+  background: color-mix(in srgb, var(--accent, #3b82f6) 10%, var(--panel, #111113)) !important;
+}
+body .tox .tox-collection--list .tox-collection__item-label:has(> :is(p, h1, h2, h3, h4, h5, h6, pre)) {
+  line-height: normal !important;
+  overflow: visible;
+}
+body .tox .tox-collection--list .tox-collection__item-label > :is(p, h1, h2, h3, h4, h5, h6, pre) {
+  margin: 0 !important;
+  line-height: 1.15 !important;
+  background: transparent !important;
+  color: var(--text) !important;
+}
+#editContent :not(pre) > code {
+  padding: 0.13em 0.42em;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.87em;
+  overflow-wrap: anywhere;
+}
+#editContent .hint {
+  display: block;
+  position: relative;
+  margin: 20px 0;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--callout-color, var(--accent, #60a5fa)) 38%, var(--line));
+  border-inline-start: 4px solid var(--callout-color, var(--accent, #60a5fa));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--callout-color, var(--accent, #60a5fa)) 9%, var(--panel));
+  color: var(--text);
+  transition: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
+}
+#editContent .hint .hint-icon {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0 10px 0 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--callout-color, var(--accent, var(--text)));
+}
+#editContent .hint .wiki-callout-title { color: var(--text); font-weight: 700; }
+#editContent .hint .hint-body { display: block; margin-top: 8px; min-width: 0; color: var(--text); line-height: 1.65; }
+#editContent .hint.info {
+  --callout-color: #3b82f6;
+  border-color: #60a5fa;
+  border-inline-start-color: #2563eb;
+  background: #172f57;
+  color: #eaf2ff;
+}
+#editContent .hint.info :is(.wiki-callout-title, .hint-body) { color: inherit; }
+body.light #editContent .hint.success { --callout-color: #166534; }
+body.light #editContent .hint.warning { --callout-color: #854d0e; }
+body.light #editContent .hint.error { --callout-color: #b91c1c; }
+body.light #editContent .hint.info {
+  border-color: #93c5fd;
+  border-inline-start-color: #2563eb;
+  background: #e8f2ff;
+  color: #17345f;
+}
+body #editContent .hint.info .hint-icon { color: #2563eb; }
+
+/* Keep TinyMCE chrome on the active theme's surfaces and divider tokens. */
+.wiki-tinymce-toolbar .tox,
+.wiki-tinymce-toolbar .tox * {
+  border-color: var(--line) !important;
+}
+.wiki-tinymce-toolbar .tox-toolbar-overlord {
+  background: transparent !important;
+}
+.wiki-tinymce-toolbar .tox-promotion:empty {
+  display: none !important;
+}
+body:not(.light) .wiki-tinymce-toolbar .tox .tox-menubar .tox-mbtn:is(
+  :hover,
+  :focus,
+  :focus-visible,
+  .tox-mbtn--active
+) {
+  background: color-mix(in srgb, var(--accent, #e4e4e7) 14%, var(--panel, #111113)) !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 680px) {
+  .wiki-tinymce-toolbar,
+  .wiki-tinymce-toolbar .tox.tox-tinymce-inline,
+  .wiki-tinymce-toolbar .tox-editor-header,
+  .wiki-tinymce-toolbar .tox-toolbar-overlord,
+  .wiki-tinymce-toolbar .tox-toolbar__primary {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .wiki-tinymce-toolbar .tox-toolbar__primary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .wiki-tinymce-toolbar .tox-toolbar__group {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+    margin: 2px 0;
+    padding: 2px 4px !important;
+    border-inline-end: 0;
+  }
+
+  .wiki-tinymce-toolbar .tox-toolbar__group .tox-tbtn--select {
+    max-width: min(130px, 35vw);
+  }
+
+  .wiki-tinymce-toolbar .tox-menubar {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    padding-inline: 0;
+  }
+
+  body .tox .tox-dialog {
+    box-sizing: border-box;
+    max-width: calc(100vw - 20px) !important;
+  }
+
+  body .tox :is(.tox-menu, .tox-toolbar__overflow) {
+    box-sizing: border-box;
+    max-width: calc(100vw - 16px) !important;
+  }
 }

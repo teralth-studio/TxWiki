@@ -39,6 +39,7 @@ pnpm-debug.log*
 *.swo
 
 # Test, coverage, and build output
+/test-results-*/
 /coverage/
 /.nyc_output/
 /.cache/

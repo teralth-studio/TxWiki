@@ -1,5 +1,6 @@
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
 const { rateLimit } = require('express-rate-limit');
+const {publicText}=require('./editor-content');
 function invalid(message) { throw Object.assign(new Error(message), { status: 400 }); }
 function normalizeTags(value = []) {
   if (!Array.isArray(value) || value.length > 20) invalid('Use up to 20 tags per page.');
@@ -20,6 +21,7 @@ function publicationInput(body) {
   return { status: body.publicationStatus || 'published', isWip: content && body.isWip ? 1 : 0, tags: content ? normalizeTags(body.tags) : [] };
 }
 async function ensurePublicationSchema(pool) {
+  await require('./editor-attachments').ensureAttachmentSchema(pool);
   const [columns] = await pool.query('SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()');
   for (const table of ['pages', 'page_revisions']) {
     const names = new Set(columns.filter(row => row.TABLE_NAME === table).map(row => row.COLUMN_NAME));
@@ -40,7 +42,7 @@ async function publicPage(page, query, safePageContent) {
   }
   return { ...page, tags: normalizeTags(parse(page.tags) || []), titles: parse(page.titles), content: safePageContent(content), updated_by_avatar: page.updated_by_avatar || '' };
 }
-function registerPublicationRoutes(app, { query, auth, requirePermission, activeSpace, safePageContent }) {
+function registerPublicationRoutes(app, { query, auth, requirePermission, activeSpace, safePageContent, safeEditorContent = (req, value) => safePageContent(value) }) {
   app.get('/api/admin/pages', auth, requirePermission('admin.view'), async (req, res, next) => {
     try {
       const space = activeSpace(req);
@@ -56,7 +58,7 @@ function registerPublicationRoutes(app, { query, auth, requirePermission, active
     try {
       const [page] = await query('SELECT * FROM pages WHERE space_slug=? AND slug=? LIMIT 1', [activeSpace(req), req.params.slug]);
       if (!page) return res.status(404).json({ error: 'Page not found.' });
-      res.set('Cache-Control', 'private, no-store').json({ page: { ...page, titles: parse(page.titles), tags: parse(page.tags) || [], content: safePageContent(page.content) } });
+      res.set('Cache-Control', 'private, no-store').json({ page: { ...page, titles: parse(page.titles), tags: parse(page.tags) || [], content: await safeEditorContent(req, page.content) } });
     } catch (error) { next(error); }
   });
   app.get('/api/search', rateLimit({ windowMs: 60000, limit: 60, standardHeaders: true, legacyHeaders: false }), async (req, res, next) => {
@@ -72,7 +74,7 @@ function registerPublicationRoutes(app, { query, auth, requirePermission, active
         if (tag && !rowTags.some(item => fold(item) === fold(tag))) continue;
         const titles = parse(row.titles), contents = Number(row.is_wip) ? {} : safePageContent(row.content);
         const title = titles[lang] || titles[lang.split('-')[0]] || Object.values(titles)[0] || row.slug;
-        const text = String(contents[lang] || contents[lang.split('-')[0]] || Object.values(contents)[0] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        const text = publicText(contents[lang] || contents[lang.split('-')[0]] || Object.values(contents)[0] || '');
         if (term && !fold(title+' '+row.slug+' '+text+' '+rowTags.join(' ')).includes(fold(term))) continue;
         const offset = term ? Math.max(0, fold(text).indexOf(fold(term)) - 45) : 0;
         results.push({ slug: row.slug, title, tags: rowTags, excerpt: text.slice(offset, offset+180), isWip: Boolean(Number(row.is_wip)) });

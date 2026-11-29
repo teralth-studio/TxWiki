@@ -1,10 +1,12 @@
+import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'node:path';
+import { sanitizePagePreview } from './helpers/page-policy.js';
 let server, origin;
 const avatar = '/media/abcdefghijklmnop.webp';
 test.beforeAll(async () => {
-  const app = express(); app.use('/languages',express.static(path.join(process.cwd(),'languages'))); app.use(express.static(path.join(process.cwd(),'public')));
+  const app = express(); registerEditorRuntime(app); app.use('/languages',express.static(path.join(process.cwd(),'languages'))); app.use(express.static(path.join(process.cwd(),'public')));
   app.get(/^\/.*$/, (req,res) => res.sendFile(path.join(process.cwd(),'public/index.html')));
   server = await new Promise(resolve => { const listener = app.listen(0,'127.0.0.1',()=>resolve(listener)); }); origin = 'http://127.0.0.1:'+server.address().port;
 });
@@ -16,6 +18,7 @@ test.beforeEach(async({page})=>{
   await page.route('**/api/**',async route=>{
     const request=route.request(),url=new URL(request.url()),endpoint=url.pathname; let data;
     if(endpoint==='/api/auth/me') data={user:{id:1,username:'Admin',role:'administrator',isPrimaryAdmin:true,avatar},csrfToken:'test'};
+    else if(endpoint==='/api/admin/pages/preview')data={html:sanitizePagePreview(request.postDataJSON().html)};
     else if(endpoint==='/api/config')data={site:{name:'Teralth Wiki',wipContent:{en:'<h1>Under maintenance</h1>'}},spaces:[{slug:'main',name:'Documentation'}],languages:['en','es'],captcha:{enabled:false},headerLinks:[{url:'https://example.test',titles:{en:'Website'},external:true}]};
     else if(endpoint==='/api/pages'||endpoint==='/api/admin/pages')data={pages:endpoint==='/api/pages'?pages.filter(p=>p.publication_status!=='draft'):pages,categories:[],homePageSlug:'home',page:pages[0],reactions:[]};
     else if(endpoint.startsWith('/api/admin/pages/')&&request.method()==='PUT'){const value=request.postDataJSON(),slug=endpoint.split('/').at(-1),p={id:pages.length+1,slug,titles:value.titles,content:value.content,tags:value.tags,is_wip:value.isWip?1:0,page_type:value.pageType,publication_status:value.publicationStatus};const index=pages.findIndex(p=>p.slug===slug);if(index>=0)pages[index]=p;else pages.push(p);data={ok:true,slug,space:'main'};}
@@ -56,16 +59,16 @@ for(const width of [390,768,1440])for(const theme of ['light','dark']){
   });
 }
 test('editor saves tags, drafts and WIP and can publish a saved draft',async({page})=>{
-  await page.goto(origin+'/admin/pages');await page.locator('#newPage').click();
+  await page.goto(origin+'/admin/pages');await page.locator('#newPage').click();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();
   await page.locator('#editTitle').fill('Draft article');await page.locator('#editTags').fill('Guide');await page.locator('#editTags').press('Enter');await expect(page.locator('.tag-chip')).toContainText('Guide');
   await page.locator('#editTags').fill('Remove me');await page.locator('#editTags').press('Enter');await page.getByRole('button',{name:'Remove tag: Remove me'}).click();
-  await page.locator('#editWip').check();await page.locator('#saveDraft').click();await expect(page.locator('.draft-badge')).toHaveText('Draft');
+  await page.locator('#editWip').check();await page.locator('#saveDraft').click();await expect(page.locator('.swal2-toast')).toContainText('Page saved');await page.goto(origin+'/admin/pages');await expect(page.locator('.draft-badge')).toHaveText('Draft');
   await expect(page.locator('.wip-badge')).toHaveText('WIP');
   const row = page.locator('.page-row[data-slug="draft-article"]');
   await expect(row.locator('.sidebar-version')).toHaveCount(0);
   await expect(row.locator('.page-row-title')).toContainText('Draft article');
-  await page.locator('.edit-page[data-slug="draft-article"]').click();await expect(page.locator('#editWip')).toBeChecked();await expect(page.locator('.tag-chip')).toHaveText('Guide×');await page.locator('#editContent').fill('Now published');await page.locator('#savePage').click();await expect(page.locator('.draft-badge')).toHaveCount(0);await expect(page.locator('.wip-badge')).toHaveText('WIP');
-  await page.locator('.edit-page[data-slug="draft-article"]').click();await page.locator('#editPageType').selectOption('redirect');await expect(page.locator('#editWip')).toBeHidden();await expect(page.locator('#editTags')).toBeHidden();
+  await page.locator('.edit-page[data-slug="draft-article"]').click();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editWip')).toBeChecked();await expect(page.locator('.tag-chip')).toHaveText('Guide×');await page.locator('#editContent').fill('Now published');await page.locator('#savePage').click();await expect(page.locator('.swal2-toast')).toContainText('Page saved');await page.goto(origin+'/admin/pages');await expect(page.locator('.draft-badge')).toHaveCount(0);await expect(page.locator('.wip-badge')).toHaveText('WIP');
+  await page.locator('.edit-page[data-slug="draft-article"]').click();await expect(page.locator('#savePage')).toBeEnabled();await page.locator('#editPageType').selectOption('redirect');await expect(page.locator('#editWip')).toBeHidden();await expect(page.locator('#editTags')).toBeHidden();
 });
 test('breadcrumbs omit workspaces outside pages/categories and dashboard icons sit on the right',async({page})=>{
   const paths = [];
@@ -80,7 +83,8 @@ test('breadcrumbs omit workspaces outside pages/categories and dashboard icons s
 });
 test('maintenance content supports separate languages in WIP settings',async({page})=>{
   await page.goto(origin+'/admin/wip');
-  await expect(page.locator('#wipContentEditor')).toBeVisible();
+  await expect(page.locator('#saveSettings')).toBeEnabled();
+  await expect(page.locator('#wipContentEditor')).toHaveAttribute('contenteditable','true');
   await page.locator('#wipContentEditor').fill('Maintenance in English');
   await page.locator('#wipLanguage').selectOption('es');await page.locator('#wipContentEditor').fill('Mantenimiento en español');
   const saved=page.waitForRequest(request=>request.url().endsWith('/api/admin/settings')&&request.method()==='PUT');
@@ -102,41 +106,48 @@ test('empty search does not select an article that is not displayed',async({page
   await page.goto(origin);await page.keyboard.press('Control+k');await expect(page.locator('.search-empty')).toContainText('Start typing to search.');await page.locator('#searchInput').press('Enter');await expect(page.locator('#searchDialog')).toBeVisible();await expect(page).toHaveURL(origin+'/');
 });
 
+test('Enter waits for the current search response before opening its result',async({page})=>{
+  await page.goto(origin);await page.keyboard.press('Control+k');
+  let release;
+  await page.route('**/api/search?**',async route=>{await new Promise(resolve=>release=resolve);await route.fulfill({json:{tags:[],results:[{slug:'home',title:'Home',excerpt:'Documentation.'}]}});});
+  await page.locator('#searchInput').fill('Home');await page.locator('#searchInput').press('Enter');
+  try{await expect.poll(()=>typeof release).toBe('function');await expect(page.locator('#searchDialog')).toBeVisible();}
+  finally{release?.();}
+  await expect(page.locator('#searchDialog')).toBeHidden();await expect(page).toHaveURL(/\/home$/);
+});
+
 for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
   test(`updated editor pairs fields and previews content at ${width}px in ${theme}`, async ({page}) => {
     await page.setViewportSize({width,height:900});
     await page.addInitScript(theme => localStorage.setItem('wiki-theme',theme), theme);
     await page.goto(origin+'/admin/pages');
-    await page.locator('#newPage').click();
+    await page.locator('#newPage').click();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();
     await expect(page.locator('#editLanguage option').first()).toHaveText('English');
     const language = await page.locator('#editLanguage').boundingBox();
     const title = await page.locator('#editTitle').boundingBox();
-    expect(Math.abs(language.y-title.y)).toBeLessThan(2);
-    expect(title.x).toBeGreaterThan(language.x);
+    if(width>600){expect(Math.abs(language.y-title.y)).toBeLessThan(2);expect(title.x).toBeGreaterThan(language.x);}else{expect(title.y).toBeGreaterThanOrEqual(language.y);}
     await page.locator('#editTitle').fill('Editor preview');
     await expect(page.locator('#editorHeading')).toHaveText('Create new page: Editor preview');
     await page.locator('#editIconFields [data-brand-pick]').click();
     await expect(page.locator('.brand-icon-grid button')).toHaveCount(20);
     await page.locator('[data-icon-name="book-open"]').click();
+    await expect(page.locator('dialog.tx-dialog')).toHaveCount(0);
     await expect(page.locator('#editIconIcon')).toHaveValue('fa-solid fa-book-open');
     await page.locator('#editIconMode').selectOption('none');
     await expect(page.locator('#editIconFields [data-brand-disabled]')).toBeDisabled();
     await expect(page.locator('#editIconFields [data-brand-preview]')).toBeHidden();
-    await page.locator('#editContent').fill('Previewed content');
     await page.locator('#editTags').fill('Preview tag');
     await page.locator('#addPageTag').click();
-    await expect(page.locator('#articleTags')).toContainText('Preview tag');
-    await page.locator('#previewPage').click();
-    await expect(page.frameLocator('.editor-preview-frame').locator('article')).toContainText('Previewed content');
-    await page.locator('.swal2-confirm').click();
-    await expect(page.locator('.swal2-popup')).toBeHidden();
+    await expect(page.locator('.tag-chip')).toContainText('Preview tag');
+    await page.getByRole('tab',{name:'Edit',exact:true}).click();await page.locator('#editContent').fill('Previewed content');
+    await page.locator('#pageLevelTabs').getByRole('tab',{name:'View',exact:true}).click();await expect(page.locator('.wiki-editor-preview')).toContainText('Previewed content');
+    await page.locator('#pageLevelTabs').getByRole('tab',{name:'Edit',exact:true}).click();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
     if (width === 1440) {
-      const heading = await page.locator('#tocTitle').boundingBox();
-      expect(heading.y).toBeLessThan(110);
+      await expect(page.locator('.admin-editor-outline')).toBeVisible();
     }
-    await page.locator('#editTitle').scrollIntoViewIfNeeded();
-    await page.screenshot({path:`C:/Users/nzoue/AppData/Local/Temp/txwiki-update9-${width}-${theme}.png`,fullPage:true});
+    await page.locator('#pageEditorSettingsPanel').scrollIntoViewIfNeeded();
+    await page.screenshot({path:test.info().outputPath(`txwiki-update9-${width}-${theme}.png`),fullPage:true});
   });
 }
 
@@ -161,7 +172,7 @@ test('header link editor retains translated titles and supports optional icons',
   await expect(page.locator('.brand-icon-grid button')).toHaveCount(20);
   await page.locator('[data-icon-name="link"]').click();
   await page.locator('#navigationRoute').fill('https://example.test/help');
-  await page.locator('.swal2-confirm').click();
+  await page.locator('.dialog-confirm').click();
   await expect(page.locator('#headerLinkRows')).toContainText('Help');
   expect(saved.titles).toEqual({en:'Help',es:'Ayuda'});
   expect(saved.icon).toBe('fa-solid fa-link');
@@ -210,19 +221,19 @@ test('space dialogs keep localized names and validate shared slugs', async ({pag
   await page.locator('#navigationRoute').fill('api guide');
   await expect(page.locator('#navigationRoute')).toHaveValue('api-guide');
   await page.locator('#navigationRoute').fill('bad/route');
-  await page.locator('.swal2-confirm').click();
+  await page.locator('.dialog-confirm').click();
   expect(saved).toBeUndefined();
   await page.locator('#navigationRoute').fill('api-guide');
   await page.locator('#navigationBrandMode').selectOption('icon');
   await page.locator('#navigationBrandFields [data-brand-pick]').click();
   await expect(page.getByRole('heading',{name:'Choose icon',exact:true})).toBeVisible();
-  await page.locator('.swal2-cancel').click();
+  await page.locator('.dialog-cancel').click();
   await expect(page.locator('#navigationTitle')).toHaveValue('Guía API');
   await expect(page.locator('#navigationRoute')).toHaveValue('api-guide');
   await page.locator('#navigationBrandFields [data-brand-pick]').click();
   await page.locator('[data-icon-name="book"]').click();
   await expect(page.getByRole('heading',{name:'Add space',exact:true})).toBeVisible();
-  await page.locator('.swal2-confirm').click();
+  await page.locator('.dialog-confirm').click();
   await expect(page.locator('#spaceRows .navigation-row')).toHaveCount(2);
   expect(saved.titles).toEqual({en:'API guide',es:'Guía API'});
   expect(saved.icon).toBe('fa-solid fa-book');

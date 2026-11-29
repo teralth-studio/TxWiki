@@ -20,7 +20,7 @@ jobs:
             specs: tests/admin-updates-runtime.spec.js tests/administration-layout.spec.js
           - browser: webkit
             shard: '2/2'
-            specs: tests/documentation-header.spec.js tests/example.spec.js tests/maintenance-runtime.spec.js tests/category-editor.spec.js tests/modal-lifecycle.spec.js tests/update9.spec.js tests/session-persistence.spec.js
+            specs: tests/documentation-header.spec.js tests/example.spec.js tests/maintenance-runtime.spec.js tests/category-editor.spec.js tests/modal-lifecycle.spec.js tests/update9.spec.js tests/session-persistence.spec.js tests/markdown-import.spec.js tests/e2e tests/security
     timeout-minutes: 60
     runs-on: ubuntu-latest
     container:
@@ -35,6 +35,9 @@ jobs:
         node-version: lts/*
     - name: Install dependencies
       run: npm ci
+    - name: Build local editor assets
+      run: npm run build:assets
+
     - name: Run Playwright tests
       run: npx playwright test --project=${{ matrix.browser }} ${{ matrix.specs || '' }}
     - uses: actions/upload-artifact@v4

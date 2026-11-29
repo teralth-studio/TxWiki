@@ -56,6 +56,7 @@ function describeAdminAction(method, path, body = {}) {
   };
 
   if (pathname === '/api/admin/smtp/test') return action('smtp.tested');
+  if (pathname === '/api/admin/pages/import-markdown') return action('page.markdown.imported');
   if (/^\/api\/admin\/connections\/(google|discord|github)$/.test(pathname))
     return action(normalizedMethod === 'DELETE' ? 'connection.deleted' : 'connection.updated', segments.at(-1));
   if (pathname === '/api/admin/settings/registration') return action('registration.updated');
@@ -118,6 +119,7 @@ function createAdminAuditMiddleware(pool, { onError = console.error } = {}) {
   return function adminAuditMiddleware(req, res, next) {
     const method = String(req.method || '').toUpperCase();
     if (!AUDITABLE_METHODS.has(method) || !String(req.path || '').startsWith('/api/admin/')) return next();
+    if (method === 'POST' && req.path === '/api/admin/pages/preview') return next();
 
     const actor = req.session?.user;
     const actorId = Number.isSafeInteger(Number(actor?.id)) && Number(actor?.id) > 0 ? Number(actor.id) : null;

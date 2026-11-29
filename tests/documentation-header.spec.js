@@ -1,7 +1,9 @@
+import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'path';
 import { publicScripts, publicStaticOnly, sendPublicHtml } from '../scripts/public-scripts.js';
+import { sanitizePagePreview } from './helpers/page-policy.js';
 
 let server;
 let origin;
@@ -13,7 +15,10 @@ const documentPage = {
 };
 
 test.beforeAll(async () => {
-  const app = express();
+  const app = express(); registerEditorRuntime(app);
+  app.use((_req,res,next)=>{res.set('Content-Security-Policy',"script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'");next();});
+  app.use(express.json({ limit: '3mb' }));
+  app.post('/api/admin/pages/preview', (req, res) => res.json({ html: sanitizePagePreview(req.body.html) }));
   app.get('/api/config', (req, res) => res.json({
     site: { name: 'Teralth Wiki' },
     spaces: [{ slug: 'main', name: 'Documentation' }],
@@ -51,6 +56,216 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 });
+
+test('heading fold controls are removed everywhere and the H1 title is not highlighted in the sections rail', async ({ page }) => {
+  const legacyPage = {
+    ...documentPage,
+    content: {
+      en: '<h1>Home<button type="button" data-wiki-fold-control aria-expanded="false">▸</button></h1><h2 hidden data-wiki-folded="true">Getting started</h2><p>Documentation.</p>',
+    },
+  };
+  await page.route('**/api/pages', route => route.fulfill({
+    json: { pages: [legacyPage], categories: [], homePageSlug: 'home', page: legacyPage, reactions: [], myReaction: '' },
+  }));
+  await page.goto(origin);
+  await expect(page.locator('#article [data-wiki-fold-control]')).toHaveCount(0);
+  await expect(page.locator('#article h2')).toBeVisible();
+  await expect(page.locator('#tocLinks a[data-toc-index="0"]')).not.toHaveClass(/active/);
+
+  await page.goto(origin + '/admin/pages');
+  await page.locator('.edit-page').click();
+  await expect(page.locator('#savePage')).toBeEnabled();
+  await page.evaluate(() => {
+    const editor = window.tinymce.get('editContent');
+    editor.setContent('<h1>Home</h1><h2>Getting started</h2><p>Documentation.</p>');
+    editor.dispatch('change');
+  });
+  await expect.poll(() => page.evaluate(() =>
+    window.tinymce.get('editContent').getBody().querySelectorAll('[data-wiki-fold-control]').length,
+  )).toBe(0);
+  await expect(page.locator('#pageEditorOutlineLinks a[data-toc-index="0"]')).not.toHaveClass(/active/);
+});
+
+for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
+  test(`editor preview uses public typography and active theme at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(theme => { localStorage.setItem('wiki-theme', theme); document.cookie = 'teralth_cookie_consent=accepted; path=/'; }, theme);
+    await page.route('**/api/config', route => route.fulfill({ json: { site: { name: 'Wiki' }, spaces: [{ slug: 'main', name: 'Docs' }], languages: ['en'], captcha: { enabled: false }, theme: { stylesheet: '/theme-assets/custom/theme.css', version: 'test', values: { accent: '#a100f2' }, settingTypes: { accent: 'color' } } } }));
+    await page.route('**/theme-assets/custom/theme.css*', route => route.fulfill({ contentType: 'text/css', body: 'body.wiki-mode #article h2 { color: var(--theme-setting-accent) !important; }' }));
+    await page.route('https://example.test/logo.png', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"></svg>' }));
+    await page.goto(origin);
+    await expect(page.locator('#article h2')).toHaveCSS('color', 'rgb(161, 0, 242)');
+    await page.locator('body').evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))));
+    const expected = await page.locator('#article').evaluate(element => {
+      const css = getComputedStyle(element), heading = getComputedStyle(element.querySelector('h2'));
+      return { family: css.fontFamily, color: css.color, lineHeight: css.lineHeight, headingColor: heading.color, weight: heading.fontWeight, background: getComputedStyle(document.body).backgroundColor };
+    });
+    await page.goto(origin + '/admin/pages'); await page.locator('.edit-page').click();
+    await page.locator('#editContent').evaluate(element => {
+      element.innerHTML = '<h2>Styled section</h2><p>Public typography and <strong>bold text</strong>.</p><table><tr><th>Platform</th><th>Link</th></tr><tr><td>Website</td><td>Docs</td></tr></table><p><img src="https://example.test/logo.png" alt="Logo"></p>';
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.locator('#pageLevelTabs').getByRole('tab',{name:'View',exact:true}).click();
+    await expect(page.locator('.wiki-editor-preview')).toBeVisible();
+    const frame = page.locator('.editor-preview-frame');
+    await expect(frame.locator('body')).toHaveClass(/wiki-preview/);
+    await expect(frame.locator('#article')).toHaveCSS('font-family', expected.family);
+    await expect(frame.locator('#article')).toHaveCSS('color', expected.color);
+    await expect(frame.locator('#article')).toHaveCSS('line-height', expected.lineHeight);
+    await expect(frame.locator('#article h2')).toHaveCSS('color', expected.headingColor);
+    await expect(frame.locator('#article h2')).toHaveCSS('font-weight', expected.weight);
+    await expect(frame.locator('body')).toHaveCSS('background-color', expected.background);
+    await expect.poll(() => frame.locator('img').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+    await frame.locator('body').evaluate(() => document.fonts.ready);
+    expect(await frame.locator('body').evaluate(() => document.fonts.check('16px "DM Sans"'))).toBe(true);
+    const geometry = await frame.locator('body').evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth, overflow: [...document.querySelectorAll('*')].filter(element => element.getBoundingClientRect().right > innerWidth + 1).map(element => ({ tag: element.tagName, id: element.id, className: element.className, width: element.getBoundingClientRect().width, left: element.getBoundingClientRect().left })) }));
+    expect(geometry.scrollWidth, JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.width);
+    await frame.locator('body').evaluate(element => {
+      const script = document.createElement('script'); script.textContent = 'window.previewScriptExecuted=true'; element.append(script);
+    });
+    expect(await frame.locator('body').evaluate(() => !!window.previewScriptExecuted)).toBe(false);
+    await page.screenshot({ path: test.info().outputPath('public-preview.png') });
+    await page.locator('#pageLevelTabs').getByRole('tab',{name:'Edit',exact:true}).click();
+    await expect(page.locator('.wiki-editor-preview')).toBeHidden();
+    await expect(page.locator('#pageLevelTabs').getByRole('tab',{name:'View',exact:true})).toBeEnabled();
+  });
+}
+
+for (const theme of ['dark', 'light']) test(`three public panes scroll independently with transient themed scrollbars in ${theme}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await page.addInitScript(theme => { localStorage.setItem('wiki-theme', theme); document.cookie = 'teralth_cookie_consent=accepted; path=/'; }, theme);
+  const article = { ...documentPage, content: { en: '<h1>Long guide</h1>' + Array.from({ length: 70 }, (_, i) => '<h2>Section ' + (i + 1) + '</h2><p>' + 'Documentation text. '.repeat(25) + '</p>').join('') }, tags: ['Guide'], updated_at: '2026-11-28T12:00:00Z', updated_by_name: 'Editor' };
+  await page.route('**/api/pages', route => route.fulfill({ json: { pages: [article], categories: [], homePageSlug: 'home', page: article, reactions: [] } }));
+  await page.goto(origin); await expect(page.locator('#article h1')).toBeVisible();
+  await expect(page.locator('#app')).toHaveClass(/public-columns/);
+  const main = page.locator('#readingLayout'), right = page.locator('#toc .toc-inner'), left = page.locator('#sidebar');
+  await left.locator('#navTree').evaluate(element => { for (let i = 0; i < 80; i++) { const row = document.createElement('p'); row.textContent = 'Navigation'; element.append(row); } });
+  const rects = async () => ({ left: await left.boundingBox(), right: await page.locator('#toc').boundingBox(), header: await page.locator('.topbar').boundingBox() });
+  const before = await rects();
+  const contentBox = await main.boundingBox(), sectionScrollBox = await right.boundingBox();
+  expect(contentBox.y).toBe(before.header.y + before.header.height);
+  expect(sectionScrollBox.y).toBe(before.header.y + before.header.height);
+  expect(contentBox.y + contentBox.height).toBe(700);
+  expect(sectionScrollBox.y + sectionScrollBox.height).toBe(700);
+  await main.focus(); await main.press('PageDown');
+  await expect.poll(() => main.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(main).toHaveClass(/scroll-active/);
+  let previousScroll = -1;
+  await expect.poll(async () => {
+    const current = await main.evaluate(element => element.scrollTop), stable = current === previousScroll;
+    previousScroll = current; return stable;
+  }).toBe(true);
+  const initialMain = await main.evaluate(element => element.scrollTop);
+  await left.hover(); await page.mouse.wheel(0, 500);
+  await expect.poll(() => left.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(left).toHaveClass(/scroll-active/);
+  expect(await main.evaluate(element => element.scrollTop)).toBe(initialMain);
+  await right.hover(); await page.mouse.wheel(0, 600);
+  await expect.poll(() => right.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(right).toHaveClass(/scroll-active/);
+  const thumbColor = () => right.evaluate(element => CSS.supports('scrollbar-color', 'red transparent')
+    ? getComputedStyle(element).scrollbarColor : getComputedStyle(element, '::-webkit-scrollbar-thumb').backgroundColor);
+  const activeColor = await thumbColor();
+  expect(activeColor).toBeTruthy();
+  expect(activeColor).not.toMatch(/^rgba\(0, 0, 0, 0\)/);
+  const activeBox = await right.boundingBox();
+  await expect(right).not.toHaveClass(/scroll-active/, { timeout: 2500 });
+  await expect.poll(thumbColor).toMatch(/^rgba\(0, 0, 0, 0\)/);
+  expect(await right.boundingBox()).toEqual(activeBox);
+  expect(await rects()).toEqual(before);
+  await main.evaluate(element => element.scrollTo({ top: element.scrollHeight, behavior: 'instant' }));
+  await expect(page.locator('.site-footer')).toBeInViewport();
+  expect(await rects()).toEqual(before);
+  const footer = await page.locator('.site-footer').boundingBox(), toc = await page.locator('#toc').boundingBox();
+  expect(footer.x + footer.width).toBeLessThanOrEqual(toc.x);
+  await page.screenshot({ path: test.info().outputPath('independent-panes.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#app')).not.toHaveClass(/public-columns/);
+  expect(await page.locator('#toc').evaluate(element => element.parentElement.id)).toBe('readingLayout');
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await expect(page.locator('#app')).toHaveClass(/public-columns/);
+  await page.goto(origin + '/admin/pages');
+  await page.locator('.edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();
+  await expect(page.locator('#toc')).toBeHidden();await expect(page.locator('.admin-editor-outline')).toBeVisible();
+});
+
+for (const [width, height] of [[1280, 500], [1440, 900], [390, 844]]) for (const theme of ['dark', 'light']) {
+  test(`right rail remains reachable and follows article sections at ${width}x${height} in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(theme => { localStorage.setItem('wiki-theme', theme); document.cookie = 'teralth_cookie_consent=accepted; path=/'; }, theme);
+    const article = { ...documentPage, content: { en: '<h1>Long guide</h1>' + Array.from({ length: 70 }, (_, i) => '<h2>Section ' + (i + 1) + '</h2><p>' + 'Documentation text. '.repeat(25) + '</p>').join('') }, tags: ['Guide', 'Setup', 'Reference'], updated_at: '2026-11-28T12:00:00Z', updated_by_name: 'Editor' };
+    await page.route('**/api/pages', route => route.fulfill({ json: { pages: [article], categories: [], homePageSlug: 'home', page: article, reactions: [] } }));
+    await page.goto(origin);
+    const panel = page.locator('#toc .toc-inner'), lastEdited = page.locator('#lastEdited');
+    await expect(lastEdited).toContainText('Editor');
+    await expect(page.locator('#articleTags')).toContainText('Reference');
+    if (width <= 940) {
+      await expect(panel).toHaveCSS('overflow-y', 'visible');
+      await lastEdited.scrollIntoViewIfNeeded();
+      const box = await lastEdited.boundingBox();
+      expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
+    } else {
+      const inner = await panel.boundingBox(), outer = await page.locator('#toc').boundingBox();
+      expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
+      await expect(panel).toHaveCSS('padding-bottom', '24px');
+      await expect(panel).toHaveCSS('overflow-y', 'auto');
+      const initialScroll = await page.locator('#readingLayout').evaluate(element => element.scrollTop);
+      await panel.hover(); await page.mouse.wheel(0, 1500);
+      await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+      expect(await page.locator('#readingLayout').evaluate(element => element.scrollTop)).toBe(initialScroll);
+      await panel.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      await expect.poll(async () => {
+        const box = await panel.boundingBox(), last = await lastEdited.boundingBox();
+        return last.y + last.height <= box.y + box.height + 1 && last.y >= box.y;
+      }).toBe(true);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      expect(await panel.evaluate(element => Math.abs(element.scrollHeight - element.clientHeight - element.scrollTop))).toBeLessThanOrEqual(2);
+      await page.locator('#article h2').nth(54).evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      const active = page.locator('#tocLinks a[aria-current="location"]');
+      await expect(active).toHaveText('Section 55');
+      await expect.poll(() => active.evaluate(element => {
+        const bounds = element.getBoundingClientRect(), box = element.closest('.toc-inner').getBoundingClientRect();
+        return bounds.top >= box.top && bounds.bottom <= box.bottom;
+      })).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
+  test(`content table border ends at its last column at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(theme => {
+      localStorage.setItem('wiki-theme', theme);
+      document.cookie = 'teralth_cookie_consent=accepted; path=/';
+    }, theme);
+    const small = '<table><thead><tr><th>Platform</th><th>Link</th></tr></thead><tbody><tr><td>Website</td><td>Docs</td></tr></tbody></table>';
+    const wide = '<table><tbody><tr>' + Array.from({ length: 20 }, (_, i) => '<td>Column ' + i + '</td>').join('') + '</tr></tbody></table>';
+    const article = { ...documentPage, content: { en: '<h1>Tables</h1>' + small + wide } };
+    await page.route('**/api/pages', route => route.fulfill({ json: { pages: [article], categories: [], homePageSlug: 'home', page: article, reactions: [] } }));
+    await page.route('**/api/admin/pages', route => route.fulfill({ json: { pages: [article], categories: [], homePageSlug: 'home' } }));
+    await page.route('**/api/admin/pages/home', route => route.fulfill({ json: { page: article } }));
+    await page.goto(origin);
+    const table = page.locator('#article table').first();
+    await expect(table).toBeVisible();
+    const edgeGap = await table.evaluate(element => element.getBoundingClientRect().right - element.querySelector('tr:last-child > :last-child').getBoundingClientRect().right);
+    expect(edgeGap).toBeGreaterThanOrEqual(0); expect(edgeGap).toBeLessThanOrEqual(2);
+    const bounds = await table.boundingBox(), container = await page.locator('#article').boundingBox();
+    expect(bounds.width).toBeLessThan(container.width - 10);
+    const scrollable = page.locator('#article table').nth(1);
+    expect(await scrollable.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+    await scrollable.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+    expect(await scrollable.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await table.screenshot({ path: test.info().outputPath('content-table.png') });
+    await page.goto(origin + '/admin/pages');
+    await page.locator('.edit-page').click();
+    const editorTable = page.locator('#editContent table').first();
+    await expect(editorTable).toBeVisible();
+    const editorGap = await editorTable.evaluate(element => Math.abs(element.getBoundingClientRect().right - element.querySelector('tr:last-child > :last-child').getBoundingClientRect().right));
+    expect(editorGap).toBeLessThanOrEqual(2);
+  });
+}
 
 for (const width of [390, 1440]) {
   test(`production dashboard bypasses a stale unversioned CSS cache at ${width}px`, async ({ page }) => {
@@ -267,7 +482,7 @@ for (const width of [1440, 1024, 940, 390]) {
     }
     await account.click();
     await page.locator('[data-user-action="admin"]').click();
-    await expect(page).toHaveURL(/\/admin\/dashboard$/);
+    await expect(page).toHaveURL(/\/admin$/);
     await expect(page.locator('body')).not.toHaveClass(/wiki-mode/);
   });
 }
@@ -339,7 +554,7 @@ test('header works without a visible table of contents and in the light theme', 
   await page.keyboard.press('Enter');
   await expect(page.locator('#userMenu')).toBeVisible();
   await page.locator('[data-user-action="admin"]').click();
-  await expect(page).toHaveURL(/\/admin\/dashboard$/);
+  await expect(page).toHaveURL(/\/admin$/);
 });
 
 test('documentation spaces has its own admin section, separate from general settings', async ({ page }) => {
@@ -349,7 +564,7 @@ test('documentation spaces has its own admin section, separate from general sett
   await page.locator('#accountLink').focus();
   await page.keyboard.press('Enter');
   await page.locator('[data-user-action="admin"]').click();
-  await expect(page).toHaveURL(/\/admin\/dashboard$/);
+  await expect(page).toHaveURL(/\/admin$/);
   await expect(page.locator('#adminNavigation')).toBeVisible();
   await page.locator('#adminNavigation [data-tab="spaces"]').click();
   await expect(page).toHaveURL(/\/admin\/spaces$/);
@@ -426,7 +641,7 @@ test('documentation uses a neutral near-black palette in both themes', async ({ 
   expect((await colors()).activeBackgroundImage).toContain('linear-gradient');
 });
 
-test('light theme keeps the reader on the same two-column shell grid', async ({ page }) => {
+test('light theme keeps the independent reading and outline columns aligned', async ({ page }) => {
   await page.setViewportSize({ width: 1326, height: 594 });
   await page.goto(origin);
   await expect(page.locator('#article h1')).toBeVisible();
@@ -434,13 +649,13 @@ test('light theme keeps the reader on the same two-column shell grid', async ({ 
     const columns = getComputedStyle(element).gridTemplateColumns.split(/\s+(?![^()]*\))/);
     const reader = document.querySelector('#readingLayout').getBoundingClientRect();
     return { columnCount: columns.length, columns, readerLeft: reader.left, readerRight: reader.right,
-      documentWidth: document.documentElement.scrollWidth };
+      outlineLeft:document.querySelector('#toc').getBoundingClientRect().left,shellRight:element.getBoundingClientRect().right,documentWidth: document.documentElement.scrollWidth };
   });
-  expect((await shellGrid()).columnCount).toBe(2);
+  expect((await shellGrid()).columnCount).toBe(3);
   await page.locator('#themeToggle').click();
   const light = await shellGrid();
-  expect(light.columnCount, JSON.stringify(light)).toBe(2);
-  expect(light.readerRight, JSON.stringify(light)).toBeGreaterThanOrEqual(1325);
+  expect(light.columnCount, JSON.stringify(light)).toBe(3);
+  expect(light.readerRight, JSON.stringify(light)).toBeLessThanOrEqual(light.outlineLeft+1);expect(light.shellRight).toBeGreaterThanOrEqual(1325);
   expect(light.documentWidth).toBeLessThanOrEqual(1326);
 });
 
@@ -539,6 +754,9 @@ for (const width of [1440, 800, 390]) {
     await expect.poll(() => page.locator('#readingLayout').evaluate(element => element.scrollTop)).toBeGreaterThan(300);
     const header = await page.locator('.topbar').boundingBox();
     expect(Math.abs(header.y)).toBeLessThan(1);
+    const reader = await page.locator('#readingLayout').boundingBox();
+    expect(reader.y).toBe(header.y + header.height);
+    expect(reader.y + reader.height).toBe(900);
     if (width > 940) {
       const support = await page.locator('#supportCard').boundingBox();
       expect(support.y).toBeGreaterThanOrEqual(0);
@@ -649,7 +867,7 @@ for (const width of [1440, 1326, 1024, 800, 390, 320, 280]) {
 }
 
 for (const width of [1440, 800, 390]) {
-  test(`footer follows all wiki columns at ${width}px`, async ({ page }) => {
+  test(`footer follows the content pane at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(origin);
     await expect(page.locator('#article h1')).toBeVisible();
@@ -667,7 +885,7 @@ for (const width of [1440, 800, 390]) {
     expect(positions.footerLeft).toBe(sidebarWidth);
     expect(positions.footerRight).toBe(readingBounds.right);
     expect(positions.footerTop).toBeGreaterThanOrEqual(positions.mainBottom - 1);
-    expect(positions.footerTop).toBeGreaterThanOrEqual(positions.tocBottom - 1);
+    if (width <= 940) expect(positions.footerTop).toBeGreaterThanOrEqual(positions.tocBottom - 1);
     expect(positions.themeRight).toBeLessThanOrEqual(positions.accountLeft);
     await expect(page.locator('#footerCopyright')).toContainText(`© ${new Date().getFullYear()} Teralth Wiki`);
     await expect(page.locator('#footerContent')).toHaveText('Documentation');
@@ -715,6 +933,20 @@ test('footer copyright and custom content remain visible when the language chang
   await expect.poll(() => page.evaluate(() => localStorage.getItem('wiki-language'))).toBe('en');
   await expect(page.locator('#footerCopyright')).toContainText(`© ${new Date().getFullYear()} Teralth Wiki`);
   await expect(page.locator('#footerContent')).toHaveText('Custom footer');
+});
+
+test('success and error toasts stay bottom right and dismiss without a timer bar', async ({ page }) => {
+  await page.route('**/api/pages/1/reactions', route => route.fulfill({ json: { reactions: [{ mood: 'happy', count: 1 }], myReaction: 'happy' } }));
+  await page.goto(origin);
+  await page.locator('#acceptCookies').click();
+  await page.locator('[data-mood="happy"]').click();
+  const toast = page.locator('.swal2-toast');
+  await expect(toast).toBeVisible();
+  const box = await toast.boundingBox(), viewport = page.viewportSize();
+  expect(box.x).toBeGreaterThan(viewport.width / 2);
+  expect(box.y).toBeGreaterThan(viewport.height / 2);
+  await expect(page.locator('.swal2-timer-progress-bar')).not.toBeVisible();
+  await expect(toast).toHaveCount(0, { timeout: 4000 });
 });
 
 test('sign-in button is clickable for visitors', async ({ page }) => {

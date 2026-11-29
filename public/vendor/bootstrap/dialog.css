@@ -1,0 +1,322 @@
+/*! Bootstrap 6.0.0-alpha.2 Dialog | MIT license */
+/*!
+  * Bootstrap  v6.0.0-alpha.2 (https://getbootstrap.com/)
+  * Copyright 2011-2026 The Bootstrap Authors
+  * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE)
+  */
+@layer content {
+}
+@layer content {
+}
+@layer layout {
+}
+@layer layout {
+}
+@layer forms {
+}
+@layer forms {
+}
+@layer forms {
+}
+@layer forms {
+}
+@layer forms {
+}
+@layer forms {
+}
+@layer forms {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+  :root.dialog-open {
+    overflow: hidden;
+  }
+  .dialog-no-backdrop::backdrop {
+    background-color: transparent !important;
+    backdrop-filter: none !important;
+  }
+  .dialog {
+    --bs-dialog-padding: 1rem;
+    --bs-dialog-width: 500px;
+    --bs-dialog-margin: 1.75rem;
+    --bs-dialog-color: var(--bs-fg-body);
+    --bs-dialog-bg: var(--bs-bg-body);
+    --bs-dialog-border-color: var(--bs-border-color-translucent);
+    --bs-dialog-border-width: var(--bs-border-width);
+    --bs-dialog-border-radius: var(--bs-radius-7);
+    --bs-dialog-inner-border-radius: calc(var(--bs-dialog-border-radius) - var(--bs-dialog-border-width));
+    --bs-dialog-box-shadow: var(--bs-box-shadow-xl);
+    --bs-dialog-transition-property: opacity, transform, visibility;
+    --bs-dialog-transition-duration: 0.3s;
+    --bs-dialog-transition-timing: var(--bs-transition-timing-overlay);
+    --bs-dialog-backdrop-bg: light-dark(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.65));
+    --bs-dialog-backdrop-blur: 8px;
+    --bs-dialog-header-padding: 1rem;
+    --bs-dialog-header-border-color: var(--bs-border-color-translucent);
+    --bs-dialog-header-border-width: var(--bs-border-width);
+    --bs-dialog-footer-padding: 1rem;
+    --bs-dialog-footer-border-color: var(--bs-border-color-translucent);
+    --bs-dialog-footer-border-width: var(--bs-border-width);
+    --bs-dialog-footer-gap: 0.5rem;
+    display: none;
+    flex-direction: column;
+    width: var(--bs-dialog-width);
+    max-width: calc(100% - var(--bs-dialog-margin) * 2);
+    max-height: calc(100% - var(--bs-dialog-margin) * 2);
+    padding: 0;
+    margin: auto;
+    overflow: visible;
+    color: var(--bs-dialog-color);
+    visibility: hidden;
+    background-color: var(--bs-dialog-bg);
+    background-clip: padding-box;
+    border: var(--bs-dialog-border-width) solid var(--bs-dialog-border-color);
+    border-radius: var(--bs-dialog-border-radius);
+    box-shadow: var(--bs-dialog-box-shadow);
+  }
+  .dialog[open] {
+    display: flex;
+  }
+  .dialog:not(.dialog-instant) {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dialog:not(.dialog-instant) {
+      transition-timing-function: var(--bs-dialog-transition-timing);
+      transition-duration: var(--bs-dialog-transition-duration);
+      transition-property: var(--bs-dialog-transition-property);
+    }
+  }
+  .dialog:not(.dialog-instant).dialog-slide-down {
+    transform: translateY(-3rem);
+  }
+  .dialog:not(.dialog-instant).dialog-slide-up {
+    transform: translateY(3rem);
+  }
+  .dialog:not(.dialog-instant)[open]:not(.hiding) {
+    overflow: visible;
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+  }
+  .dialog:not(.dialog-instant)[open].dialog-static:not(.hiding) {
+    transform: scale(1.02);
+  }
+  .dialog:not(.dialog-instant)::backdrop {
+    background-color: var(--bs-dialog-backdrop-bg);
+    backdrop-filter: blur(var(--bs-dialog-backdrop-blur));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dialog:not(.dialog-instant)::backdrop {
+      transition: background-color var(--bs-dialog-transition-duration) var(--bs-dialog-transition-timing), backdrop-filter var(--bs-dialog-transition-duration) var(--bs-dialog-transition-timing), display var(--bs-dialog-transition-duration) allow-discrete, overlay var(--bs-dialog-transition-duration) allow-discrete;
+    }
+  }
+  .dialog:not(.dialog-instant).hiding::backdrop {
+    background-color: transparent;
+    backdrop-filter: blur(0);
+  }
+  .dialog.dialog-instant::backdrop {
+    background-color: var(--bs-dialog-backdrop-bg);
+    backdrop-filter: blur(var(--bs-dialog-backdrop-blur));
+  }
+  .dialog[open]:not(.hiding) {
+    overflow: visible;
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+  }
+  .dialog.dialog-nonmodal {
+    position: fixed;
+    inset: 0;
+    z-index: var(--bs-z-dialog);
+    height: fit-content;
+  }
+  .dialog.dialog-scrollable[open] {
+    max-height: calc(100% - var(--bs-dialog-margin) * 2);
+  }
+  .dialog.dialog-scrollable[open] .dialog-body {
+    overflow-y: auto;
+  }
+  @starting-style {
+    .dialog[open]:not(.dialog-instant) {
+      visibility: hidden;
+      opacity: 0;
+    }
+    .dialog[open]:not(.dialog-instant).dialog-slide-down {
+      transform: translateY(-3rem);
+    }
+    .dialog[open]:not(.dialog-instant).dialog-slide-up {
+      transform: translateY(3rem);
+    }
+    .dialog:not(.dialog-instant)::backdrop {
+      background-color: transparent;
+      backdrop-filter: blur(0);
+    }
+    .dialog.dialog-swap-in:not(.dialog-instant)::backdrop {
+      background-color: var(--bs-dialog-backdrop-bg);
+      backdrop-filter: blur(var(--bs-dialog-backdrop-blur));
+    }
+  }
+  .dialog-sm {
+    --bs-dialog-width: 280px;
+  }
+  .dialog-lg {
+    --bs-dialog-width: 800px;
+  }
+  .dialog-xl {
+    --bs-dialog-width: 1140px;
+  }
+  .dialog-2xl {
+    --bs-dialog-width: 1440px;
+  }
+  .dialog-fullscreen {
+    --bs-dialog-width: 100vw;
+    --bs-dialog-margin: 0;
+    --bs-dialog-border-radius: 0;
+    --bs-dialog-border-width: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+  }
+  .dialog-header {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    padding: var(--bs-dialog-header-padding);
+    border-start-start-radius: var(--bs-dialog-inner-border-radius);
+    border-start-end-radius: var(--bs-dialog-inner-border-radius);
+    border-block-end: var(--bs-dialog-header-border-width) solid var(--bs-dialog-header-border-color);
+  }
+  .dialog-header .btn-close {
+    margin-inline-start: auto;
+  }
+  .dialog-title {
+    margin-bottom: 0;
+    line-height: 1.25;
+    font-size: var(--bs-font-size-md);
+  }
+  .dialog-body {
+    position: relative;
+    flex: 1 1 auto;
+    padding: var(--bs-dialog-padding);
+  }
+  .dialog-footer {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    gap: var(--bs-dialog-footer-gap);
+    align-items: center;
+    justify-content: flex-end;
+    padding: var(--bs-dialog-footer-padding);
+    border-block-start: var(--bs-dialog-footer-border-width) solid var(--bs-dialog-footer-border-color);
+    border-end-start-radius: var(--bs-dialog-inner-border-radius);
+    border-end-end-radius: var(--bs-dialog-inner-border-radius);
+  }
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+  @media (width < 576px) {
+  }
+  @media (width < 768px) {
+  }
+  @media (width < 1024px) {
+  }
+  @media (width < 1280px) {
+  }
+  @media (width < 1536px) {
+  }
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+@layer components {
+}
+
+@layer components {
+}
+@layer helpers {
+}
+@layer helpers {
+}
+@layer helpers {
+}
+@layer helpers {
+}
+@layer helpers {
+}
+@property --bs-ratio {
+  syntax: "*";
+  inherits: false;
+}
+@property --bs-sc {
+  syntax: "*";
+  inherits: false;
+}
+@property --bs-so {
+  syntax: "*";
+  inherits: false;
+}
+@property --bs-bc {
+  syntax: "*";
+  inherits: false;
+}
+@property --bs-fg {
+  syntax: "*";
+  inherits: false;
+}
+@property --bs-underline-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --bs-bg {
+  syntax: "*";
+  inherits: false;
+}
+@property --bs-rounded-size {
+  syntax: "*";
+  inherits: false;
+}
+@layer utilities {
+}
+
+/*# sourceMappingURL=bootstrap.css.map */

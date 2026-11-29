@@ -45,7 +45,7 @@ async function prepareUpdatePage(page, latest) {
       if (url === '/api/admin/updates/install') return { ok: true };
       throw new Error(`Unexpected request: ${url}`);
     };
-    window.Swal = { fire: async (options) => {
+    window.TxDialog = { fire: async (options) => {
       window.confirmationOptions = options;
       return window.confirmationResult;
     } };
@@ -145,7 +145,7 @@ async function prepareAdminUpdatePage(page, progressStatus = {
   await page.addScriptTag({ url: `${origin}/admin-updates.js` });
   await page.evaluate(() => {
     const t = (_spanish, english) => english;
-    window.Swal = { fire: async () => ({ isConfirmed: true }) };
+    window.TxDialog = { fire: async () => ({ isConfirmed: true }) };
     const api = async (url, options = {}) => {
       const response = await fetch(url, options);
       const result = await response.json();

@@ -28,7 +28,7 @@ test('all selectable code languages have a local syntax grammar', async () => {
 
 test('editor code text preserves line breaks, blank lines, indentation and literal markup', () => {
   const start = source.indexOf('function codeBlockText(');
-  const end = source.indexOf('\nfunction editorToolbarMarkup(', start);
+  const end = source.indexOf('\nfunction stripEditorTableUi(', start);
   assert.ok(start >= 0 && end > start);
   const context = { Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 } };
   vm.runInNewContext(source.slice(start, end), context);
@@ -43,11 +43,7 @@ test('editor code text preserves line breaks, blank lines, indentation and liter
 });
 
 test('server sanitation retains code blocks without executing their contents', () => {
-  const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8').replace(/\r\n/g, '\n');
-  const start = server.indexOf('const htmlPolicy =');
-  const end = server.indexOf('\n\napp.disable(', start);
-  assert.ok(start >= 0 && end > start);
-  const policy = vm.runInNewContext(server.slice(start, end) + '\nhtmlPolicy');
+  const policy = require('../../scripts/page-html-policy');
   const input = '<div class="code-block"><div class="code-block-heading"><span class="code-format-label" data-language="yaml">YAML</span></div><pre><code># hello\nkey: &lt;script&gt;\n</code></pre></div><script>alert(1)</script>';
   const output = sanitizeHtml(input, policy);
   assert.match(output, /<pre><code># hello\nkey: &lt;script&gt;\n<\/code><\/pre>/);
@@ -56,10 +52,7 @@ test('server sanitation retains code blocks without executing their contents', (
 });
 
 test('server sanitation preserves nested spoilers and rich content without unsafe attributes', () => {
-  const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8').replace(/\r\n/g, '\n');
-  const start = server.indexOf('const htmlPolicy =');
-  const end = server.indexOf('\n\napp.disable(', start);
-  const policy = vm.runInNewContext(server.slice(start, end) + '\nhtmlPolicy');
+  const policy = require('../../scripts/page-html-policy');
   const input = '<details class="wiki-spoiler" open onclick="alert(1)"><summary><i class="spoiler-icon fa-solid fa-eye-slash"></i><span class="spoiler-title">Reveal</span></summary><div class="spoiler-body"><div class="hint success"><span class="hint-body"><strong>Safe</strong></span></div><div class="code-block"><pre><code>&lt;script&gt;</code></pre></div><details class="wiki-spoiler"><summary>Nested</summary><div class="spoiler-body">Hidden</div></details><script>alert(1)</script></div></details>';
   const output = sanitizeHtml(input, policy);
   assert.equal((output.match(/<details class="wiki-spoiler">/g) || []).length, 2);

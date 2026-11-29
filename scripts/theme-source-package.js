@@ -21,6 +21,7 @@ Files:
 - theme.css: scoped stylesheet used by the theme.
 - source/public/index.html: public page shell reference for theme authors.
 - source/public/styles.css: full public stylesheet reference for theme authors.
+  Includes the shared public block styles from wiki-blocks.css.
 
 Edit settings.json and theme.css, give the theme a name other than Default, and
 upload this ZIP in the Themes panel. The source/public files are retained as editable reference files;
@@ -63,8 +64,11 @@ async function writeThemeSourceArchive(projectRoot = path.resolve(__dirname, '..
     ['public/styles.css', 'source/public/styles.css'],
   ];
   try {
-    for (const [source, archivePath] of sources)
-      archive.addBuffer(await readProjectFile(root, source), archivePath, { mode: 0o600, compress: true });
+    for (const [source, archivePath] of sources) {
+      let content=await readProjectFile(root, source);
+      if(source==='public/styles.css')content=Buffer.concat([content,Buffer.from('\n/* Shared public documentation blocks */\n'),await readProjectFile(root,'public/wiki-blocks.css')]);
+      archive.addBuffer(content, archivePath, { mode: 0o600, compress: true });
+    }
     archive.addBuffer(Buffer.from(ARCHIVE_README, 'utf8'), 'README.txt', { mode: 0o600, compress: true });
     archive.end();
     const temporary = `${resolvedTarget}.partial-${crypto.randomUUID()}`;

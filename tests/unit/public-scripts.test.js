@@ -376,7 +376,7 @@ test('update admin page validates the selected package before opening maintenanc
   const context = {
     document: { querySelector: () => ({}), head: { append() {} }, createElement: () => ({}) },
     window: {
-      Swal: { fire: async (alert) => (alerts.push(alert), { isConfirmed: true }) },
+      TxDialog: { fire: async (alert) => (alerts.push(alert), { isConfirmed: true }) },
       TeralthMaintenance: { enter() { sequence.push('maintenance'); }, setProgress() {} },
       setTimeout,
     },
@@ -479,7 +479,7 @@ test('success and error notifications receive their own toast classes without mo
   const end = source.indexOf('\nfunction setNotice(', start);
   assert.ok(start >= 0 && end > start);
   const calls = [];
-  const context = { Swal: { fire: options => { calls.push(options); } } };
+  const context = { window: { Swal: { fire: options => { calls.push(options); } } } };
   vm.runInNewContext(source.slice(start, end), context);
   context.notify({ icon: 'success', customClass: { popup: 'custom' } });
   context.notify({ icon: 'error' });
@@ -490,7 +490,7 @@ test('success and error notifications receive their own toast classes without mo
   assert.equal(calls[1].iconHtml, '<i class="fa-regular fa-circle-xmark" aria-hidden="true"></i>');
   assert.equal(calls[2].iconHtml, undefined);
   assert.doesNotMatch(calls[2].customClass.popup, /wiki-toast-(success|error)/);
-  assert.ok(calls.every(call => call.position === 'top-end'));
+  assert.ok(calls.every(call => call.position === 'bottom-end'));
 });
 
 test('return URLs cannot redirect outside the current origin', () => {
@@ -560,6 +560,7 @@ test('table of contents renders nested headings as visible links without dropdow
   const end = source.indexOf('\nlet tocActiveCleanup', start);
   assert.ok(start >= 0 && end > start);
   const context = {
+    window: {},
     t: (es, en) => en,
     esc: value => String(value).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]),
   };
@@ -588,6 +589,7 @@ test('browser title follows the active page and its available translation', () =
   const titleEnd = source.indexOf('\nfunction updateBrand(', titleStart);
   assert.ok(pageStart >= 0 && pageEnd > pageStart && titleStart >= 0 && titleEnd > titleStart);
   const article = {
+    querySelectorAll: () => [],
     classList: {
       values: new Set(),
       add(name) { this.values.add(name); },
@@ -595,14 +597,15 @@ test('browser title follows the active page and its available translation', () =
     },
   }, breadcrumbs = {}, reactions = {};
   const context = {
+    window: {},
     state: {
       page: { titles: { en: 'Home', es: 'Inicio' }, content: {}, slug: 'home' },
       lang: 'en', space: 'main', config: { site: { pageTitle: 'Example Wiki' }, spaces: [] },
     },
-    document: { title: '', querySelector: () => null }, loadingDepth: 0, browserTitle: 'Teralth Wiki',
+    document: { title: '', querySelector: () => null, body: { classList: { remove() {} } } }, loadingDepth: 0, browserTitle: 'Teralth Wiki',
     $: selector => ({ '#article': article, '#breadcrumbs': breadcrumbs, '#reactions': reactions }[selector]),
-    $$: () => [], editorHtmlFromMarkup: () => '', highlightCodeBlock() {}, renderLastEdited() {}, renderToc() {},
-    paintReactions() {}, esc: value => value, t: (es, en) => en, requestAnimationFrame: callback => callback(),
+    $$: () => [], editorHtmlFromMarkup: () => '', highlightCodeBlock() {}, renderPageTabs() {}, renderLastEdited() {}, renderToc() {},
+    publicPageMarkup:()=>'', renderPageNavigation(){},paintReactions() {}, esc: value => value, t: (es, en) => en, requestAnimationFrame: callback => callback(),
   };
   vm.runInNewContext(source.slice(titleStart, titleEnd) + '\n' + source.slice(pageStart, pageEnd), context);
   context.renderPage();
@@ -696,7 +699,7 @@ test('SEO metadata is escaped and canonical URLs follow the requested page', asy
         if (sql.includes('FROM pages')) return [{ page_type: 'content', titles: { en: 'Guide & basics' }, content: {} }];
         throw new Error(`Unexpected query: ${sql}`);
       },
-      json: value => value, safePageContent: () => ({}), process, URL,
+      editorContent:require('../../scripts/editor-content'),json: value => value, safePageContent: () => ({}), process, URL,
     });
     const { html: result } = await transform(html, { path: '/guide' });
     assert.match(result, /name="application-name" content="Site &amp; Wiki"/);

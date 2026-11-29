@@ -64,6 +64,8 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
     const publicStart = source.indexOf('let lastDashboardRetention = 0;'), publicEnd = source.indexOf("app.post('/api/pages/:id/reactions'", publicStart);
     vm.runInNewContext(source.slice(publicStart, publicEnd), context);
     const saveStart = source.indexOf("app.put('/api/admin/pages/:slug'"), saveEnd = source.indexOf('\napp.get(', saveStart);
+    context.editorContent = require('../../scripts/editor-content');
+    context.editorCapabilities = async () => ({internalNotes:true,iframe:true});
     vm.runInNewContext(source.slice(saveStart, saveEnd), context);
     app.use((error,req,res,next) => res.status(error.status || 500).json({ error: error.message }));
     server = await new Promise(resolve => { const listener = app.listen(0,'127.0.0.1',()=>resolve(listener)); });

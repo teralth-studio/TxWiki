@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#111214" />
     <title>Setup • Teralth Studio</title>
     <link rel="stylesheet" href="/installer.css" />
+    <link rel="stylesheet" href="/switches.css" />
     <script src="/installer.js" defer></script>
   </head>
   <body>
@@ -57,7 +58,7 @@
               <label><span data-es="Usuario MySQL" data-en="MySQL username">MySQL username</span><input id="dbUser" autocomplete="username" required /></label>
               <label class="wide"><span data-es="Contraseña MySQL" data-en="MySQL password">MySQL password</span><input id="dbPassword" type="password" autocomplete="new-password" required /></label>
             </div>
-            <label id="dbSslRow" class="check-row"><input id="dbSsl" type="checkbox" /><span data-es="Exigir SSL/TLS para MySQL" data-en="Require SSL/TLS for MySQL">Require SSL/TLS for MySQL</span></label>
+            <label id="dbSslRow" class="check-row"><input id="dbSsl" type="checkbox" role="switch" /><span data-es="Exigir SSL/TLS para MySQL" data-en="Require SSL/TLS for MySQL">Require SSL/TLS for MySQL</span></label>
             <button id="testDatabase" class="button-secondary" type="button" data-es="Verificar conexión" data-en="Verify connection">Verify connection</button>
             <div id="dbMessage" class="inline-message" role="status" hidden></div>
             <div class="form-actions"><button class="button-secondary back" type="button" data-es="Atrás" data-en="Back">Back</button><button id="nextDatabase" class="button-primary" type="button" disabled data-es="Continuar" data-en="Continue">Continue</button></div>
@@ -74,7 +75,7 @@
               <label class="wide"><span data-es="Remitente" data-en="Sender">Sender</span><input id="smtpFrom" placeholder="Teralth Studio &lt;no-reply@example.com&gt;" required /></label>
               <label class="wide"><span data-es="Correo de prueba" data-en="Test email recipient">Test email recipient</span><input id="smtpTestEmail" type="email" autocomplete="email" required placeholder="you@example.com" /></label>
             </div>
-            <label class="check-row"><input id="smtpSecure" type="checkbox" /><span data-es="Conexión SMTP segura (puerto 465)" data-en="Secure SMTP connection (port 465)">Secure SMTP connection (port 465)</span></label>
+            <label class="check-row"><input id="smtpSecure" type="checkbox" role="switch" /><span data-es="Conexión SMTP segura (puerto 465)" data-en="Secure SMTP connection (port 465)">Secure SMTP connection (port 465)</span></label>
             <button id="testSmtp" class="button-secondary" type="button" data-es="Verificar conexión" data-en="Verify connection">Verify connection</button>
             <div id="smtpMessage" class="inline-message" role="status" hidden></div>
             </div>

@@ -14,6 +14,54 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { if (server) await new Promise(resolve => server.close(resolve)); });
 
+test('Bootstrap Dialog keeps text inert, traps focus and settles async actions once', async ({ page }) => {
+  await page.route('**/api/**', route => {
+    const endpoint = new URL(route.request().url()).pathname;
+    return route.fulfill({ json: endpoint === '/api/config' ? { site: { name: 'Wiki' }, languages: ['en'], spaces: [{ slug: 'main', name: 'Docs' }], captcha: { enabled: false } }
+      : endpoint === '/api/auth/me' ? { user: { id: 1, role: 'administrator' }, csrfToken: 'test' }
+      : { categories: [], pages: [], ok: true } });
+  });
+  await page.goto(origin + '/admin/categories');
+  const trigger = page.locator('.category-add-button'); await trigger.focus();
+  await page.evaluate(() => {
+    window.dialogAttempts = 0;
+    window.TxDialog.fire({
+      title: '<img src=x onerror=window.dialogInjected=true>', text: '<script>unsafe text</script>',
+      input: 'text', inputLabel: 'Required value', inputAttributes: { onclick: 'window.dialogInjected=true' },
+      showCancelButton: true, inputValidator: value => value ? undefined : 'Required',
+      preConfirm: async value => {
+        window.dialogAttempts++;
+        if (window.dialogAttempts === 1) throw new Error('Retry this action');
+        await new Promise(resolve => { window.releaseDialogAction = resolve; }); return value;
+      },
+    }).then(result => { window.dialogResult = result; });
+  });
+  const dialog = page.locator('dialog.tx-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('img,script,[onclick]')).toHaveCount(0);
+  await expect(dialog.locator('.dialog-title')).toHaveText('<img src=x onerror=window.dialogInjected=true>');
+  await expect(page.locator('.swal2-popup')).toHaveCount(0);
+  const input = dialog.getByLabel('Required value'); await expect(input).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  await dialog.locator('.dialog-confirm').click(); await expect(dialog.locator('.dialog-validation')).toHaveText('Required');
+  await input.fill('Value'); await dialog.locator('.dialog-confirm').click();
+  await expect(dialog.locator('.dialog-validation')).toHaveText('Retry this action');
+  await dialog.locator('.dialog-confirm').click(); await expect(dialog).toHaveAttribute('aria-busy', 'true');
+  await expect(dialog.locator('.dialog-cancel')).toBeDisabled();
+  await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
+  await page.evaluate(() => window.releaseDialogAction());
+  await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused();
+  expect(await page.evaluate(() => window.dialogResult)).toEqual({ isConfirmed: true, isDenied: false, isDismissed: false, value: 'Value' });
+  expect(await page.evaluate(() => window.dialogAttempts)).toBe(2);
+  expect(await page.evaluate(() => window.dialogInjected)).toBeUndefined();
+  await expect(page.locator('html')).not.toHaveClass(/dialog-open/);
+  await page.evaluate(() => { window.TxDialog.fire({ title: 'Native close' }).then(result => { window.nativeCloseResult = result; }); });
+  await expect(dialog).toBeVisible(); await dialog.evaluate(element => element.close());
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => window.nativeCloseResult.isDismissed)).toBe(true);
+});
+
 for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
   test(`${resource} dialogs cancel, retry and finish without blocking the page at ${width}px in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -47,20 +95,36 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     });
     await page.goto(`${origin}/admin/${resource}`);
     const add = page.getByRole('button', { name: resource === 'categories' ? 'Add category' : 'Add space', exact: true });
-    const popup = page.locator('.swal2-popup');
+    const popup = page.locator('.tx-dialog');
     const name = page.locator(resource === 'categories' ? '#newCategoryName' : '#navigationTitle');
     const mode = page.locator(resource === 'categories' ? '#categoryBrandMode' : '#navigationBrandMode');
     const rows = page.locator(resource === 'categories' ? '.category-row' : '#spaceRows .navigation-row');
     const expectedRows = resource === 'categories' ? 1 : 2;
     const closed = async () => {
-      await expect(page.locator('.swal2-container')).toHaveCount(0);
-      await expect(page.locator('body')).not.toHaveClass(/swal2-shown/);
+      await expect(page.locator('.tx-dialog')).toHaveCount(0);
+      await expect(page.locator('html')).not.toHaveClass(/dialog-open/);
       await expect(add).toBeEnabled();
     };
     const edit = () => rows.last().locator(resource === 'categories' ? '.edit-category' : '[data-edit]');
     const remove = () => rows.last().locator(resource === 'categories' ? '.remove-category' : '[data-delete]');
     await add.click();
-    await popup.locator('.swal2-cancel').click();
+    if (resource === 'categories') {
+      const toggle = popup.getByRole('switch', { name: 'Keep the subcategory expanded when opening the page', exact: true });
+      await expect(toggle).toBeChecked();
+      await expect(toggle).toHaveCSS('appearance', 'none');
+      await expect(toggle).toHaveCSS('width', '36px');
+      const aligned = await toggle.evaluate(input => {
+        const label = input.closest('label'), box = input.getBoundingClientRect(), row = label.getBoundingClientRect();
+        const text = [...label.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+        const range = document.createRange(); range.selectNodeContents(text);
+        return { gap: range.getBoundingClientRect().left - box.right, center: Math.abs(box.top + box.height / 2 - row.top - row.height / 2) };
+      });
+      expect(aligned.gap).toBeGreaterThanOrEqual(8); expect(aligned.center).toBeLessThan(2);
+      await toggle.focus(); await toggle.press('Space'); await expect(toggle).not.toBeChecked();
+      await toggle.press('Space'); await expect(toggle).toBeChecked();
+      await page.screenshot({ path: test.info().outputPath('category-switch.png') });
+    }
+    await popup.locator('.dialog-cancel').click();
     await closed(); expect(writes).toBe(0);
     await add.click();
     await name.fill('Guide');
@@ -68,21 +132,21 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     await mode.selectOption('icon');
     await popup.locator('[data-brand-pick]').click();
     await expect(popup.getByRole('heading', { name: 'Choose icon', exact: true })).toBeVisible();
-    await popup.locator('.swal2-cancel').click();
+    await popup.locator('.dialog-cancel').click();
     await expect(name).toHaveValue('Guide');
-    await popup.locator('.swal2-cancel').click();
+    await popup.locator('.dialog-cancel').click();
     await closed(); expect(writes).toBe(0);
     await add.click();
     await name.fill('Guide');
     if (resource === 'spaces') await page.locator('#navigationRoute').fill('guide');
     rejectNext = true;
-    await popup.locator('.swal2-confirm').click();
-    await expect(popup.locator('.swal2-validation-message')).toBeVisible();
-    await expect(popup.locator('.swal2-cancel')).toBeEnabled();
-    await expect(popup.locator('.swal2-confirm')).toBeEnabled();
+    await popup.locator('.dialog-confirm').click();
+    await expect(popup.locator('.dialog-validation')).toBeVisible();
+    await expect(popup.locator('.dialog-cancel')).toBeEnabled();
+    await expect(popup.locator('.dialog-confirm')).toBeEnabled();
     holdNext = true;
-    await popup.locator('.swal2-confirm').click();
-    await expect(popup.locator('.swal2-loader')).toBeVisible();
+    await popup.locator('.dialog-confirm').click();
+    await expect(popup).toHaveAttribute('aria-busy', 'true');
     await page.keyboard.press('Escape');
     await expect(popup).toBeVisible();
     await expect.poll(() => typeof releaseWrite).toBe('function');
@@ -96,20 +160,20 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     await closed(); await expect(rows.last()).toContainText('Guide');
     await edit().click();
     await name.fill('Updated guide');
-    await popup.locator('.swal2-confirm').click();
+    await popup.locator('.dialog-confirm').click();
     await closed(); await expect(rows.last()).toContainText('Updated guide');
     await remove().click();
-    await popup.locator('.swal2-cancel').click();
+    await popup.locator('.dialog-cancel').click();
     await closed(); await expect(rows).toHaveCount(expectedRows);
     await remove().click();
     rejectNext = true;
-    await popup.locator('.swal2-confirm').click();
-    await expect(popup.locator('.swal2-validation-message')).toBeVisible();
-    await expect(popup.locator('.swal2-confirm')).toBeEnabled();
-    await popup.locator('.swal2-confirm').click();
+    await popup.locator('.dialog-confirm').click();
+    await expect(popup.locator('.dialog-validation')).toBeVisible();
+    await expect(popup.locator('.dialog-confirm')).toBeEnabled();
+    await popup.locator('.dialog-confirm').click();
     await closed(); await expect(rows).toHaveCount(expectedRows - 1);
     await add.click(); await expect(name).toBeVisible();
-    await popup.locator('.swal2-cancel').click(); await closed();
+    await popup.locator('.dialog-cancel').click(); await closed();
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

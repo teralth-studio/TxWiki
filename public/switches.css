@@ -1,0 +1,77 @@
+/* Shared setting switches. Document task lists retain their checkbox presentation. */
+body input[type='checkbox'][role='switch'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-block;
+  flex: 0 0 36px;
+  order: -1;
+  width: 36px;
+  min-width: 36px;
+  max-width: 36px;
+  height: 20px;
+  min-height: 20px;
+  max-height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line, #3f3f46);
+  border-radius: 20px;
+  background: var(--panel-raised, var(--panel, #18181b));
+  box-sizing: border-box;
+  vertical-align: middle;
+  opacity: 1;
+  clip: auto;
+  clip-path: none;
+  pointer-events: auto;
+  cursor: pointer;
+  overflow: visible;
+}
+body input[type='checkbox'][role='switch']::before {
+  content: '';
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--muted, #a1a1aa);
+  transform: translateX(0);
+  transition: transform 140ms ease;
+}
+body input[type='checkbox'][role='switch']::after { content: none; }
+body input[type='checkbox'][role='switch']:checked {
+  border-color: var(--text, #fafafa);
+  background: var(--text, #fafafa);
+}
+body input[type='checkbox'][role='switch']:checked::before {
+  background: var(--bg, #09090b);
+  transform: translateX(16px);
+}
+body input[type='checkbox'][role='switch']:focus-visible {
+  outline: 2px solid var(--accent, #a1a1aa);
+  outline-offset: 3px;
+}
+body input[type='checkbox'][role='switch']:disabled { opacity: .45; cursor: not-allowed; }
+body label:has(> input[type='checkbox'][role='switch']),
+body .theme-switch-control {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+  line-height: 1.5;
+}
+body label:has(> input[role='switch']) > :not(input) { min-width: 0; }
+body .language-enabled-wrap .language-switch { width: auto; height: auto; }
+body .language-switch .admin-label { margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  body input[type='checkbox'][role='switch']::before { transition: none; }
+}
+@media (forced-colors: active) {
+  body input[type='checkbox'][role='switch'] { forced-color-adjust: none; border-color: ButtonText; background: Canvas; }
+  body input[type='checkbox'][role='switch']::before { background: ButtonText; }
+  body input[type='checkbox'][role='switch']:checked { background: Highlight; }
+  body input[type='checkbox'][role='switch']:checked::before { background: HighlightText; }
+}

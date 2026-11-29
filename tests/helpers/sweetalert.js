@@ -1,11 +1,11 @@
-// Controls must work before SweetAlert's deferred didOpen hook runs.
+// Controls must work before the dialog's optional post-open hook runs.
 export async function delaySweetAlertDidOpen(page) {
-  await page.route('**/vendor/sweetalert/sweetalert2.all.min.js', async route => {
+  await page.route(/\/dialog(?:-[a-f0-9]{16})?\.js(?:\?.*)?$/, async route => {
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()) + `
       ;(() => {
-        const fire = window.Swal.fire.bind(window.Swal);
-        window.Swal.fire = options => fire({ ...options,
+        const fire = window.TxDialog.fire.bind(window.TxDialog);
+        window.TxDialog.fire = options => fire({ ...options,
           didOpen: popup => setTimeout(() => {
             if (popup.isConnected) {
               options.didOpen?.(popup);

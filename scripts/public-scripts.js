@@ -15,6 +15,15 @@ const scripts = new Map([
   ['/oauth-complete.js', 'oauth-complete.js'],
   ['/theme-bootstrap.js', 'theme-bootstrap.js'],
   ['/app.js', 'app.js'],
+  ['/dialog.js', 'dialog.js'],
+  ['/wiki-editor.js', 'wiki-editor.js'],
+  ['/wiki-editor-config.js', 'wiki-editor-config.js'],
+  ['/wiki-editor-settings.js', 'wiki-editor-settings.js'],
+  ['/wiki-block-schema.js', 'wiki-block-schema.js'],
+  ['/wiki-blocks.js', 'wiki-blocks.js'],
+  ['/wiki-blocks-extra.js', 'wiki-blocks-extra.js'],
+  ['/vendor/yaml/yaml.min.js', path.join('vendor','yaml','yaml.min.js')],
+  ['/vendor/bootstrap/bootstrap.min.js', path.join('vendor', 'bootstrap', 'bootstrap.min.js')],
   ['/admin-updates.js', 'admin-updates.js'],
   ['/maintenance.js', 'maintenance.js'],
   ['/installer.js', 'installer.js'],
@@ -29,11 +38,36 @@ const styles = new Map([
   ['/buttons.css', 'buttons.css'],
   ['/errors.css', 'errors.css'],
   ['/styles.css', 'styles.css'],
+  ['/switches.css', 'switches.css'],
+  ['/wiki-blocks.css', 'wiki-blocks.css'],
+  ['/vendor/wiki/katex.min.css', path.join('vendor','wiki','katex.min.css')],
+  ['/vendor/bootstrap/dialog.css', path.join('vendor', 'bootstrap', 'dialog.css')],
   ['/maintenance.css', 'maintenance.css'],
   ['/installer.css', 'installer.css'],
   ['/vendor/fontawesome/css/all.min.css', path.join('vendor', 'fontawesome', 'css', 'all.min.css')],
   ['/vendor/sweetalert/sweetalert2.min.css', path.join('vendor', 'sweetalert', 'sweetalert2.min.css')],
 ]);
+for (const file of fs.readdirSync(path.join(publicRoot,'wiki-editor','plugins'))) {
+  if (/^[a-z0-9-]+\.js$/.test(file)) scripts.set('/wiki-editor/plugins/'+file,path.join('wiki-editor','plugins',file));
+}
+// TinyMCE dynamically loads only vendored files discovered at startup. Never
+// resolve a request path directly against the filesystem or expose source maps.
+const tinyAssets = new Map();
+const tinyDirectory = path.join(publicRoot, 'vendor/tinymce/8.11.0');
+function collectTinyAssets(directory) {
+  if (!fs.existsSync(directory)) return;
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const absolute = path.join(directory, entry.name);
+    if (entry.isDirectory()) collectTinyAssets(absolute);
+    else if (/\.(?:min\.js|css|woff2?|ttf|svg|png)$/.test(entry.name) || (directory.includes(path.join('help','js','i18n')) && /^[a-zA-Z_-]+\.js$/.test(entry.name))) {
+      const relative = path.relative(publicRoot, absolute).split(path.sep).join('/');
+      tinyAssets.set('/' + relative, absolute);
+    }
+  }
+}
+collectTinyAssets(tinyDirectory);
+collectTinyAssets(path.join(publicRoot,'vendor/wiki'));
+for(const [url,absolute]of tinyAssets)if(url.startsWith('/vendor/wiki/')&&url.endsWith('.min.js')){scripts.set(url,path.relative(publicRoot,absolute));tinyAssets.delete(url);}
 const cache = new Map();
 const encodedAssets = new Map();
 const gzip = promisify(zlib.gzip);
@@ -86,8 +120,9 @@ async function sendAsset(req, res, body) {
 
 async function preparePublicAssets({ installer = false } = {}) {
   const files = installer
-    ? [['installer.html', 'html'], ['installer.js', 'js'], ['installer.css', 'css']]
-    : [['index.html', 'html'], ['app.js', 'js'], ['styles.css', 'css'], ['error-screen.js', 'js'], ['errors.css', 'css'], [styles.get('/vendor/fontawesome/css/all.min.css'), 'css']];
+    ? [['installer.html', 'html'], ['installer.js', 'js'], ['installer.css', 'css'], ['switches.css', 'css']]
+    : [['index.html', 'html'], ['app.js', 'js'], ['dialog.js', 'js'], [scripts.get('/vendor/bootstrap/bootstrap.min.js'), 'js'], [styles.get('/vendor/bootstrap/dialog.css'), 'css'], ['styles.css', 'css'], ['switches.css', 'css'], ['error-screen.js', 'js'], ['errors.css', 'css'], [styles.get('/vendor/fontawesome/css/all.min.css'), 'css']];
+  if(!installer)files.push(['wiki-blocks.css','css'],['wiki-block-schema.js','js'],['wiki-editor-config.js','js'],['wiki-editor-settings.js','js'],['wiki-blocks-extra.js','js'],['wiki-blocks.js','js']);
   await Promise.all(files.map(async ([file, type]) => {
     const body = await compiledAsset(file, type);
     if (type !== 'html' && Buffer.byteLength(body) >= 1024)
@@ -152,6 +187,7 @@ async function compiledAsset(file, type) {
       }
       if (type === 'css')
         return lightningcss.transform({ filename: file, code: source, minify: true }).code.toString('utf8');
+      if (file === path.join('vendor','yaml','yaml.min.js') || file.startsWith(path.join('vendor','wiki')+path.sep)) return source.toString('utf8');
       return obfuscateScript(source.toString('utf8'), !file.startsWith('vendor'));
     })();
     const entry = { signature, compilation };
@@ -212,8 +248,9 @@ function sendStandaloneUpdaterHtml() {
     const assets =
       '<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">' +
       '<link rel="stylesheet" href="/styles.css">' +
-      '<link rel="stylesheet" href="/vendor/sweetalert/sweetalert2.min.css">' +
-      '<script src="/vendor/sweetalert/sweetalert2.all.min.js" defer></script>' +
+      '<link rel="stylesheet" href="/vendor/bootstrap/dialog.css">' +
+      '<script src="/vendor/bootstrap/bootstrap.min.js" defer></script>' +
+      '<script src="/dialog.js" defer></script>' +
       '<script src="/admin-updates.js" defer></script>';
     const body =
       '<body class="maintenance-body standalone-updater-page">' +
@@ -249,6 +286,10 @@ function publicScripts(req, res, next) {
   }
   if (invalidStaticPath(pathname)) return next();
   const key = pathname.toLowerCase();
+  if (tinyAssets.has(key)) {
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.sendFile(tinyAssets.get(key));
+  }
   const original = originalAssetPath(key);
   // The established /app-<contenthash>.js route has its own content fingerprint.
   if (original && original !== '/app.js') {

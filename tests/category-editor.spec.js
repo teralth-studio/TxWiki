@@ -41,7 +41,7 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
   });
   await page.goto(origin + '/admin/categories');
   await page.getByRole('button', { name: 'Add category', exact: true }).click();
-  const dialog = page.locator('.swal2-popup');
+  const dialog = page.locator('.tx-dialog');
   const checkParentLayout = async () => {
     await expect(dialog.locator('.brand-fields')).toBeVisible();
     await expect(dialog.locator('#categoryParent')).toBeVisible();
@@ -55,11 +55,12 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
     expect(expanded.y).toBeGreaterThanOrEqual(parent.y + parent.height);
   };
   await checkParentLayout();
-  await expect(dialog.locator('.swal2-actions')).toContainText('Cancel');
-  await expect(dialog.locator('.swal2-actions')).toContainText('Create category');
+  await page.screenshot({ path: test.info().outputPath('category-dialog.png') });
+  await expect(dialog.locator('.dialog-footer')).toContainText('Cancel');
+  await expect(dialog.locator('.dialog-footer')).toContainText('Create category');
   await page.locator('#newCategoryName').fill('Guide');
-  await dialog.locator('.swal2-confirm').click();
-  await expect(dialog.locator('.swal2-validation-message')).toContainText('every active language');
+  await dialog.locator('.dialog-confirm').click();
+  await expect(dialog.locator('.dialog-validation')).toContainText('every active language');
   await page.locator('#newCategoryLanguage').selectOption('es');
   await page.locator('#newCategoryName').fill('Guía');
   await page.locator('#newCategoryLanguage').selectOption('en');
@@ -67,7 +68,7 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
   await page.locator('#categoryBrandMode').selectOption('none');
   await expect(dialog.locator('[data-brand-disabled]')).toBeDisabled();
   await expect(dialog.locator('[data-brand-preview]')).toBeHidden();
-  await dialog.locator('.swal2-confirm').click();
+  await dialog.locator('.dialog-confirm').click();
   await expect(dialog).toBeHidden();
   expect(categories[0]).toMatchObject({ names: { en: 'Guide', es: 'Guía' }, icon: 'none' });
 
@@ -82,7 +83,7 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
   await dialog.locator('[data-brand-pick]').click();
   await expect(dialog.getByRole('heading', { name: 'Choose icon', exact: true })).toBeVisible();
   await expect(dialog).toHaveCSS('background-color', dialogBackground);
-  await dialog.locator('.swal2-cancel').click();
+  await dialog.locator('.dialog-cancel').click();
   await expect(page.locator('#newCategoryName')).toHaveValue('Guía');
   await dialog.locator('[data-brand-pick]').click();
   await dialog.locator('[data-icon-name="book"]').click();
@@ -90,10 +91,10 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
   await expect(page.locator('#newCategoryName')).toHaveValue('Guía');
   await expect(dialog.locator('[data-brand-preview] .fa-book')).toBeVisible();
   rejectParent = true;
-  await dialog.locator('.swal2-confirm').click();
-  await expect(dialog.locator('.swal2-validation-message')).toContainText('The request could not be completed.');
+  await dialog.locator('.dialog-confirm').click();
+  await expect(dialog.locator('.dialog-validation')).toContainText('The request could not be completed.');
   rejectParent = false;
-  await dialog.locator('.swal2-confirm').click();
+  await dialog.locator('.dialog-confirm').click();
   await expect(dialog).toBeHidden();
   expect(categories[0].icon).toBe('fa-solid fa-book');
 
@@ -101,14 +102,14 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
   await page.locator('#categoryBrandMode').selectOption('image');
   await dialog.locator('[data-brand-file]').setInputFiles({ name: 'category.png', mimeType: 'image/png', buffer: pixel });
   await expect(dialog.locator('[data-brand-preview] img')).toHaveAttribute('src', image);
-  await dialog.locator('.swal2-confirm').click();
+  await dialog.locator('.dialog-confirm').click();
   await expect(dialog).toBeHidden();
   expect(categories[0].icon).toBe(image);
   await expect(page.locator('.category-row img')).toHaveAttribute('src', image);
   await page.locator('.edit-category').click();
   await expect(page.locator('#categoryBrandMode')).toHaveValue('image');
   await expect(dialog.locator('[data-brand-preview] img')).toHaveAttribute('src', image);
-  await dialog.locator('.swal2-cancel').click();
+  await dialog.locator('.dialog-cancel').click();
   expect(requests).not.toContain('/api/pages');
   expect(requests).not.toContain('/api/admin/pages');
 });

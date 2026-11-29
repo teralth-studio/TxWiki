@@ -15,9 +15,10 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './tests',
   /* Node unit tests run with node --test; browser tests use Playwright. */
-  testMatch: '**/*.spec.js',
+  testMatch: '**/*.spec.{js,ts}',
   /* Run tests in files in parallel */
   fullyParallel: true,
+  snapshotPathTemplate:'{testDir}/{testFilePath}-snapshots/{arg}-{projectName}{ext}',
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */

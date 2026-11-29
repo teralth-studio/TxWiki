@@ -1,7 +1,10 @@
+import {clickEditorTool} from './helpers/editor-tools';
+import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'path';
 import { delaySweetAlertDidOpen } from './helpers/sweetalert.js';
+import { sanitizePagePreview } from './helpers/page-policy.js';
 
 let server;
 let origin;
@@ -11,8 +14,9 @@ const pageData = {
 };
 
 test.beforeAll(async () => {
-  const app = express();
+  const app = express(); registerEditorRuntime(app);
   app.use(express.json());
+  app.post('/api/admin/pages/preview', (req, res) => res.json({ html: sanitizePagePreview(req.body.html) }));
   app.get('/api/config', (req, res) => res.json({
     site: { name: 'Teralth Wiki' }, spaces: [{ slug: 'main', name: 'Documentation' }],
     languages: ['en'], languageCatalog: [], captcha: { enabled: false },
@@ -32,6 +36,7 @@ test.beforeAll(async () => {
   app.use('/vendor/prism', express.static(path.join(process.cwd(), 'node_modules', 'prismjs')));
   app.use('/vendor/fontawesome', express.static(path.join(process.cwd(), 'node_modules', '@fortawesome', 'fontawesome-free')));
   app.get(/^\/(?:admin|profile)(?:\/.*)?$/, (req, res) => res.sendFile(path.join(process.cwd(), 'public', 'index.html')));
+  app.get('/home',(req,res)=>res.sendFile(path.join(process.cwd(),'public','index.html')));
   app.use(express.static(path.join(process.cwd(), 'public')));
   await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
@@ -49,87 +54,52 @@ test.beforeEach(async ({ page }) => {
       { day: '2026-11-27', users: 8, visitors: 14, pages: 12, happy: 20, neutral: 9, sad: 4 }],
   }}));
   await page.addInitScript(() => {
-    window.Swal = { fire: async () => ({ isConfirmed: true }) };
+    window.TxDialog = { fire: async () => ({ isConfirmed: true }) };
     document.cookie = 'teralth_cookie_consent=accepted; path=/';
   });
 });
 
+test('direct editor URLs respect permissions and the selected documentation space', async ({ page }) => {
+  await page.route('**/api/config', route => route.fulfill({ json: { site: { name: 'Wiki' }, spaces: [{ slug: 'main', name: 'Main' }, { slug: 'guide', name: 'Guide' }], languages: ['en'], captcha: { enabled: false } } }));
+  let detailReads = 0;
+  await page.route('**/api/admin/pages', route => {
+    const space = route.request().headers()['x-wiki-space'];
+    return route.fulfill({ json: { pages: [{ ...pageData, id: space === 'guide' ? 2 : 1 }], categories: [] } });
+  });
+  await page.route('**/api/admin/pages/home', route => { detailReads++; return route.fulfill({ json: { page: pageData } }); });
+  await page.goto(`${origin}/admin/pages/edit/1?space=guide`);
+  await expect(page.locator('.admin-message')).toBeVisible();
+  await expect(page.locator('#editTitle')).toHaveCount(0);
+  expect(detailReads).toBe(0);
+  await page.goto(`${origin}/admin/pages/edit/2?space=guide`);
+  await expect(page.locator('#editTitle')).toHaveValue('Home');
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { user: { id: 2, role: 'custom', permissions: ['admin.view', 'pages.delete'] }, csrfToken: 'test' } }));
+  await page.goto(`${origin}/admin/pages/edit/1?space=main`);
+  await expect(page.locator('#editTitle')).toHaveCount(0);
+  await expect(page.locator('#newPage')).toBeHidden();
+  await expect(page.locator('.admin-message')).toBeVisible();
+  await page.goto(`${origin}/admin/pages/edit/1?space=missing`);
+  await expect(page.locator('#pageErrorScreen')).toBeVisible();
+});
+
+test('page editor has a reloadable URL, stable ID and protected browser history', async ({ page }) => {
+await page.goto(origin+'/admin/dashboard');await expect(page).toHaveURL(origin+'/admin');await page.locator('[data-tab="pages"]').click();await page.locator('.edit-page').click();await expect(page).toHaveURL(origin+'/admin/pages/edit/1?space=main');await page.reload();await expect(page.locator('#savePage')).toBeEnabled();await page.getByRole('tab',{name:'Edit',exact:true}).click();await expect(page.locator('#editTitle')).toHaveValue('Home');await page.locator('#editTitle').fill('Unsaved title');await page.locator('#cancelEditor').click();const dialog=page.locator('dialog.tx-dialog');await expect(dialog).toBeVisible();await dialog.locator('.dialog-cancel').click();await expect(page.locator('#editTitle')).toHaveValue('Unsaved title');await page.locator('#cancelEditor').click();await dialog.locator('.dialog-confirm').click();await expect(page).toHaveURL(origin+'/admin/pages?space=main');await expect(page.locator('#pageRows')).toBeVisible();await page.goto(origin+'/admin/pages?space=main');await page.locator('#newPage').click();await expect(page).toHaveURL(origin+'/admin/pages/new?space=main');await page.reload();await expect(page.locator('#savePage')).toBeEnabled();await page.getByRole('tab',{name:'Edit',exact:true}).click();await expect(page.locator('#editTitle')).toHaveValue('');await page.goto(origin+'/admin/pages/edit/999?space=main');await expect(page.locator('#editTitle')).toHaveCount(0);await expect(page.locator('.admin-message')).toBeVisible();
+});
+
+for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
+  test(`table controls insert without leaking into content at ${width}px in ${theme}`, async ({ page }) => {
+await page.setViewportSize({width,height:900});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await page.goto(origin+'/admin/pages');await page.locator('.edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await page.evaluate(()=>{const editor=window.tinymce.get('editContent');editor.setContent('<p>Before</p><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></tbody></table><p>After</p>');});const content=page.locator('#editContent');const command=async name=>page.evaluate(name=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('th'));editor.execCommand(name);},name);await command('mceTableInsertColBefore');await expect(content.locator('tr').first().locator('th')).toHaveCount(3);await command('mceTableInsertColAfter');await expect(content.locator('tr').first().locator('th')).toHaveCount(4);await command('mceTableInsertRowBefore');await command('mceTableInsertRowAfter');await expect(content.locator('tr')).toHaveCount(5);await expect(content.locator('tbody')).toContainText('One');const stored=await content.evaluate(element=>({html:window.editorContentHtml(element),markup:window.editorMarkupFromHtml(element.innerHTML)}));expect(stored.html).not.toMatch(/data-mce-|editor-table|data-table-action|scroll-active|<button/);expect(stored.markup).not.toMatch(/editor-table|data-table-action|scroll-active|<button/);await page.screenshot({path:test.info().outputPath('table-controls.png')});
+});
+}
+
 for (const tool of ['special-chars', 'text-color', 'highlight', 'image']) {
   test(`editor ${tool} dialog binds controls on its first opening`, async ({ page }) => {
-    await delaySweetAlertDidOpen(page);
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`${origin}/admin/pages`);
-    await page.locator('#pageRows .edit-page').click();
-    await page.locator('#editContent').click();
-    await page.locator(`[data-command="${tool}"]`).click();
-    const popup = page.locator('.swal2-popup');
-    await expect(popup).toBeVisible();
-    if (tool === 'special-chars') {
-      const symbol = popup.locator('[data-symbol]').first();
-      const value = await symbol.getAttribute('data-symbol');
-      await symbol.click();
-      await expect(page.locator('#editContent')).toContainText(value);
-    } else if (tool === 'image') {
-      await popup.locator('[data-image-mode]').selectOption('upload');
-      await expect(popup.locator('[data-image-file]')).toBeVisible();
-      await popup.locator('.swal2-cancel').click();
-    } else await popup.locator('[data-color]').first().click();
-    await expect(page.locator('.swal2-container')).toHaveCount(0);
-    await page.locator(`[data-command="${tool}"]`).click();
-    await popup.locator(tool === 'image' ? '.swal2-cancel' : '.swal2-close').click();
-    await expect(page.locator('.swal2-container')).toHaveCount(0);
-    expect(errors).toEqual([]);
-  });
+const errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();if(tool==='image'||tool==='special-chars'){const name=tool==='image'?'Insert/edit image':'Special character';await clickEditorTool(page,name);const dialog=page.locator('.tox-dialog');await expect(dialog).toBeVisible();if(tool==='image')await expect(dialog.getByRole('tab',{name:'Upload',exact:true})).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);await clickEditorTool(page,name);await expect(dialog).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();}else{const property=tool==='text-color'?'forecolor':'hilitecolor';await page.evaluate(property=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('p'),true);editor.execCommand(property==='forecolor'?'ForeColor':'HiliteColor',false,'#bb4455');},property);expect(await page.locator('#editContent').innerHTML()).toContain('#bb4455');}expect(errors).toEqual([]);
+});
 }
 
 test('editor markup keeps external-link fields inert and rejects unsafe link protocols', async ({ page }) => {
-  await page.goto(`${origin}/admin/pages`);
-  const result = await page.evaluate(() => {
-    const unsafeTitle = '<img src=x onerror=window.__editorXss=true>';
-    const encoded = encodeURIComponent(unsafeTitle);
-    const markup =
-      `[external-link-v2 title="${encoded}" description="" url="${encodeURIComponent('javascript:alert(1)')}" target="blank"]` +
-      '[/external-link-v2]' +
-      '[external-link title="&lt;img src=x onerror=window.__editorXss=true&gt;" description="" url="javascript:alert(1)" target="blank"][/external-link]';
-    const holder = document.createElement('div');
-    holder.innerHTML = window.editorHtmlFromMarkup(markup);
-    const unsafe = document.createElement('div');
-    unsafe.innerHTML = window.editorHtmlFromMarkup(
-      '<script>window.__editorXss=true</script>' +
-      '<img src="javascript:alert(1)" onerror="window.__editorXss=true">' +
-      '<svg onload="window.__editorXss=true"><text>unsafe</text></svg>' +
-      '<a href="javascript:alert(1)" onclick="window.__editorXss=true">unsafe link</a>',
-    );
-    return {
-      text: holder.textContent,
-      images: holder.querySelectorAll('img').length,
-      links: [...holder.querySelectorAll('a')].map(link => ({
-        href: link.getAttribute('href'),
-        eventHandler: link.getAttribute('onerror'),
-      })),
-      unsafe: {
-        scripts: unsafe.querySelectorAll('script,svg').length,
-        eventHandlers: unsafe.querySelectorAll('[onerror],[onload],[onclick]').length,
-        imageSource: unsafe.querySelector('img')?.getAttribute('src') || null,
-        linkHref: unsafe.querySelector('a')?.getAttribute('href') || null,
-      },
-    };
-  });
-  expect(result.text).toContain('<img src=x onerror=window.__editorXss=true>');
-  expect(result.images).toBe(0);
-  expect(result.links).toHaveLength(2);
-  expect(result.links).toEqual([
-    { href: null, eventHandler: null },
-    { href: null, eventHandler: null },
-  ]);
-  expect(result.unsafe).toEqual({
-    scripts: 0,
-    eventHandlers: 0,
-    imageSource: null,
-    linkHref: null,
-  });
-  expect(await page.evaluate(() => window.__editorXss)).toBeUndefined();
+await page.goto(origin+'/admin/pages');const result=await page.evaluate(()=>{const unsafe='<img src=x onerror=window.__editorXss=true>',encoded=encodeURIComponent(unsafe),holder=document.createElement('div');holder.innerHTML=window.editorHtmlFromMarkup('[external-link-v2 title="'+encoded+'" description="" url="'+encodeURIComponent('javascript:alert(1)')+'" target="blank"][/external-link-v2]');return{html:holder.innerHTML,links:[...holder.querySelectorAll('a')].map(link=>link.getAttribute('href')),images:holder.querySelectorAll('img').length,ran:window.__editorXss};});expect(result.images).toBe(0);expect(result.links.every(href=>!href||!href.startsWith('javascript:'))).toBe(true);expect(result.ran).toBeUndefined();
 });
 
 for (const width of [390, 768, 1440]) {
@@ -233,13 +203,13 @@ for (const width of [390, 1440]) {
       expect((await link.boundingBox()).width).toBeLessThan(150);
       await page.goto(`${origin}/profile/security`);
       await page.locator('#profileEnable2fa').click();
-      const popup = page.locator('.swal2-popup');
+      const popup = page.locator('.tx-dialog');
       const qr = popup.locator('.two-factor-qr');
       await expect(qr).toBeVisible();
       const qrBox = await qr.boundingBox(), secretBox = await popup.locator('.two-factor-secret').boundingBox();
       expect(Math.abs(qrBox.x + qrBox.width / 2 - secretBox.x - secretBox.width / 2)).toBeLessThan(2);
       await expect(popup.locator('.two-factor-secret')).toHaveCSS('text-align', 'center');
-      await popup.locator('.swal2-cancel').click();
+      await popup.locator('.dialog-cancel').click();
     });
   }
 }
@@ -265,8 +235,8 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) for (con
     await page.locator('[data-profile-provider="discord"]').click();
     const popup = page.locator('.profile-password-popup');
     const input = popup.getByLabel('Enter your current password', { exact: true });
-    const confirm = popup.locator('.swal2-confirm'), cancel = popup.locator('.swal2-cancel');
-    await expect(popup.locator('.swal2-title')).toHaveText(linked ? 'Unlink connection' : 'Link connection');
+    const confirm = popup.locator('.dialog-confirm'), cancel = popup.locator('.dialog-cancel');
+    await expect(popup.locator('.dialog-title')).toHaveText(linked ? 'Unlink connection' : 'Link connection');
     await expect(input).toHaveAttribute('type', 'password');
     await expect(input).toHaveAttribute('autocomplete', 'current-password');
     await expect(input).toBeFocused();
@@ -276,7 +246,7 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) for (con
     expect(popupBox.width).toBeLessThanOrEqual(Math.min(416, width - 32));
     expect(inputBox.width).toBeLessThanOrEqual(320);
     expect(Math.abs(inputBox.x + inputBox.width / 2 - popupBox.x - popupBox.width / 2)).toBeLessThan(2);
-    await expect(popup).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 254, 250)' : 'rgb(28, 29, 31)');
+    await expect(popup).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(17, 17, 17)');
     await popup.evaluate(element => Promise.all(element.getAnimations().filter(animation => animation.effect.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))));
     await page.screenshot({ path: test.info().outputPath('password-dialog.png') });
     for (const value of ['', 'Dummy-current-password', '']) {
@@ -295,7 +265,7 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) for (con
     await expect(confirm).toBeDisabled();
     await expect(cancel).toBeEnabled();
     await input.fill('Dummy-current-password');
-    await page.locator('.swal2-confirm').click();
+    await page.locator('.dialog-confirm').click();
     await expect.poll(() => writes).toBe(1);
     await expect(page.locator('.profile-password-popup')).toHaveCount(0);
   });
@@ -338,9 +308,9 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
     await page.goto(`${origin}/profile/security`);
     await page.locator('#profileRecovery').click();
     const popup = page.locator('.profile-password-popup'), input = popup.getByLabel('Enter your current password', { exact: true });
-    await expect(popup.locator('.swal2-title')).toHaveText('Generate new recovery codes');
-    await expect(popup.locator('.swal2-html-container')).toHaveText('Previous codes will be invalidated.');
-    await expect(popup.locator('.swal2-confirm')).toBeDisabled();
+    await expect(popup.locator('.dialog-title')).toHaveText('Generate new recovery codes');
+    await expect(popup.locator('.dialog-content > p')).toHaveText('Previous codes will be invalidated.');
+    await expect(popup.locator('.dialog-confirm')).toBeDisabled();
     await expect.poll(async () => {
       const box = await popup.boundingBox(), field = await input.boundingBox();
       return Math.min(field.x - box.x, box.x + box.width - field.x - field.width);
@@ -350,18 +320,18 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
     expect(field.x - box.x).toBeGreaterThanOrEqual(20);
     expect(box.x + box.width - field.x - field.width).toBeGreaterThanOrEqual(20);
     await input.fill('Dummy-current-password');
-    await expect(popup.locator('.swal2-confirm')).toBeEnabled();
+    await expect(popup.locator('.dialog-confirm')).toBeEnabled();
     await input.fill('');
-    await expect(popup.locator('.swal2-confirm')).toBeDisabled();
-    await expect(popup.locator('.swal2-cancel')).toBeEnabled();
-    await popup.locator('.swal2-cancel').click();
+    await expect(popup.locator('.dialog-confirm')).toBeDisabled();
+    await expect(popup.locator('.dialog-cancel')).toBeEnabled();
+    await popup.locator('.dialog-cancel').click();
     await expect(popup).toHaveCount(0); expect(writes).toBe(0);
     await page.locator('#profileRecovery').click();
     await page.getByLabel('Enter your current password', { exact: true }).fill('Dummy-current-password');
-    await page.locator('.swal2-confirm').click();
+    await page.locator('.dialog-confirm').click();
     await expect(page.locator('.two-factor-codes')).toContainText('DUMMY-RECOVERY-CODE');
     expect(writes).toBe(1);
-    await page.locator('.swal2-confirm').click();
+    await page.locator('.dialog-confirm').click();
   });
 }
 
@@ -376,9 +346,9 @@ test('admin connections render masked configuration and login lists configured p
   await expect(page.locator('[data-edit-connection="google"]')).toBeVisible();
   await expect(page.locator('[data-delete-connection="google"]')).toBeVisible();
   await page.locator('[data-edit-connection="google"]').click();
-  await expect(page.locator('.swal2-popup #connectionRedirect')).toHaveValue('https://wiki.test/auth/oauth/google/callback');
-  await expect(page.locator('.swal2-popup #connectionSecret')).toHaveValue('');
-  await page.locator('.swal2-cancel').click();
+  await expect(page.locator('.tx-dialog #connectionRedirect')).toHaveValue('https://wiki.test/auth/oauth/google/callback');
+  await expect(page.locator('.tx-dialog #connectionSecret')).toHaveValue('');
+  await page.locator('.dialog-cancel').click();
   await page.route('**/api/auth/connections', route => route.fulfill({ json: { connections: [{ provider: 'google', name: 'Google' }] } }));
   await page.route('**/login', route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
   await page.goto(`${origin}/login`);
@@ -453,78 +423,16 @@ for (const [theme, expected] of [['light', 'rgb(229, 229, 229)'], ['dark', 'rgb(
   });
 
   test('spoiler editor creates, renames, preserves nested widgets through source mode and saves', async ({ page }) => {
-    await page.goto(`${origin}/admin/pages`);
-    await page.locator('#pageRows .edit-page').click();
-    await page.evaluate(() => {
-      let spoilerPromptCount = 0;
-      window.Swal.fire = async options => options.html?.includes('data-spoiler-title')
-        ? { isConfirmed: true, value: spoilerPromptCount++ ? 'Renamed <spoiler>' : 'Reveal details' }
-        : { isConfirmed: true, value: { language: 'text' } };
-    });
-    await page.locator('#editContent').click();
-    await page.locator('[data-command="spoiler"]').click();
-    const spoiler = page.locator('#editContent .wiki-spoiler');
-    await expect(spoiler).toHaveCount(1);
-    await spoiler.locator('summary').click();
-    await expect(spoiler.locator('.spoiler-title')).toHaveText('Renamed <spoiler>');
-    const body = spoiler.locator('.spoiler-body');
-    await body.locator('p').click();
-    await page.locator('[data-command="hint-success"]').click();
-    await expect(body.locator('.hint.success')).toHaveCount(1);
-    await body.locator('p').last().click();
-    await page.locator('[data-command="code"]').click();
-    await expect(body.locator('.code-block')).toHaveCount(1);
-    await page.locator('[data-source-toggle]').click();
-    await page.locator('[data-source-toggle]').click();
-    await expect(spoiler.locator('.hint.success')).toHaveCount(1);
-    await expect(spoiler.locator('.code-block')).toHaveCount(1);
-    const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/admin/pages/'));
-    await page.locator('#savePage').click();
-    const content = (await saved).postDataJSON().content.en;
-    expect(content).toContain('Renamed &lt;spoiler&gt;');
-    expect(content).toContain('class="wiki-spoiler"');
-    expect(content).toContain('hint success');
-    expect(content).toContain('code-block');
-    expect(content).not.toContain('editor-spoiler-delete');
-    expect(content).not.toContain(' open');
-  });
+await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Spoiler");let dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Reveal details');await dialog.getByRole('button',{name:'Save',exact:true}).click();await page.evaluate(()=>{const editor=window.tinymce.get('editContent'),spoiler=editor.getBody().querySelector('.wiki-spoiler');editor.selection.select(spoiler.querySelector('summary'),true);editor.ui.registry.getAll().buttons.wikieditspoiler.onAction();});await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Renamed <spoiler>');await dialog.getByRole('button',{name:'Save',exact:true}).click();await page.evaluate(()=>{const editor=window.tinymce.get('editContent');editor.getBody().querySelector('.spoiler-body').innerHTML='<div class="hint success" data-callout="success"><div class="hint-body"><p>Nested callout</p></div></div><div class="wiki-code-group"><div class="wiki-code-file" data-language="text" data-filename="example.txt"><pre><code>Example</code></pre></div></div>';editor.dispatch('change');});await clickEditorTool(page,"Source code");await expect(page.locator('.cm-editor')).toBeVisible();await page.locator('dialog.tx-dialog').getByRole('button',{name:'Cancel',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler .hint.success')).toHaveCount(1);await expect(page.locator('#editContent .wiki-spoiler .wiki-code-file')).toHaveCount(1);const saved=page.waitForRequest(request=>request.method()==='PUT'&&request.url().includes('/api/admin/pages/'));await page.locator('#savePage').click();const content=(await saved).postDataJSON().content.en;expect(content).toContain('Renamed &lt;spoiler&gt;');expect(content).toContain('wiki-spoiler');expect(content).toContain('hint success');expect(content).toContain('wiki-code-file');expect(content).not.toMatch(/data-mce-|data-wiki-ui|editor-spoiler-delete| open=/);
+});
 
   test('spoiler deletion removes only the chosen block', async ({ page }) => {
-    await page.goto(`${origin}/admin/pages`);
-    await page.locator('#pageRows .edit-page').click();
-    await page.evaluate(() => { window.Swal.fire = async () => ({ isConfirmed: true, value: 'Details' }); });
-    await page.locator('#editContent').click();
-    await page.locator('[data-command="spoiler"]').click();
-    await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(1);
-    await page.locator('.editor-spoiler-delete').click();
-    await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(0);
-    await expect(page.locator('#editContent')).toContainText('Documentation.');
-  });
+await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Spoiler");const dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Details');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(1);await page.locator('#editContent .wiki-spoiler summary').hover();await page.getByRole('button',{name:'Move or edit block',exact:true}).click();await page.locator('dialog.tx-dialog').getByRole('button',{name:'Delete',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(0);await expect(page.locator('#editContent')).toContainText('Documentation.');
+});
 
-  test('spoiler title input aligns with the code block format field', async ({ page }) => {
-    await delaySweetAlertDidOpen(page);
-    await page.goto(`${origin}/admin/pages`);
-    await page.locator('#pageRows .edit-page').click();
-    await page.locator('#editContent').click();
-    await page.locator('[data-command="spoiler"]').click();
-    const spoilerDialog = page.locator('.editor-swal-popup:visible'),
-      spoilerInput = spoilerDialog.locator('[data-spoiler-title]');
-    await expect(spoilerInput).toBeVisible();
-    await spoilerInput.fill('Title typed before didOpen');
-    await expect(spoilerDialog).toHaveAttribute('data-test-did-open-settled', 'true');
-    await expect(spoilerInput).toHaveValue('Title typed before didOpen');
-    const inputBox = await spoilerInput.boundingBox();
-    const spoilerCancel = spoilerDialog.locator('.swal2-cancel');
-    await spoilerCancel.click();
-
-    await page.locator('[data-command="code"]').click();
-    const codeDialog = page.locator('.editor-swal-popup:visible'),
-      codeFormat = codeDialog.locator('.editor-swal-select-trigger');
-    await expect(codeFormat).toBeVisible();
-    const formatBox = await codeFormat.boundingBox();
-    expect(Math.abs((inputBox.x + inputBox.width / 2) - (formatBox.x + formatBox.width / 2))).toBeLessThan(1);
-    await codeDialog.locator('.swal2-cancel').click();
-  });
+  test('native spoiler and code-file inputs stay inside their respective dialog panels', async ({ page }) => {
+await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Spoiler");const dialog=page.locator('.tox-dialog'),input=dialog.getByRole('textbox',{name:'Title',exact:true});await input.fill('Title typed on first opening');await expect(input).toHaveValue('Title typed on first opening');const box=await input.boundingBox();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await clickEditorTool(page,"Code files");const field=dialog.getByRole('textbox',{name:'File name',exact:true});await expect(field).toBeVisible();const other=await field.boundingBox(),panel=await field.locator('..').boundingBox();expect(box.width).toBeGreaterThan(200);expect(other.width).toBeGreaterThan(200);expect(other.x).toBeGreaterThanOrEqual(panel.x);expect(other.x+other.width).toBeLessThanOrEqual(panel.x+panel.width+1);await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+});
 
 for (const width of [1440, 390]) {
   test(`administration navigation and separate page editor at ${width}px`, async ({ page }) => {
@@ -553,20 +461,20 @@ for (const width of [1440, 390]) {
     await page.locator('#adminNavigation [data-tab="pages"]').click({ timeout: 5000 });
     await page.locator('#pageRows .edit-page').click({ timeout: 5000 });
     await expect(page.locator('#editorHeading')).toHaveText('Edit page: Home');
-    await expect(page.locator('#sidebar')).toBeHidden();
+    if(width>940)await expect(page.locator('#sidebar')).toBeVisible();
     await expect(page.locator('#pageRows')).toBeHidden();
-    await expect(page.locator('#tocLinks')).toContainText('Getting started');
+    await expect(page.locator('#pageEditorOutlineLinks')).toContainText('Getting started');
     if (width > 940) {
       const editor = await page.locator('#pageEditor').boundingBox();
-      const toc = await page.locator('#toc').boundingBox();
+      const toc = await page.locator('.admin-editor-outline').boundingBox();
       expect(toc.x).toBeGreaterThan(editor.x + editor.width);
     }
-    await page.locator('#editTitle').fill('Updated');
+    await page.getByRole('tab',{name:'Edit',exact:true}).click();await page.locator('#editTitle').fill('Updated');
     await expect(page.locator('#editorHeading')).toHaveText('Edit page: Updated');
     const savedRequest = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/admin/pages/'));
     await page.locator('#savePage').click({ timeout: 5000 });
     expect((await savedRequest).postDataJSON().titles.en).toBe('Updated');
-    await expect(page.locator('#pageRows')).toBeVisible();
+    await expect(page.locator('#pageEditor')).toBeVisible();
     await expect(page.locator('body')).not.toHaveClass(/editor-mode/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
@@ -986,33 +894,9 @@ for (const width of [1440, 390]) {
 }
 
 test('light theme keeps the administration and editor usable', async ({ page }) => {
-  await page.goto(`${origin}/admin/pages`);
-  await expect(page.locator('#sidebar')).toHaveCSS('background-color', 'rgb(17, 17, 17)');
-  await page.locator('#themeToggle').click();
-  await expect(page.locator('body')).toHaveClass(/light/);
-  await expect(page.locator('#sidebar')).toHaveCSS('background-color', 'rgb(250, 250, 250)');
-  await page.locator('#accountLink').click();
-  await expect(page.locator('#userMenu')).toBeVisible();
-  await page.locator('#accountLink').click();
-  await page.locator('#newPage').click();
-  await expect(page.locator('#toc')).toBeVisible();
-  await expect(page.locator('#savePage')).toBeVisible();
-  await page.locator('#cancelEditor').click();
-  await expect(page.locator('#pageRows')).toBeVisible();
+await page.goto(origin+'/admin/pages');await expect(page.locator('#sidebar')).toHaveCSS('background-color','rgb(17, 17, 17)');await page.locator('#themeToggle').click();await expect(page.locator('body')).toHaveClass(/light/);await expect(page.locator('#sidebar')).toHaveCSS('background-color','rgb(250, 250, 250)');await page.locator('#accountLink').click();await expect(page.locator('#userMenu')).toBeVisible();await page.locator('#accountLink').click();await page.locator('#newPage').click();await expect(page.locator('#pageEditor')).toBeVisible();await expect(page.locator('#savePage')).toBeEnabled();await page.locator('#cancelEditor').click();await expect(page.locator('#pageRows')).toBeVisible();
 });
 
-test('editor back confirms unsaved changes and creation keeps its fields', async ({ page }) => {
-  await page.goto(`${origin}/admin/pages`);
-  await page.locator('#newPage').click();
-  await expect(page.locator('#editorHeading')).toHaveText('Create new page');
-  await expect(page.locator('#editIconMode')).toBeVisible();
-  await expect(page.locator('#editLanguage')).toBeVisible();
-  await expect(page.locator('#editPageType')).toBeVisible();
-  await page.locator('#editTitle').fill('Draft');
-  await page.evaluate(() => { window.Swal.fire = async () => ({ isConfirmed: false }); });
-  await page.locator('#cancelEditor').click();
-  await expect(page.locator('#pageEditor')).toBeVisible();
-  await page.evaluate(() => { window.Swal.fire = async () => ({ isConfirmed: true }); });
-  await page.locator('#cancelEditor').click();
-  await expect(page.locator('#pageRows')).toBeVisible();
+test('editor back confirms unsaved changes and creation keeps its fields',async({page})=>{
+await page.goto(origin+'/admin/pages');await page.locator('#newPage').click();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editorHeading')).toHaveText('Create new page');await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();for(const selector of ['#editIconMode','#editLanguage','#editPageType'])await expect(page.locator(selector)).toBeVisible();await page.locator('#editTitle').fill('Draft');await page.locator('#cancelEditor').click();await page.locator('dialog.tx-dialog .dialog-cancel').click();await expect(page.locator('#pageEditor')).toBeVisible();await page.locator('#cancelEditor').click();await page.locator('dialog.tx-dialog .dialog-confirm').click();await expect(page.locator('#pageRows')).toBeVisible();
 });

@@ -158,36 +158,29 @@ async function uploadBrandImage(file) {
   return (await imageUploadResponse(response)).url;
 }
 
-async function settledSweetAlert(settings) {
-  let release;
-  const closed = new Promise(resolve => { release = resolve; });
-  const result = await Swal.fire({
+async function settledDialog(settings) {
+  return TxDialog.fire({
     ...(settings.preConfirm ? {
       showLoaderOnConfirm: true,
-      allowOutsideClick: () => !Swal.isLoading(),
-      allowEscapeKey: () => !Swal.isLoading(),
+      allowOutsideClick: () => !TxDialog.isLoading(),
+      allowEscapeKey: () => !TxDialog.isLoading(),
     } : {}),
     ...(settings.preDeny ? { showLoaderOnDeny: true } : {}),
     ...settings,
-    didClose: (...args) => { try { settings.didClose?.(...args); } finally { release(); } },
-    didDestroy: (...args) => { try { settings.didDestroy?.(...args); } finally { release(); } },
   });
-  if (!Swal.getPopup?.()) release();
-  await closed;
-  return result;
 }
 
 async function brandFormDialog(settings) {
   let savedBody = null, selection = null;
   for (;;) {
     let picker = null;
-    const result = await settledSweetAlert({
+    const result = await settledDialog({
       ...settings,
       html: savedBody || settings.html,
       // didOpen is deferred: initialize before a user can edit or submit the form.
       willOpen: popup => {
         if (!savedBody) settings.willOpen?.(popup);
-        const body = Swal.getHtmlContainer();
+        const body = TxDialog.getHtmlContainer();
         body.dataset.brandDialog = 'true';
         body.addEventListener('brand-icon-picker', event => {
           event.stopPropagation();
@@ -196,7 +189,7 @@ async function brandFormDialog(settings) {
             savedBody = document.createElement('div');
             savedBody.append(...body.childNodes);
           } else savedBody.remove();
-          Swal.close();
+          TxDialog.close();
         });
         if (selection) {
           selection.choose(selection.name);
@@ -207,14 +200,14 @@ async function brandFormDialog(settings) {
     });
     if (!picker) return result;
     let name = '';
-    await settledSweetAlert({
+    await settledDialog({
       title: t('Elegir ícono', 'Choose icon'), html: picker.grid,
       showConfirmButton: false, showCancelButton: true,
       cancelButtonText: t('Cancelar', 'Cancel'),
       willOpen: () => {
-        Swal.getHtmlContainer().onclick = event => {
+        TxDialog.getHtmlContainer().onclick = event => {
           const button = event.target.closest('[data-icon-name]');
-          if (button) { name = button.dataset.iconName; Swal.close(); }
+          if (button) { name = button.dataset.iconName; TxDialog.close(); }
         };
       },
     });
@@ -250,18 +243,18 @@ function bindBrandFields(root, prefix, { onChange = () => {}, upload = uploadBra
     const grid = '<div class="brand-icon-grid">' + buttons + '</div>';
     if (fields.closest('[data-brand-dialog]')) {
       fields.dispatchEvent(new CustomEvent('brand-icon-picker', { bubbles: true, detail: { grid, choose } }));
-    } else if (fields.closest('.swal2-popup')) {
+    } else if (fields.closest('.tx-dialog')) {
       if (!options.hidden) { options.hidden = true; return; }
       options.innerHTML = grid; options.hidden = false;
       options.onclick = event => { const button = event.target.closest('[data-icon-name]'); if (button) choose(button.dataset.iconName); };
       $('button', options).focus();
     } else {
-      await settledSweetAlert({
+      await settledDialog({
         title: t('Elegir ícono', 'Choose icon'), html: grid, showConfirmButton: false,
         showCancelButton: true, cancelButtonText: t('Cancelar', 'Cancel'),
-        willOpen: () => { Swal.getHtmlContainer().onclick = event => {
+        willOpen: () => { TxDialog.getHtmlContainer().onclick = event => {
           const button = event.target.closest('[data-icon-name]');
-          if (button) { choose(button.dataset.iconName); Swal.close(); }
+          if (button) { choose(button.dataset.iconName); TxDialog.close(); }
         }; },
       });
     }
@@ -437,7 +430,7 @@ const pendingButtonLoads = new WeakMap();
 function beginButtonLoading(button) {
   if (!button || button.tagName !== 'BUTTON') return () => {};
   // SweetAlert owns its buttons and restores them after asynchronous validation.
-  if (button.closest('.swal2-popup')) return () => {};
+  if (button.closest('.tx-dialog')) return () => {};
   let current = pendingButtonLoads.get(button);
   if (current) {
     current.count++;
@@ -558,11 +551,13 @@ const pathParts = () => {
   }
 };
 const adminTabKeys = ['dashboard', 'pages', 'categories', 'header-links', 'settings', 'support-card', 'wip', 'spaces', 'languages', 'users', 'roles', 'proxy', 'smtp', 'backups', 'captcha', 'logs', 'jobs', 'themes', 'updates', 'connections'];
-function adminUrl(tab = 'dashboard', space = state.space) {
+function adminUrl(tab = 'dashboard', space = state.space, editor = null) {
   const section = adminTabKeys.includes(tab) ? tab : 'pages';
+  const path = section === 'dashboard' ? '/admin' : `/admin/${section}`;
+  const detail = section === 'pages' && editor ? editor.action === 'new' ? '/new' : `/edit/${encodeURIComponent(editor.id)}` : '';
   if ((space || 'main') === 'main')
-    return `/admin/${section}${['pages', 'categories'].includes(section) ? '?space=main' : ''}`;
-  return `/admin/${section}?space=${encodeURIComponent(space || 'main')}`;
+    return `${path}${detail}${['pages', 'categories'].includes(section) ? '?space=main' : ''}`;
+  return `${path}${detail}?space=${encodeURIComponent(space || 'main')}`;
 }
 function route() {
   const p = pathParts(),
@@ -579,11 +574,15 @@ function route() {
         history.replaceState(history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
       }
     }
+    const editorAction = p[1] === 'pages' && p[2] === 'new' && p.length === 3 ? 'new'
+      : p[1] === 'pages' && p[2] === 'edit' && p.length === 4 && /^[1-9]\d{0,14}$/.test(p[3]) ? 'edit' : null;
     return {
       page: 'admin',
       space: match?.slug || 'main',
       slug: null,
-      tab: p.length === 1 ? 'dashboard' : adminTabKeys.includes(p[1]) && p.length === 2 ? p[1] : 'pages',
+      tab: p.length === 1 ? 'dashboard' : adminTabKeys.includes(p[1]) && (p.length === 2 || editorAction) ? p[1] : null,
+      editor: editorAction ? { action: editorAction, id: editorAction === 'edit' ? p[3] : null } : null,
+      invalid: !match && requested !== 'main',
     };
   }
   if (['login', 'register', 'reset', 'admin', 'verify', 'change-password', 'two-factor-setup', 'two-factor'].includes(p[0]) && p.length === 1) {
@@ -945,12 +944,12 @@ function showError(target, error) {
     box.hidden = false;
     return;
   }
-  if (window.Swal)
+  if (window.TxDialog)
     notify({ icon: 'error', title: t('No se pudo completar', 'Could not complete'), text: message });
 }
 async function confirmUnsaved() {
   if (!state.dirty) return true;
-  const result = await settledSweetAlert({
+  const result = await settledDialog({
     icon: 'warning',
     title: t('Hay cambios sin guardar', 'Unsaved changes'),
     text: t('¿Quieres continuar y descartar los cambios?', 'Continue and discard these changes?'),
@@ -969,11 +968,15 @@ function notify(options) {
   };
   const iconHtml = icons[options.icon];
   const popup = [options.customClass?.popup, 'wiki-toast', iconHtml ? `wiki-toast-${options.icon}` : ''].filter(Boolean).join(' ');
-  return Swal.fire({
+  return window.Swal.fire({
     ...options,
+    title: undefined,
+    titleText: String(options.titleText || options.title || ''),
+    html: undefined,
     ...(iconHtml ? { iconHtml } : {}),
     toast: true,
-    position: 'top-end',
+    position: 'bottom-end',
+    target: window.TxDialog?.getPopup() || 'body',
     showConfirmButton: false,
     timer: 2000,
     timerProgressBar: false,
@@ -983,14 +986,14 @@ function notify(options) {
 }
 function setNotice(text, kind = 'success') {
   if (kind === 'error') {
-    if (window.Swal) return notify({ icon: 'error', title: text });
+    if (window.TxDialog) return notify({ icon: 'error', title: text });
     const notice = $('#notice');
     notice.textContent = text;
     notice.className = 'notice error';
     notice.hidden = false;
     return;
   }
-  if (window.Swal) notify({ icon: 'success', title: text });
+  if (window.TxDialog) notify({ icon: 'success', title: text });
   else {
     const notice = $('#notice');
     notice.textContent = text;
@@ -1122,7 +1125,7 @@ function twoFactorChallenge(recovery = false) {
 }
 async function disableTwoFactor() {
   let internalError;
-  const result = await settledSweetAlert({
+  const result = await settledDialog({
     icon: 'question',
     title: t('Desactivar 2FA', 'Disable 2FA'),
     text: t('Introduce tu contraseña para confirmar.', 'Enter your password to confirm.'),
@@ -1133,15 +1136,15 @@ async function disableTwoFactor() {
     cancelButtonText: t('Cancelar', 'Cancel'),
     preConfirm: async password => {
       if (!password) {
-        Swal.showValidationMessage(t('Completa todos los campos.', 'Complete all fields.'));
+        TxDialog.showValidationMessage(t('Completa todos los campos.', 'Complete all fields.'));
         return false;
       }
       try {
         await api('/api/auth/two-factor/disable', { method: 'POST', body: JSON.stringify({ password }) });
         return true;
       } catch (error) {
-        if (!isUserError(error)) { internalError = error; Swal.close(); return false; }
-        Swal.showValidationMessage(userErrorText(error));
+        if (!isUserError(error)) { internalError = error; TxDialog.close(); return false; }
+        TxDialog.showValidationMessage(userErrorText(error));
         return false;
       }
     },
@@ -1154,7 +1157,7 @@ async function disableTwoFactor() {
   }
 }
 async function logout() {
-  const result = await settledSweetAlert({
+  const result = await settledDialog({
     icon: 'question',
     title: t('¿Cerrar sesión?', 'Sign out?'),
     text: state.dirty
@@ -1172,6 +1175,7 @@ async function logout() {
   state.dirty = false;
   try {
     await api('/api/auth/logout', { method: 'POST', body: '{}' });
+    try { for(const key of Object.keys(localStorage))if(key.startsWith('txwiki:draft:'))localStorage.removeItem(key); } catch {}
     state.user = null;
     state.csrf = '';
     state.dirty = false;
@@ -1770,6 +1774,7 @@ async function renderSearchSuggestions(value = '') {
     searchSelection = -1;
     box.innerHTML = !value.trim() && !searchTag ? '<p class="search-empty">' + t('Escribe para buscar.', 'Start typing to search.') + '</p>' : (result.results || []).map((item,index) => '<a href="' + esc(navUrl(state.space,item.slug)) + '" class="search-suggestion" id="search-option-' + index + '" role="option" aria-selected="false" data-index="' + index + '" data-slug="' + esc(item.slug) + '"><strong>' + esc(item.title) + '</strong><p>' + esc(item.excerpt || '') + '</p><small>/' + esc(item.slug) + '</small></a>').join('') || '<p class="search-empty">' + t('No hay resultados.', 'No results.') + '</p>';
     input.setAttribute('aria-expanded', String(Boolean(searchMatches.length)));
+    return true;
   } catch(error) {
     if (sequence === searchRequest) box.textContent = t('No se pudo buscar. Inténtalo de nuevo.', 'Search could not load. Try again.');
   } finally { if (sequence === searchRequest) box.removeAttribute('aria-busy'); }
@@ -1912,9 +1917,10 @@ function navItem(p) {
 function buildTocTree(heads, prefix) {
   const roots = [],
     stack = [];
+  window.TxWikiBlockSchema?.assignHeadingIds(heads);
   heads.forEach((heading, index) => {
     const level = Number(heading.tagName.slice(1)),
-      item = { heading, index, level, id: prefix + '-' + index, children: [] };
+      item = { heading, index, level, id: window.TxWikiBlockSchema ? heading.id : prefix + '-' + index, children: [] };
     heading.id = item.id;
     while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
     const parent = stack[stack.length - 1];
@@ -1924,7 +1930,9 @@ function buildTocTree(heads, prefix) {
   const render = (items) =>
     items
       .map((item) => {
-        const label = String(item.heading.textContent || t('Sin título', 'Untitled section')).trim(),
+        const labelNode = item.heading.cloneNode?.(true) || item.heading;
+        labelNode.querySelectorAll?.('[data-wiki-ui]').forEach(node=>node.remove());
+        const label = String(labelNode.textContent || t('Sin título', 'Untitled section')).trim(),
           hasChildren = item.children.length > 0;
         return (
           '<div class="toc-tree-item toc-level-' +
@@ -1944,19 +1952,28 @@ function buildTocTree(heads, prefix) {
       .join('');
   return render(roots);
 }
+const hiddenHeadingIds = new WeakMap();
+function syncHiddenHeadingIds(root,active) {
+  if(!root)return;
+  root.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(heading=>{
+    if(!active&&heading.id){hiddenHeadingIds.set(heading,heading.id);heading.removeAttribute('id');}
+    else if(active&&!heading.id&&hiddenHeadingIds.has(heading))heading.id=hiddenHeadingIds.get(heading);
+  });
+}
 let tocActiveCleanup = null;
 function watchTocHeadings(heads, toc, scrollTarget = window) {
   tocActiveCleanup?.();
   if (!heads.length) return;
-  let frame = 0;
+  let frame = 0, previousActiveIndex = -1;
   const update = () => {
     frame = 0;
     const threshold =
       scrollTarget === window
         ? window.innerHeight * 0.3
         : scrollTarget.getBoundingClientRect().top + Math.min(120, scrollTarget.clientHeight * 0.28);
-    let activeIndex = 0;
+    let activeIndex = -1;
     for (let i = 0; i < heads.length; i++) {
+      if (i === 0 && heads[i].tagName === 'H1') continue;
       if (!heads[i].getClientRects().length) continue;
       if (heads[i].getBoundingClientRect().top <= threshold) activeIndex = i;
       else break;
@@ -1968,6 +1985,16 @@ function watchTocHeadings(heads, toc, scrollTarget = window) {
       if (active) link.setAttribute('aria-current', 'location');
       else link.removeAttribute('aria-current');
     });
+    if (activeIndex !== previousActiveIndex) {
+      previousActiveIndex = activeIndex;
+      const panel = toc.closest('.toc-inner');
+      const active = links.find(link => Number(link.dataset.tocIndex) === activeIndex);
+      if (panel && active && ['auto', 'scroll'].includes(getComputedStyle(panel).overflowY)) {
+        const box = panel.getBoundingClientRect(), link = active.getBoundingClientRect();
+        if (link.top < box.top) panel.scrollTop -= box.top - link.top + 8;
+        else if (link.bottom > box.bottom) panel.scrollTop += link.bottom - box.bottom + 8;
+      }
+    }
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(update);
@@ -1986,7 +2013,9 @@ function watchTocHeadings(heads, toc, scrollTarget = window) {
   update();
 }
 function renderToc() {
-  const toc = $('#tocLinks'),
+  syncHiddenHeadingIds($('#editContent'),false);
+  syncHiddenHeadingIds($('#article'),true);
+  const toc = $('#pageEditorOutlineLinks') || $('#tocLinks'),
     title = $('#tocTitle');
   if (title) title.textContent = t('Secciones', 'Sections');
   const heads = $$('#article h1,#article h2,#article h3,#article h4,#article h5,#article h6');
@@ -2000,7 +2029,7 @@ function renderToc() {
       const heading = heads[Number(link.dataset.tocIndex)];
       let parent = heading?.parentElement;
       while (parent && parent !== $('#article')) {
-        if (parent.matches('details.wiki-spoiler')) parent.open = true;
+        if (parent.matches('details')) parent.open = true;
         parent = parent.parentElement;
       }
       if (heading) {
@@ -2010,12 +2039,20 @@ function renderToc() {
     });
   });
   watchTocHeadings(heads, toc, $('#readingLayout') || window);
+  const legacyAnchor=location.hash.match(/^#section-(\d+)$/);
+  if(legacyAnchor&&heads[Number(legacyAnchor[1])]){
+    const heading=heads[Number(legacyAnchor[1])];
+    for(let parent=heading.parentElement;parent&&parent!==$('#article');parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
+    requestAnimationFrame(()=>heading.scrollIntoView({block:'start'}));
+  }
   $('#toc').hidden = heads.length === 0 && $('#lastEdited')?.hidden !== false && $('#articleTags')?.hidden !== false;
 }
 function renderEditorToc(content) {
+  syncHiddenHeadingIds($('#article'),false);
+  syncHiddenHeadingIds(content,true);
   const lastEdited = $('#lastEdited');
   if (lastEdited) lastEdited.hidden = true;
-  const toc = $('#tocLinks'),
+  const toc = $('#pageEditorOutlineLinks') || $('#tocLinks'),
     title = $('#tocTitle');
   toc.hidden = false;
   if (title) title.closest('h2').hidden = false;
@@ -2031,7 +2068,7 @@ function renderEditorToc(content) {
       }),
   );
   watchTocHeadings(heads, toc, content);
-  $('#toc').hidden = false;
+  $('#toc').hidden = document.body.classList.contains('admin-mode');
 }
 function renderLastEdited() {
   const panel = $('#lastEdited'),
@@ -2058,16 +2095,67 @@ function renderLastEdited() {
   panel.querySelector('img')?.addEventListener('error', event => event.target.remove(), { once: true });
   panel.hidden = false;
 }
+function pageEditorUrl(page, isNew = !page) {
+  const url=new URL(adminUrl('pages',state.space,isNew || !page?.id ? {action:'new'} : {action:'edit',id:page.id}),location.origin);
+  const tab=new URLSearchParams(location.search).get('tab');if(location.pathname===url.pathname&&tab==='view')url.searchParams.set('tab',tab);
+  return url.pathname+url.search;
+}
+function renderPageTabs() {
+  const host=$('#pageEditor');if(!host||!document.body.classList.contains('admin-mode'))return;
+  const tabs=document.createElement('div');tabs.id='pageLevelTabs';tabs.className='page-level-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label',t('Página','Page'));
+  for(const [id,label] of [['view',t('Ver','View')],['edit',t('Editar','Edit')]]){
+    const button=document.createElement('button');button.type='button';button.dataset.pageTab=id;button.textContent=label;button.setAttribute('role','tab');button.setAttribute('aria-selected',String(id==='edit'));button.tabIndex=id==='edit'?0:-1;button.id='page-tab-'+id;button.setAttribute('aria-controls','pageEditorForm');button.onclick=()=>selectPageTab(id);
+    button.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const buttons=[...tabs.children],index=buttons.indexOf(button);const next=buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length];next.click();next.focus();};tabs.append(button);
+  }
+  host.prepend(tabs);
+}
+async function selectPageTab(tab,{updateUrl=true}={}) {
+  const host=$('#pageEditor');if(!host||!document.body.classList.contains('admin-mode')||!can('pages.create_edit'))return;
+  if(tab==='settings')tab='edit';
+  if(!['view','edit'].includes(tab))return;
+  const content=$('#editContent',host),instance=window.tinymce?.get(content.id);if(!instance)return;
+  if(tab==='view')await instance.wikiPreview?.enter();else instance.wikiPreview?.leave();
+  const preview=Boolean(instance.wikiPreview?.active),redirect=$('#editPageType',host).value==='redirect';
+  $('#pageEditorForm',host).setAttribute('aria-labelledby','page-tab-'+tab);
+  $('#pageEditorSettingsPanel',host).hidden=preview;
+  $('#redirectPageFields',host).hidden=preview||!redirect;
+  $('#contentPageFields',host).hidden=preview||redirect;
+  $('.editor-page-content',host).hidden=redirect&&!preview;
+  content.hidden=preview||redirect;
+  const toolbar=content.previousElementSibling;if(toolbar?.classList.contains('wiki-toolbar-placeholder'))toolbar.hidden=preview;
+  const editingTabs=$('.wiki-editor-tabs',host),frame=$('.wiki-editor-preview',host);
+  if(editingTabs){editingTabs.hidden=!preview;editingTabs.setAttribute('role','group');editingTabs.setAttribute('aria-label',t('Vista previa','Preview'));editingTabs.querySelectorAll('button[role="tab"]').forEach(button=>button.hidden=true);}
+  if(frame)frame.hidden=!preview;
+  for(const button of $('#pageLevelTabs').children){const active=button.dataset.pageTab===tab;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;}
+  if(updateUrl){const url=new URL(location.href);if(tab==='edit')url.searchParams.delete('tab');else url.searchParams.set('tab',tab);history.replaceState({},'',url.pathname+url.search);}
+  renderEditorToc(content);
+}
+function publicPageMarkup(html){const box=document.createElement('div');box.innerHTML=editorHtmlFromMarkup(html);box.querySelectorAll('[data-internal]').forEach(node=>node.remove());box.querySelectorAll('[data-spoiler]').forEach(node=>node.hidden=true);return box.innerHTML;}
+function renderPageNavigation(){
+  $('#pagePreviousNext')?.remove();if(!state.page)return;
+  const visible=(state.pages||[]).filter(page=>page.publication_status!=='draft'&&page.page_type!=='redirect');
+  const order=[...new Set($$('#navTree [data-slug]').map(node=>node.dataset.slug))];
+  visible.sort((a,b)=>{const ai=order.indexOf(a.slug),bi=order.indexOf(b.slug);return(ai<0?Number.MAX_SAFE_INTEGER:ai)-(bi<0?Number.MAX_SAFE_INTEGER:bi);});
+  const index=visible.findIndex(page=>page.slug===state.page.slug);if(index<0)return;
+  const nav=document.createElement('nav');nav.id='pagePreviousNext';nav.className='wiki-page-navigation';nav.setAttribute('aria-label',t('Navegación entre páginas','Page navigation'));
+  for(const [page,direction,label]of [[visible[index-1],'previous',t('Anterior','Previous')],[visible[index+1],'next',t('Siguiente','Next')]]){const slot=document.createElement('div');slot.className='wiki-page-navigation-'+direction;if(page){const link=document.createElement('a'),caption=document.createElement('small'),name=document.createElement('strong');link.className='external-link-card';link.href=navUrl(state.space,page.slug);link.rel=direction==='previous'?'prev':'next';caption.textContent=label;name.textContent=(direction==='previous'?'← ':'')+(page.titles?.[state.lang]||Object.values(page.titles||{})[0]||page.slug)+(direction==='next'?' →':'');link.append(caption,name);link.addEventListener('click',event=>{if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();navigateToPage(page.slug);});slot.append(link);}nav.append(slot);}
+  if(nav.querySelector('a'))$('#reactions').after(nav);
+}
 function renderPage(initialReactions = [], initialMine = '') {
   const title = state.page?.titles?.[state.lang] || '';
   const article = $('#article');
+  const previousEditor=$('#pageEditor',$('#articleWrap'));
+  if(previousEditor){window.tinymce?.get('editContent')?.remove();previousEditor.remove();}
+  document.body.classList.remove('wiki-editing');article.hidden=false;
   updateBrowserTitle(
     title || state.page?.titles?.[state.lang.split('-')[0]] ||
       Object.values(state.page?.titles || {})[0] || state.page?.slug || t('Página', 'Page'),
   );
   article.classList.remove('article-enter');
   const pageContent = state.page?.content || {};
-  article.innerHTML = editorHtmlFromMarkup(pageContent[state.lang] || (Number(state.page?.is_wip) ? pageContent[state.lang.split('-')[0]] || Object.values(pageContent).find(Boolean) : '') || '');
+  article.innerHTML = publicPageMarkup(pageContent[state.lang] || (Number(state.page?.is_wip) ? pageContent[state.lang.split('-')[0]] || Object.values(pageContent).find(Boolean) : '') || '');
+  article.querySelectorAll('[data-wiki-folded]').forEach(node=>{node.hidden=false;node.removeAttribute('data-wiki-folded');});
+  article.querySelectorAll('[data-wiki-fold-control]').forEach(node=>node.remove());
   requestAnimationFrame(() => article.classList.add('article-enter'));
   $$('.wiki-spoiler', $('#article')).forEach((spoiler) => {
     const icon = spoiler.querySelector(':scope > summary .spoiler-icon');
@@ -2078,6 +2166,7 @@ function renderPage(initialReactions = [], initialMine = '') {
     update();
   });
   $$('.code-block', $('#article')).forEach(highlightCodeBlock);
+  window.TxWikiBlocks?.enhance(article,{t,space:state.space,pageHref:page=>navUrl(state.space,page.slug),highlight:ensurePrismLoaded,codeBlock:window.TxWikiEditorConfig?.codeBlock});
   renderLastEdited();
   $$('.nav-link').forEach((a) => a.classList.toggle('active', a.dataset.slug === state.page?.slug));
   const activeSpace = state.config.spaces.find((space) => space.slug === state.space);
@@ -2086,6 +2175,7 @@ function renderPage(initialReactions = [], initialMine = '') {
   $('#lastUpdated')?.remove();
   renderToc();
   $('#reactions').hidden = !state.page || Boolean(Number(state.page.is_wip));
+  renderPageNavigation();
   let currentCounts = initialReactions,
     currentMood = initialMine || '';
   paintReactions(currentCounts, currentMood);
@@ -2311,7 +2401,12 @@ function renderHeaderLinks() {
   nav.hidden = !nav.childElementCount;
 }
 function setView(view) {
-  document.body.classList.remove('profile-mode');
+  if(view!=='adminPanel'){
+    const adminEditor=$('#adminPanel #pageEditor');
+    if(adminEditor){window.tinymce?.get('editContent')?.remove();adminEditor.closest('.admin-page-editor-layout')?.remove();}
+  }
+  if(view!=='articleWrap')window.TxWikiBlocks?.dispose($('#article'));
+  document.body.classList.remove('profile-mode', 'wiki-editing');
   window.TxWikiErrors?.unmount(document.getElementById('pageErrorScreen'));
   document.getElementById('pageErrorScreen')?.remove();
   document.body.classList.remove('page-error-mode');
@@ -2342,7 +2437,33 @@ function setView(view) {
   syncBrowserThemeColor();
   $('#toc').hidden = view !== 'articleWrap';
   $('#notice').hidden = true;
+  syncPublicColumns();
 }
+function syncPublicColumns() {
+  const shell = $('#app'), toc = $('#toc'), reading = $('#readingLayout');
+  if (!shell || !toc || !reading) return;
+  const independent = document.body.classList.contains('wiki-mode') && matchMedia('(min-width: 941px)').matches;
+  shell.classList.toggle('public-columns', independent);
+  for (const pane of [reading, $('#sidebar'), $('.toc-inner', toc)]) if (pane) pane.tabIndex = 0;
+  if (independent && toc.parentElement !== shell) shell.append(toc);
+  else if (!independent && toc.parentElement !== reading) reading.insertBefore(toc, $('.site-footer', reading));
+}
+
+function bindTransientScrollbars(root = document) {
+  const timers = new WeakMap();
+  const reveal = event => {
+    const target = event.target === root ? root.scrollingElement : event.target;
+    if (!target?.classList) return;
+    target.classList.add('scroll-active');
+    clearTimeout(timers.get(target));
+    timers.set(target, setTimeout(() => {
+      target.classList.remove('scroll-active');
+      timers.delete(target);
+    }, 1000));
+  };
+  root.addEventListener('scroll', reveal, { capture: true, passive: true });
+}
+bindTransientScrollbars();
 function syncBrowserThemeColor() {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = document.body.classList.contains('light') ? '#ffffff' : '#090909';
@@ -2370,6 +2491,9 @@ function syncWikiTheme(enabled) {
     document.head.append(link);
   }
   link.href = `${theme.stylesheet}?v=${encodeURIComponent(String(theme.version || '1'))}`;
+  applyWikiThemeVariables(document.body, theme);
+}
+function applyWikiThemeVariables(target, theme) {
   const cssText = (value) => `"${String(value).replace(/[\\"\0-\x1f\x7f]/g, (character) =>
     character === '\\' ? '\\\\' : character === '"' ? '\\"' : `\\${character.charCodeAt(0).toString(16)} `)}"`;
   for (const [key, value] of Object.entries(theme.values || {})) {
@@ -2382,7 +2506,7 @@ function syncWikiTheme(enabled) {
       safeValue = ['text', 'large-text'].includes(type) ? cssText(value) : /^[\p{L}\p{N}_\s#.,%+-]*$/u.test(value) ? value : null;
     else if (Array.isArray(value) && value.length <= 100 && value.every((part) => typeof part === 'string' && part.length <= 120 && /^[\p{L}\p{N}_\s#.,%+-]+$/u.test(part)))
       safeValue = value.join(', ');
-    if (safeValue !== null) document.body.style.setProperty(`--theme-setting-${key}`, safeValue);
+    if (safeValue !== null) target.style.setProperty(`--theme-setting-${key}`, safeValue);
   }
 }
 function watchPassword(form) {
@@ -2489,13 +2613,13 @@ function loadProfileModule() {
 }
 function profileDependencies() {
   const dialogs = {
-    fire: settings => settledSweetAlert(settings),
-    getPopup: () => window.Swal.getPopup(),
-    showValidationMessage: message => window.Swal.showValidationMessage(message),
+    fire: settings => settledDialog(settings),
+    getPopup: () => window.TxDialog.getPopup(),
+    showValidationMessage: message => window.TxDialog.showValidationMessage(message),
   };
-  return { api, t, esc, Swal: dialogs, notify, state, setView, setAuthLink, createCaptchaController, checkPassword, closeMobileNav };
+  return { api, t, esc, TxDialog: dialogs, notify, state, setView, setAuthLink, createCaptchaController, checkPassword, closeMobileNav };
 }
-async function adminView(tab = 'dashboard', { replaceUrl = false } = {}) {
+async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null } = {}) {
   showLoading();
   const tabDefs = [
       ['connections', t('Conexiones', 'Connections'), ['connections.manage']],
@@ -2533,7 +2657,8 @@ async function adminView(tab = 'dashboard', { replaceUrl = false } = {}) {
     ],
     visible = tabDefs.filter(([, label, permissions]) => canAny(permissions));
   if (!visible.some(([key]) => key === tab)) tab = visible[0]?.[0] || 'pages';
-  const targetUrl = adminUrl(tab);
+  let targetUrl = adminUrl(tab, state.space, editor);
+  const editorTab=new URLSearchParams(location.search).get('tab');if(editor&&['view','settings'].includes(editorTab))targetUrl+='&tab='+editorTab;
   if (location.pathname + location.search !== targetUrl) {
     if (replaceUrl) history.replaceState({}, '', targetUrl);
     else history.pushState({}, '', targetUrl);
@@ -2591,7 +2716,7 @@ async function adminView(tab = 'dashboard', { replaceUrl = false } = {}) {
     if (tab === 'dashboard') await dashboardTab(content);
     if (tab === 'settings') await settingsTab(content);
     if (tab === 'support-card') supportCardTab(content);
-    if (tab === 'wip') wipTab(content);
+    if (tab === 'wip') await wipTab(content);
     if (tab === 'spaces') await spacesTab(content);
     if (tab === 'languages') await languagesTab(content);
     if (tab === 'users') await usersTab(content);
@@ -2625,6 +2750,12 @@ async function adminView(tab = 'dashboard', { replaceUrl = false } = {}) {
       state.homePageSlug = result.homePageSlug || null;
     }
     if (tab === 'pages') await pagesTab(content);
+    if (tab === 'pages' && editor) {
+      if (!can('pages.create_edit')) throw Object.assign(new Error('Access denied.'), { status: 403 });
+      const page = editor.action === 'edit' ? state.pages.find(page => String(page.id) === editor.id) : null;
+      if (editor.action === 'edit' && !page) throw Object.assign(new Error('Page not found.'), { status: 404 });
+      await openEditor(content, page, { replaceUrl: true });
+    }
     if (tab === 'categories') await categoriesTab(content);
     if (tab === 'header-links') await headerLinksTab(content);
   } catch (error) {
@@ -2668,7 +2799,7 @@ async function themesTab(root) {
     if (setting.type === 'color') input = `<input type="color" ${attrs} value="${esc(value)}">`;
     else if (setting.type === 'number') input = `<input type="number" ${attrs} required value="${esc(value)}">`;
     else if (setting.type === 'large-text') input = `<textarea class="settings-input" ${attrs} rows="4" maxlength="4000">${esc(value)}</textarea>`;
-    else if (setting.type === 'switch') input = `<span class="theme-switch-control"><input type="checkbox" ${attrs} ${value ? 'checked' : ''}><span>${value ? t('Activado', 'Enabled') : t('Desactivado', 'Disabled')}</span></span>`;
+    else if (setting.type === 'switch') input = `<span class="theme-switch-control"><input type="checkbox" role="switch" ${attrs} ${value ? 'checked' : ''}><span>${value ? t('Activado', 'Enabled') : t('Desactivado', 'Disabled')}</span></span>`;
     else if (setting.type === 'dropdown' || setting.type === 'multiple-dropdown') {
       const selected = Array.isArray(value) ? value : [value];
       input = `<select class="settings-input" ${attrs} ${setting.type === 'multiple-dropdown' ? 'multiple size="4"' : ''}>${setting.options.map((option) => `<option value="${esc(option)}" ${selected.includes(option) ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
@@ -2695,7 +2826,7 @@ async function themesTab(root) {
       try { theme = (await api('/api/admin/themes')).themes.find((item) => item.slug === edit.dataset.editTheme); }
       catch (error) { showError($('#adminPanel'), error); return; }
       if (!theme) return;
-      const result = await settledSweetAlert({
+      const result = await settledDialog({
         title: `${t('Ajustes del tema', 'Theme settings')}: ${esc(theme.name)}`,
         html: `<div class="theme-settings-form">${theme.settings.map((setting) => settingField(setting, theme.values?.[setting.key] ?? setting.default)).join('') || `<p class="theme-settings-empty">${htmlT('Este tema no tiene opciones configurables.', 'This theme has no configurable settings.')}</p>`}</div>`,
         width: 'min(760px, calc(100vw - 28px))',
@@ -2704,13 +2835,13 @@ async function themesTab(root) {
         cancelButtonText: t('Cancelar', 'Cancel'),
         focusConfirm: false,
         preConfirm: async () => {
-          if ([...Swal.getPopup().querySelectorAll('[data-theme-setting]')].some((field) =>
+          if ([...TxDialog.getPopup().querySelectorAll('[data-theme-setting]')].some((field) =>
             field.dataset.themeType === 'number' && !field.value.trim())) {
-            Swal.showValidationMessage(t('Completa todos los ajustes numéricos.', 'Complete all number settings.'));
+            TxDialog.showValidationMessage(t('Completa todos los ajustes numéricos.', 'Complete all number settings.'));
             return false;
           }
           const values = {};
-          Swal.getPopup().querySelectorAll('[data-theme-setting]').forEach((field) => {
+          TxDialog.getPopup().querySelectorAll('[data-theme-setting]').forEach((field) => {
             values[field.dataset.themeSetting] = field.dataset.themeType === 'switch'
               ? field.checked
               : field.dataset.themeType === 'multiple-dropdown'
@@ -2718,7 +2849,7 @@ async function themesTab(root) {
                 : field.dataset.themeType === 'number' ? Number(field.value) : field.value;
           });
           try { return await api(`/api/admin/themes/${encodeURIComponent(theme.slug)}/settings`, { method: 'PUT', body: JSON.stringify({ values }) }); }
-          catch (error) { Swal.showValidationMessage(esc(error.message)); return false; }
+          catch (error) { TxDialog.showValidationMessage(esc(error.message)); return false; }
         },
       });
       if (result.isConfirmed) {
@@ -2731,14 +2862,14 @@ async function themesTab(root) {
     const remove = event.target.closest('[data-delete-theme]');
     if (remove) {
       const slug = remove.dataset.deleteTheme;
-      const confirmed = await settledSweetAlert({ icon: 'warning', title: t('¿Eliminar tema?', 'Delete theme?'), text: t('Se eliminarán permanentemente los archivos de este tema.', 'This theme files will be permanently deleted.'), showCancelButton: true, confirmButtonText: t('Eliminar', 'Delete'), cancelButtonText: t('Cancelar', 'Cancel'), confirmButtonColor: '#c94747' });
+      const confirmed = await settledDialog({ icon: 'warning', title: t('¿Eliminar tema?', 'Delete theme?'), text: t('Se eliminarán permanentemente los archivos de este tema.', 'This theme files will be permanently deleted.'), showCancelButton: true, confirmButtonText: t('Eliminar', 'Delete'), cancelButtonText: t('Cancelar', 'Cancel'), confirmButtonColor: '#c94747' });
       if (!confirmed.isConfirmed) return;
       try { await api(`/api/admin/themes/${encodeURIComponent(slug)}`, { method: 'DELETE' }); notify({ icon: 'success', title: t('Tema eliminado', 'Theme deleted') }); await load(); }
       catch (error) { notify({ icon: 'error', title: t('No se pudo eliminar', 'Could not delete'), text: error.message }); }
       return;
     }
     if (event.target.closest('[data-install-theme]')) {
-      const installResult = await settledSweetAlert({
+      const installResult = await settledDialog({
         title: t('Instalar tema', 'Install theme'),
         html: `<p class="theme-install-copy">${htmlT('Sube un ZIP con settings.json y theme.css en la raíz. Puede incluir preview.png y recursos en assets/. Crea una copia de seguridad antes de instalar.', 'Upload a ZIP with settings.json and theme.css at its root. It may include preview.png and assets/ resources. Create a backup before installing.')}</p><label class="theme-upload-field"><span>${htmlT('Archivo ZIP del tema', 'Theme ZIP file')}</span><input type="file" id="themeZipFile" accept=".zip,application/zip"></label><div class="theme-backup-row"><span><i class="fa-solid fa-shield-halved"></i> ${htmlT('Protege los datos actuales antes de instalar.', 'Protect the current data before installing.')}</span></div><p id="themeBackupStatus" class="theme-backup-status" aria-live="polite" hidden></p>`,
         width: 'min(620px, calc(100vw - 28px))',
@@ -2752,7 +2883,7 @@ async function themesTab(root) {
         reverseButtons: true,
         focusConfirm: false,
         preDeny: async () => {
-          const status = Swal.getPopup().querySelector('#themeBackupStatus');
+          const status = TxDialog.getPopup().querySelector('#themeBackupStatus');
           try {
             const response = await api('/api/admin/themes/backup', { method: 'POST', body: '{}' });
             status.textContent = `${t('Copia creada', 'Backup created')}: ${response.name}`;
@@ -2767,13 +2898,13 @@ async function themesTab(root) {
           }
         },
         preConfirm: async () => {
-          const file = Swal.getPopup().querySelector('#themeZipFile').files[0];
-          if (!file) { Swal.showValidationMessage(t('Selecciona el archivo ZIP del tema.', 'Choose a theme ZIP file.')); return false; }
-          if (!/\.zip$/i.test(file.name) || file.size > 25 * 1024 * 1024) { Swal.showValidationMessage(t('El ZIP debe ser válido y no superar 25 MB.', 'The ZIP must be valid and no larger than 25 MB.')); return false; }
+          const file = TxDialog.getPopup().querySelector('#themeZipFile').files[0];
+          if (!file) { TxDialog.showValidationMessage(t('Selecciona el archivo ZIP del tema.', 'Choose a theme ZIP file.')); return false; }
+          if (!/\.zip$/i.test(file.name) || file.size > 25 * 1024 * 1024) { TxDialog.showValidationMessage(t('El ZIP debe ser válido y no superar 25 MB.', 'The ZIP must be valid and no larger than 25 MB.')); return false; }
           const form = new FormData();
           form.append('theme', file, 'theme.zip');
           try { return await api('/api/admin/themes/install', { method: 'POST', body: form }); }
-          catch (error) { Swal.showValidationMessage(esc(error.message)); return false; }
+          catch (error) { TxDialog.showValidationMessage(esc(error.message)); return false; }
         },
       });
       if (installResult.isConfirmed) {
@@ -2952,34 +3083,19 @@ function bindSettingsSave(root, values) {
     }
   };
 }
-function wipTab(root) {
+async function wipTab(root) {
   const config = state.config;
   const draft = structuredClone(config.site.wipContent || {});
-  root.innerHTML = `<section class="admin-section" id="wipContentSettings"><h2>${t('Contenido de páginas WIP', 'WIP page content')}</h2><p>${t('Este contenido reemplaza los artículos que están en mantenimiento.', 'This content replaces articles marked as work in progress.')}</p><label><span class="admin-label">${t('Idioma', 'Language')}</span><select id="wipLanguage" class="settings-input">${config.languages.map(code => `<option value="${esc(code)}">${esc(settingsLanguageName(code))}</option>`).join('')}</select></label><div class="editor-toolbar">${editorToolbarMarkup()}</div><div class="editor-content" id="wipContentEditor" role="textbox" contenteditable="true" aria-multiline="true" aria-label="${t('Contenido', 'Content')}"></div><textarea class="editor-source" aria-label="${t('Código fuente', 'Source format')}" hidden spellcheck="false"></textarea></section>`;
-  const language = $('#wipLanguage', root), content = $('#wipContentEditor', root), source = $('.editor-source', root);
+  root.innerHTML = '<section class="admin-section" id="wipContentSettings"><h2>' + t('Contenido de páginas WIP', 'WIP page content') + '</h2><p>' + t('Este contenido reemplaza los artículos que están en mantenimiento.', 'This content replaces articles marked as work in progress.') + '</p><label><span class="admin-label">' + t('Idioma', 'Language') + '</span><select id="wipLanguage" class="settings-input">' + config.languages.map(code => '<option value="' + esc(code) + '">' + esc(settingsLanguageName(code)) + '</option>').join('') + '</select></label><div class="editor-content article" id="wipContentEditor"></div></section>';
+  const language = $('#wipLanguage', root), content = $('#wipContentEditor', root);
   language.value = config.languages.includes(state.lang) ? state.lang : config.languages[0];
   let locale = language.value;
-  const value = () => source.hidden ? editorMarkupFromHtml(editorContentHtml(content)) : source.value;
-  const fill = () => {
-    source.value = draft[locale] || '';
-    content.innerHTML = editorHtmlFromMarkup(source.value);
-    editorInlineCodeToText(content);
-    prepareEditorWidgets(content);
-  };
-  fill();
-  language.onchange = () => { draft[locale] = value(); locale = language.value; fill(); };
-  const refresh = bindFormattingToolbar(root, content, source);
-  $('[data-source-toggle]', root).onclick = event => {
-    const entering = source.hidden;
-    draft[locale] = value();
-    fill();
-    source.hidden = !entering;
-    content.hidden = entering;
-    event.currentTarget.classList.toggle('active', entering);
-    $$('.editor-toolbar button:not([data-source-toggle]), .editor-toolbar select', root).forEach(control => { control.disabled = entering; });
-    (entering ? source : content).focus();
-    refresh();
-  };
+  content.innerHTML = editorHtmlFromMarkup(draft[locale] || '');
+  language.disabled = true;
+  const instance = await mountWikiEditor(content, () => { state.dirty = true; });
+  language.disabled = false;
+  const value = () => editorMarkupFromHtml(editorContentHtml(content));
+  language.onchange = () => { draft[locale] = value(); locale = language.value; instance.setContent(editorHtmlFromMarkup(draft[locale] || '')); };
   addSettingsSaveButton(root);
   bindSettingsSave(root, () => ({ wipContent: { ...draft, [locale]: value() } }));
 }
@@ -3010,7 +3126,7 @@ async function settingsTab(root) {
     settingsGroup(t('Datos del sitio', 'Site details'), siteDetailsFields),
     settingsGroup(t('Identidad visual', 'Visual identity'), brandFields),
   );
-  seoSection.innerHTML = `<h2>SEO</h2><p>${t('Configura cómo aparece el sitio en buscadores y redes sociales.', 'Configure how the site appears in search engines and social media.')}</p><div class="settings-row"><label><span class="admin-label">${t('Descripción del sitio', 'Site description')}</span><input class="settings-input" id="seoDescription" maxlength="320" value="${esc(seo.description || '')}"></label><label><span class="admin-label">${t('Título para redes sociales', 'Social media title')}</span><input class="settings-input" id="seoSocialTitle" maxlength="120" value="${esc(seo.socialTitle || '')}"></label><label><span class="admin-label">${t('Descripción para redes sociales', 'Social media description')}</span><input class="settings-input" id="seoSocialDescription" maxlength="320" value="${esc(seo.socialDescription || '')}"></label><label><span class="admin-label">${t('Imagen para redes sociales (URL o imagen subida)', 'Social media image (URL or uploaded image)')}</span><input class="settings-input" id="seoSocialImage" maxlength="2048" value="${esc(seo.socialImage || '')}"><input type="file" id="seoImageFile" accept="image/png,image/jpeg,image/gif,image/webp"></label><label><span class="admin-label">${t('URL canónica base', 'Canonical base URL')}</span><input class="settings-input" id="seoCanonical" type="url" maxlength="2048" value="${esc(seo.canonicalBase || '')}"></label></div><label class="seo-indexing"><input id="seoIndexable" type="checkbox" ${seo.indexable === false ? '' : 'checked'}> ${t('Permitir indexación por buscadores', 'Allow search engine indexing')}</label>`;
+  seoSection.innerHTML = `<h2>SEO</h2><p>${t('Configura cómo aparece el sitio en buscadores y redes sociales.', 'Configure how the site appears in search engines and social media.')}</p><div class="settings-row"><label><span class="admin-label">${t('Descripción del sitio', 'Site description')}</span><input class="settings-input" id="seoDescription" maxlength="320" value="${esc(seo.description || '')}"></label><label><span class="admin-label">${t('Título para redes sociales', 'Social media title')}</span><input class="settings-input" id="seoSocialTitle" maxlength="120" value="${esc(seo.socialTitle || '')}"></label><label><span class="admin-label">${t('Descripción para redes sociales', 'Social media description')}</span><input class="settings-input" id="seoSocialDescription" maxlength="320" value="${esc(seo.socialDescription || '')}"></label><label><span class="admin-label">${t('Imagen para redes sociales (URL o imagen subida)', 'Social media image (URL or uploaded image)')}</span><input class="settings-input" id="seoSocialImage" maxlength="2048" value="${esc(seo.socialImage || '')}"><input type="file" id="seoImageFile" accept="image/png,image/jpeg,image/gif,image/webp"></label><label><span class="admin-label">${t('URL canónica base', 'Canonical base URL')}</span><input class="settings-input" id="seoCanonical" type="url" maxlength="2048" value="${esc(seo.canonicalBase || '')}"></label></div><label class="seo-indexing"><input id="seoIndexable" type="checkbox" role="switch" ${seo.indexable === false ? '' : 'checked'}> ${t('Permitir indexación por buscadores', 'Allow search engine indexing')}</label>`;
   const seoSearchFields = document.createElement('div'),
     seoSocialFields = document.createElement('div');
   seoSearchFields.className = 'settings-group-grid';
@@ -3169,7 +3285,7 @@ async function navigationItemModal(isSpace, item, save) {
     ? (item ? t('Editar espacio', 'Edit space') : t('Añadir espacio', 'Add space'))
     : (item ? t('Editar enlace', 'Edit header link') : t('Añadir enlace', 'Add header link'));
   let form, controller;
-  return (isSpace ? brandFormDialog : settledSweetAlert)({
+  return (isSpace ? brandFormDialog : settledDialog)({
     title, width: 'min(640px, 94vw)', showCancelButton: true, reverseButtons: true,
     cancelButtonText: t('Cancelar', 'Cancel'), confirmButtonText: t('Guardar', 'Save'),
     html: `<form class="navigation-modal"><div class="navigation-field-pair"><label><span class="admin-label">${t('División de idioma','Language division')}</span><select id="navigationLanguage" class="settings-input">${languages.map(code => `<option value="${esc(code)}" ${code === focusLanguage ? 'selected' : ''}>${esc(navigationLanguageName(code))}</option>`).join('')}</select></label><label><span class="admin-label">${isSpace ? t('Título del espacio','Space title') : t('Título','Title')}</span><input class="settings-input" id="navigationTitle" maxlength="${isSpace ? 120 : 80}" value="${esc(titles[focusLanguage] || '')}"></label></div>${isSpace ? routeField + brand : brand + routeField}</form>`,
@@ -3180,14 +3296,14 @@ async function navigationItemModal(isSpace, item, save) {
       language.onchange = () => { input.value = titles[language.value] || ''; };
       if (isSpace) route.oninput = () => { route.value = route.value.replace(/ /g, '-'); };
       controller = bindBrandFields(form, 'navigationBrand', { upload: navigationImageUpload });
-      form.onsubmit = event => { event.preventDefault(); Swal.clickConfirm(); };
+      form.onsubmit = event => { event.preventDefault(); TxDialog.clickConfirm(); };
     },
-    showLoaderOnConfirm: true, allowOutsideClick: () => !Swal.isLoading(),
-    allowEscapeKey: () => !Swal.isLoading(),
+    showLoaderOnConfirm: true, allowOutsideClick: () => !TxDialog.isLoading(),
+    allowEscapeKey: () => !TxDialog.isLoading(),
     preConfirm: async () => {
       const translated = Object.fromEntries(Object.entries(titles).map(([code, value]) => [code,value.trim()]).filter(([, value]) => value));
       if (!Object.keys(translated).length) {
-        Swal.showValidationMessage(t('Añade un título en al menos un idioma.', 'Enter a title in at least one language.'));
+        TxDialog.showValidationMessage(t('Añade un título en al menos un idioma.', 'Enter a title in at least one language.'));
         return false;
       }
       if (!form.reportValidity() || !controller.valid()) return false;
@@ -3197,7 +3313,7 @@ async function navigationItemModal(isSpace, item, save) {
           ? { titles: translated, slug: route, icon: value.startsWith('/media/') ? 'none' : value, logo: value.startsWith('/media/') ? value : '' }
           : { titles: translated, url: route, external: /^https?:\/\//i.test(route), icon: value });
       } catch (error) {
-        Swal.showValidationMessage(esc(userErrorText(error)));
+        TxDialog.showValidationMessage(esc(userErrorText(error)));
         return false;
       }
     },
@@ -3257,15 +3373,15 @@ async function navigationList(root, isSpace) {
     const item = items.find(entry => entry[idKey] === row.dataset.id);
     if (event.target.closest('[data-edit]')) return open(item);
     if (!event.target.closest('[data-delete]')) return;
-    const answer = await settledSweetAlert({
+    const answer = await settledDialog({
       icon: 'warning', title: isSpace ? t('¿Eliminar el espacio y sus páginas?', 'Delete this space and its pages?') : t('¿Eliminar este enlace?', 'Delete this link?'),
       text: navigationTitle(item), showCancelButton: true, reverseButtons: true,
       cancelButtonText: t('Cancelar','Cancel'), confirmButtonText: t('Eliminar','Delete'),
       showLoaderOnConfirm: true,
-      allowOutsideClick: () => !Swal.isLoading(), allowEscapeKey: () => !Swal.isLoading(),
+      allowOutsideClick: () => !TxDialog.isLoading(), allowEscapeKey: () => !TxDialog.isLoading(),
       preConfirm: async () => {
         try { return await api(endpoint + '/' + encodeURIComponent(item[idKey]), { method: 'DELETE' }); }
-        catch (error) { Swal.showValidationMessage(esc(userErrorText(error))); return false; }
+        catch (error) { TxDialog.showValidationMessage(esc(userErrorText(error))); return false; }
       },
     });
     if (!answer.isConfirmed) return;
@@ -3332,12 +3448,10 @@ function languageRow(item, isNew) {
     t('Nombre completo', 'Full name') +
     '</span><input class="settings-input" data-language-name maxlength="80" placeholder="Español" value="' +
     esc(item.name || '') +
-    '"></label><div class="language-enabled-wrap"><span class="admin-label">' +
-    t('Activo', 'Enabled') +
-    '</span><label class="language-switch"><input type="checkbox" data-language-enabled ' +
+    '"></label><div class="language-enabled-wrap"><label class="language-switch"><input type="checkbox" role="switch" data-language-enabled ' +
     (item.enabled ? 'checked ' : '') +
     (primary || (!canEdit && !(isNew && can('languages.create'))) ? 'disabled' : '') +
-    '><span class="language-switch-track"></span></label></div><div class="language-actions"><button type="button" class="icon-button edit-language" data-code="' +
+    '><span class="admin-label">' + t('Activo', 'Enabled') + '</span></label></div><div class="language-actions"><button type="button" class="icon-button edit-language" data-code="' +
     esc(code) +
     '" title="' +
     (primary
@@ -3440,16 +3554,16 @@ async function editLanguageTranslations(code) {
         )
         .join('') +
       '</div>';
-    const choice = await settledSweetAlert({
+    const choice = await settledDialog({
       title: t('Editar traducciones', 'Edit translations') + ' · ' + esc(code),
       html,
       width: 'min(1000px, calc(100vw - 32px))',
       showCancelButton: true,
       buttonsStyling: false,
       customClass: {
-        popup: 'wiki-swal-popup language-editor-popup',
-        title: 'wiki-swal-title',
-        htmlContainer: 'wiki-swal-body language-editor-body',
+        popup: 'wiki-dialog-popup language-editor-popup',
+        title: 'wiki-dialog-title',
+        htmlContainer: 'wiki-dialog-body language-editor-body',
         confirmButton: 'primary-button',
         cancelButton: 'secondary-button',
       },
@@ -3457,7 +3571,7 @@ async function editLanguageTranslations(code) {
       cancelButtonText: t('Cancelar', 'Cancel'),
       preConfirm: () => {
         const translations = {};
-        $$('[data-translation-index]', Swal.getHtmlContainer()).forEach(
+        $$('[data-translation-index]', TxDialog.getHtmlContainer()).forEach(
           (input) => (translations[entries[Number(input.dataset.translationIndex)][0]] = input.value),
         );
         return translations;
@@ -3538,7 +3652,7 @@ async function usersTab(root) {
     roles = result.roles;
   }
   const registrationSection = can('users.registration')
-    ? `<section class="admin-section"><h2>${t('Registro de usuarios', 'User registration')}</h2><p>${t('Permite que las personas creen una cuenta desde la página de registro.', 'Allow people to create an account from the registration page.')}</p><label class="category-open-default"><input id="registrationEnabled" type="checkbox" ${enabled ? 'checked' : ''}> ${t('Permitir registros públicos', 'Allow public registration')}</label><button class="primary-button" id="saveRegistration">${t('Guardar configuración', 'Save setting')}</button></section>`
+    ? `<section class="admin-section"><h2>${t('Registro de usuarios', 'User registration')}</h2><p>${t('Permite que las personas creen una cuenta desde la página de registro.', 'Allow people to create an account from the registration page.')}</p><label class="category-open-default"><input id="registrationEnabled" type="checkbox" role="switch" ${enabled ? 'checked' : ''}> ${t('Permitir registros públicos', 'Allow public registration')}</label><button class="primary-button" id="saveRegistration">${t('Guardar configuración', 'Save setting')}</button></section>`
     : '';
   const userRows = canList
     ? `<section class="admin-section"><h2>${t('Usuarios registrados', 'Registered users')}</h2><p>${t('Administra roles y cuentas de usuarios.', 'Manage user roles and accounts.')}</p>${
@@ -3656,7 +3770,7 @@ async function usersTab(root) {
     (button) =>
       (button.onclick = async () => {
         const user = users.find((item) => String(item.id) === button.dataset.id),
-          choice = await settledSweetAlert({
+          choice = await settledDialog({
             icon: 'warning',
             title: t('¿Eliminar esta cuenta permanentemente?', 'Permanently delete this account?'),
             text: t(
@@ -3691,7 +3805,7 @@ async function usersTab(root) {
     (button) =>
       (button.onclick = async () => {
         const user = users.find((item) => String(item.id) === button.dataset.id),
-          choice = await settledSweetAlert({
+          choice = await settledDialog({
             icon: 'warning',
             title: t('¿Enviar contraseña temporal?', 'Send a temporary password?'),
             text:
@@ -3735,6 +3849,7 @@ async function logsTab(root) {
     searchTerm = '';
   const actionNames = {
     'pages.created': ['Se creó la página', 'Created page'],
+    'page.markdown.imported': ['Importó un archivo Markdown', 'Imported a Markdown file'],
     'page.created': ['Se creó la página', 'Created page'],
     'pages.updated': ['Se actualizó la página', 'Updated page'],
     'pages.deleted': ['Se eliminó la página', 'Deleted page'],
@@ -3895,7 +4010,7 @@ async function jobsTab(root) {
   };
   const showJobError = (code) => {
     const safeCode = /^[A-Z][A-Z0-9_]{1,99}$/.test(code) ? code : 'JOB_FAILED';
-    return Swal.fire({
+    return TxDialog.fire({
       icon: 'error',
       title: t('El trabajo falló', 'Job failed'),
       html: `<p>${t('El servidor no pudo completar el trabajo. Se ocultan los datos internos por seguridad.', 'The server could not complete this job. Internal data is hidden for security.')}</p><p>${t('Código de error:', 'Error code:')} <code>${esc(safeCode)}</code></p>`,
@@ -4077,10 +4192,10 @@ function roleEditorRow(role, expanded = false) {
     logs: t('Consulta el historial de cambios administrativos.', 'Review administrative change history.'),
     themes: t('Instala, activa, configura y elimina temas de la wiki.', 'Install, activate, configure, and remove wiki themes.'),
   };
-  return `<article class="role-editor-card" data-role-key="${rowId}" data-system="${system}"><div class="role-line"><div class="role-line-identity"><span class="role-badge role-line-badge" style="--role-color:${esc(color)}">${name}</span>${system ? `<span class="role-system-lock"><i class="fa-solid fa-lock"></i> ${t('Rol del sistema', 'System role')}</span>` : ''}</div><div class="role-line-actions"><button type="button" class="secondary-button edit-role" aria-expanded="${expanded}"><i class="fa-solid fa-pen"></i> ${t('Editar', 'Edit')}</button>${system ? '' : `<button type="button" class="danger-button remove-role"><i class="fa-solid fa-trash"></i></button>`}</div></div><div class="role-edit-panel" ${expanded ? '' : 'hidden'}><div class="role-editor-fields"><label><span class="admin-label">${t('Nombre del rol', 'Role name')}</span><input class="settings-input" data-role-name maxlength="80" value="${esc(role.name || '')}"></label><label><span class="admin-label">${t('Color del badge', 'Badge color')}</span><input type="color" data-role-color value="${esc(color)}"></label><span class="role-badge role-preview" style="--role-color:${esc(color)}">${name}</span></div><label class="role-permission-all"><input type="checkbox" data-permission-all ${permissions.length === rolePermissionKeys.length ? 'checked' : ''} ${system ? 'disabled' : ''}><strong>${t('Todos los permisos', 'All permissions')}</strong></label><label class="role-permission-admin-view"><input type="checkbox" data-permission="admin.view" ${permissions.includes('admin.view') ? 'checked' : ''} ${system ? 'disabled' : ''}><span><strong>${t('Ver panel de administrador', 'View administrator panel')}</strong><small>${t('Mostrar el engranaje y permitir el acceso al panel.', 'Show the gear and allow access to the admin panel.')}</small></span></label><div class="role-permissions">${ROLE_PERMISSION_GROUPS.map(
+  return `<article class="role-editor-card" data-role-key="${rowId}" data-system="${system}"><div class="role-line"><div class="role-line-identity"><span class="role-badge role-line-badge" style="--role-color:${esc(color)}">${name}</span>${system ? `<span class="role-system-lock"><i class="fa-solid fa-lock"></i> ${t('Rol del sistema', 'System role')}</span>` : ''}</div><div class="role-line-actions"><button type="button" class="secondary-button edit-role" aria-expanded="${expanded}"><i class="fa-solid fa-pen"></i> ${t('Editar', 'Edit')}</button>${system ? '' : `<button type="button" class="danger-button remove-role"><i class="fa-solid fa-trash"></i></button>`}</div></div><div class="role-edit-panel" ${expanded ? '' : 'hidden'}><div class="role-editor-fields"><label><span class="admin-label">${t('Nombre del rol', 'Role name')}</span><input class="settings-input" data-role-name maxlength="80" value="${esc(role.name || '')}"></label><label><span class="admin-label">${t('Color del badge', 'Badge color')}</span><input type="color" data-role-color value="${esc(color)}"></label><span class="role-badge role-preview" style="--role-color:${esc(color)}">${name}</span></div><label class="role-permission-all"><input type="checkbox" role="switch" data-permission-all ${permissions.length === rolePermissionKeys.length ? 'checked' : ''} ${system ? 'disabled' : ''}><strong>${t('Todos los permisos', 'All permissions')}</strong></label><label class="role-permission-admin-view"><input type="checkbox" role="switch" data-permission="admin.view" ${permissions.includes('admin.view') ? 'checked' : ''} ${system ? 'disabled' : ''}><span><strong>${t('Ver panel de administrador', 'View administrator panel')}</strong><small>${t('Mostrar el engranaje y permitir el acceso al panel.', 'Show the gear and allow access to the admin panel.')}</small></span></label><div class="role-permissions">${ROLE_PERMISSION_GROUPS.map(
     ([key, es, en, items]) => {
       const checked = items.every(([permission]) => permissions.includes(permission));
-      return `<fieldset class="role-permission-group"><legend><label><input type="checkbox" data-permission-group="${key}" ${checked ? 'checked' : ''} ${system ? 'disabled' : ''}> ${t(es, en)}</label></legend><p class="role-permission-description">${descriptions[key] || ''}</p>${items.map(([permission, labelEn, labelEs]) => `<label class="role-permission-item"><input type="checkbox" data-permission="${permission}" ${permissions.includes(permission) ? 'checked' : ''} ${system ? 'disabled' : ''}><span>${t(labelEn, labelEs)}</span></label>`).join('')}</fieldset>`;
+      return `<fieldset class="role-permission-group"><legend><label><input type="checkbox" role="switch" data-permission-group="${key}" ${checked ? 'checked' : ''} ${system ? 'disabled' : ''}> ${t(es, en)}</label></legend><p class="role-permission-description">${descriptions[key] || ''}</p>${items.map(([permission, labelEn, labelEs]) => `<label class="role-permission-item"><input type="checkbox" role="switch" data-permission="${permission}" ${permissions.includes(permission) ? 'checked' : ''} ${system ? 'disabled' : ''}><span>${t(labelEn, labelEs)}</span></label>`).join('')}</fieldset>`;
     },
   ).join('')}</div></div></article>`;
 }
@@ -4109,7 +4224,7 @@ async function rolesTab(root) {
     }
     const remove = event.target.closest('.remove-role');
     if (!remove) return;
-    const choice = await settledSweetAlert({
+    const choice = await settledDialog({
       icon: 'warning',
       title: t('¿Quitar este rol?', 'Remove this role?'),
       text: t(
@@ -4258,7 +4373,7 @@ async function captchaTab(root) {
     t('Puntuación mínima de reCAPTCHA v3', 'reCAPTCHA v3 minimum score') +
     '</span><input class="settings-input" id="captchaScore" type="number" min="0.1" max="0.9" step="0.1" value="' +
     Number(cfg.minScore || 0.5) +
-    '"></label><label class="captcha-clear-secret"><input id="captchaClearSecret" type="checkbox"> ' +
+    '"></label><label class="captcha-clear-secret"><input id="captchaClearSecret" type="checkbox" role="switch"> ' +
     t('Eliminar la clave secreta guardada', 'Clear saved secret key') +
     '</label></div><div class="captcha-save-actions"><button class="primary-button" id="saveCaptcha">' +
     t('Guardar configuración', 'Save configuration') +
@@ -4458,12 +4573,12 @@ async function reverseProxyTab(root) {
   $('#checkProxy', root).onclick = async () => {
     try {
       const status = await api('/api/admin/reverse-proxy/status');
-      await settledSweetAlert({
+      await settledDialog({
         title: t('Cabeceras recibidas por Express', 'Headers seen by Express'),
         html: '<pre class="proxy-status-output">' + esc(JSON.stringify(status, null, 2)) + '</pre>',
         confirmButtonText: t('Entendido', 'Got it'),
         buttonsStyling: false,
-        customClass: { popup: 'wiki-swal-popup', title: 'wiki-swal-title', confirmButton: 'primary-button' },
+        customClass: { popup: 'wiki-dialog-popup', title: 'wiki-dialog-title', confirmButton: 'primary-button' },
       });
     } catch (error) {
       showError($('#adminPanel'), error);
@@ -4495,7 +4610,7 @@ async function pagesTab(root) {
           `<option value="${esc(space.slug)}" ${space.slug === state.space ? 'selected' : ''}>${esc(navigationTitle(space))} (${space.slug === 'main' ? '/' : '/' + space.slug})</option>`,
       )
       .join('');
-  root.innerHTML = `<section class="admin-section workspace-selector-section"><div><h2>${t('Espacio de trabajo', 'Working space')}</h2><p>${t('Elige el espacio donde se crearán y editarán las páginas.', 'Choose the space where pages will be created and edited.')}</p></div><label class="workspace-select-label"><span class="admin-label">${t('Espacio de documentación', 'Documentation space')}</span><select class="settings-input" id="pagesSpaceSelect">${options}</select></label></section><section class="admin-section page-management-section"><div class="section-heading"><div><h2>${t('Páginas', 'Pages')}</h2><p>${t('Crea páginas de contenido o redirecciones dentro del espacio seleccionado. Arrastra el control de seis puntos para reordenar o cambiar de categoría.', 'Create content pages or redirects in the selected space. Drag the six-dot handle to reorder or change categories.')}</p></div><button class="primary-button" id="newPage"><i class="fa-solid fa-plus"></i> ${t('Crear una página', 'Create page')}</button></div><div id="pageRows" class="page-category-groups"></div></section><section class="admin-section page-editor-section" id="pageEditor" hidden></section>`;
+  root.innerHTML = `<section class="admin-section workspace-selector-section"><div><h2>${t('Espacio de trabajo', 'Working space')}</h2><p>${t('Elige el espacio donde se crearán y editarán las páginas.', 'Choose the space where pages will be created and edited.')}</p></div><label class="workspace-select-label"><span class="admin-label">${t('Espacio de documentación', 'Documentation space')}</span><select class="settings-input" id="pagesSpaceSelect">${options}</select></label></section><section class="admin-section page-management-section"><div class="section-heading"><div><h2>${t('Páginas', 'Pages')}</h2><p>${t('Crea páginas de contenido o redirecciones dentro del espacio seleccionado. Arrastra el control de seis puntos para reordenar o cambiar de categoría.', 'Create content pages or redirects in the selected space. Drag the six-dot handle to reorder or change categories.')}</p></div><button class="primary-button" id="newPage"><i class="fa-solid fa-plus"></i> ${t('Crear una página', 'Create page')}</button></div><div id="pageRows" class="page-category-groups"></div></section>`;
   renderPageRows(root);
   $('#newPage', root).hidden = !can('pages.create_edit');
   if (can('pages.create_edit')) $('#newPage', root).onclick = () => openEditor(root, null);
@@ -4656,7 +4771,7 @@ function renderPageRows(root) {
   $$('.delete-page', rows).forEach(
     (button) =>
       (button.onclick = async () => {
-        const choice = await settledSweetAlert({
+        const choice = await settledDialog({
           icon: 'warning',
           title: t('¿Eliminar esta página?', 'Delete this page?'),
           text: t(
@@ -4679,8 +4794,59 @@ function renderPageRows(root) {
       }),
   );
 }
-async function openEditor(root, page) {
-  if (page && !Object.prototype.hasOwnProperty.call(page, 'content')) {
+async function createWikiPreviewFrame(content, {showInternalNotes=false}={}) {
+      const title = $('#editTitle')?.value || t('Vista previa', 'Preview');
+      const redirect = $('#editPageType')?.value === 'redirect';
+      const frame = document.createElement('div');
+      frame.setAttribute('role','region');frame.setAttribute('aria-label',title);
+      frame.className = 'editor-preview-frame';
+      const shadow = frame.attachShadow({mode:'open'});
+      const markup = redirect ? '<p>' + esc($('#redirectUrl')?.value) + '</p>' : editorHtmlFromMarkup(editorContentHtml(content));
+      const result = await api('/api/admin/pages/preview', { method: 'POST', body: JSON.stringify({ html: markup, showInternalNotes }) });
+      if (typeof result?.html !== 'string') throw new Error('Invalid page preview.');
+      if (!content.isConnected) throw new Error('The editor was closed.');
+      const tags = redirect ? '' : (state.editPage?.tags||[]).map(tag => '<span class="search-tag">' + esc(tag) + '</span>').join(' ');
+      const light = document.body.classList.contains('light'), theme = state.config?.theme;
+      const styleHost = document.createElement('body');
+      applyWikiThemeVariables(styleHost, theme || {});
+      const themeLink = /^\/theme-assets\/[a-z0-9][a-z0-9_-]{0,47}\/theme\.css$/.test(theme?.stylesheet || '')
+        ? `<link rel="stylesheet" href="${esc(theme.stylesheet + '?v=' + encodeURIComponent(String(theme.version || '1')))}">` : '';
+      const assetOrigin = esc(location.origin);
+      const previewDocument = `<!doctype html><html class="wiki-preview-root" lang="${esc($('#editLanguage')?.value||$('#wipLanguage')?.value||state.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src 'self' data: https:; style-src ${assetOrigin} 'unsafe-inline'; font-src ${assetOrigin}; base-uri 'none'; form-action 'none'"><style>html,body{margin:0;background:${light ? '#ffffff' : '#09090b'};color:${light ? '#18181b' : '#fafafa'}}</style><link rel="stylesheet" href="${esc(localAssetUrl('/vendor/fontawesome/css/all.min.css'))}"><link rel="stylesheet" href="${esc(localAssetUrl('/styles.css'))}"><link rel="stylesheet" href="${esc(localAssetUrl('/wiki-blocks.css'))}">${themeLink}</head><body class="wiki-mode wiki-preview ${light ? 'light' : ''}" style="${esc(styleHost.getAttribute('style') || '')}"><div id="app" class="shell"><div class="reading-layout"><main class="main-column"><section id="articleWrap" class="article-wrap"><article id="article" class="article"><h1>${esc(title)}</h1>${result.html}</article><div class="article-tag-list">${tags}</div></section></main></div></div></body></html>`;
+      const parsed = new DOMParser().parseFromString(previewDocument,'text/html');
+      for(const node of parsed.head.querySelectorAll('link[rel="stylesheet"],style'))shadow.append(document.importNode(node,true));
+      shadow.append(document.importNode(parsed.body,true));
+      frame.wikiReady=()=>{
+        const article=shadow.querySelector('#article');
+        if(article){article.querySelectorAll('.code-block').forEach(highlightCodeBlock);frame.wikiCleanup=window.TxWikiBlocks?.enhance(article,{t,highlight:ensurePrismLoaded,codeBlock:window.TxWikiEditorConfig?.codeBlock,pageUrl:location.href});}
+      };
+      return frame;
+}
+let wikiEditorModule;
+async function mountWikiEditor(content, onChange) {
+  if (!wikiEditorModule) wikiEditorModule = (async () => {
+    for (const url of (window.TxWikiEditorConfig?['/wiki-editor.js']:['/wiki-editor-config.js','/wiki-editor.js'])) await new Promise((resolve, reject) => {
+      const script = document.createElement('script'); script.src = localAssetUrl(url); script.onload = resolve; script.onerror = () => reject(new Error('The editor could not be loaded.')); document.head.append(script);
+    });
+  })().catch(error => { wikiEditorModule = null; throw error; });
+  await wikiEditorModule;
+  const editorInfo = await api('/api/admin/editor/capabilities');
+  return window.TxWikiEditor.mount(content, {
+    t, esc, onChange, translations: state.translations, assetUrl:localAssetUrl, preview:options=>createWikiPreviewFrame(content,options),
+    api, capabilities:editorInfo.capabilities, iframePolicy:editorInfo.iframe,diagramPolicy:editorInfo.diagram,endpoints:editorInfo.endpoints, getHtml:()=>editorContentHtml(content),
+    uploadAttachment:async file=>{const body=new FormData();body.append('file',file);const response=await request('/api/admin/editor/attachments',{method:'POST',credentials:'same-origin',headers:{'X-Wiki-Space':state.space,'X-CSRF-Token':state.csrf},body});const result=await response.json();if(!response.ok)throw Error(result.error||'Upload failed.');return result;},
+    storageKey: 'wiki-toolbar:' + String(state.user?.id || state.user?.username || '') + ':' + state.space,
+    upload: async blobInfo => {
+      const body = new FormData(); body.append('image', blobInfo.blob(), blobInfo.filename()); body.append('alt', '');
+      const response = await request('/api/admin/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'X-Wiki-Space': state.space, 'X-CSRF-Token': state.csrf }, body });
+      return (await imageUploadResponse(response)).url;
+    },
+  });
+}
+async function openEditor(root, page, { replaceUrl = false } = {}) {
+  if (!can('pages.create_edit')) return;
+  if (!document.body.classList.contains('admin-mode')) return;
+  if (page?.slug) {
     const workspace = state.space;
     showLoading();
     try {
@@ -4694,18 +4860,26 @@ async function openEditor(root, page) {
       hideLoading();
     }
   }
+  window.tinymce?.get('editContent')?.remove();
+  root.innerHTML='<div class="admin-page-editor-layout"><section id="pageEditor" class="page-editor-section"></section><aside class="admin-editor-outline"><h2>'+t('Secciones','Sections')+'</h2><nav id="pageEditorOutlineLinks"></nav></aside></div>';
   const editor = $('#pageEditor', root);
+  const editorUrl = pageEditorUrl(page);
+  if (location.pathname + location.search !== editorUrl) history[replaceUrl ? 'replaceState' : 'pushState']({}, '', editorUrl);
+  state.editorUrl = editorUrl;
   editor.hidden = false;
-  document.body.classList.add('editor-mode');
+  document.body.classList.add('wiki-editing');
   closeMobileNav();
   state.editPage = page;
   const langs = state.config.languages;
-  const currentSlug = page?.slug || '';
+  let currentSlug = page?.slug || '';
   const isRedirect = page?.page_type === 'redirect';
   const languageName = (lang) => state.config.languageCatalog?.find(item => item.code === lang)?.name || new Intl.DisplayNames([lang], { type: 'language' }).of(lang);
   editor.innerHTML = `
     <div class="editor-page-header"><h2 id="editorHeading"></h2></div>
-    <div class="editor-field-grid">
+    <div id="pageEditorForm" class="editor-page-form" role="tabpanel" aria-labelledby="page-tab-edit" tabindex="0">
+    <section class="editor-page-settings" id="pageEditorSettingsPanel" aria-labelledby="pageSettingsHeading">
+      <div class="editor-page-settings-heading"><h3 id="pageSettingsHeading">${t('Ajustes de página', 'Page settings')}</h3><p>${t('Configura los detalles y opciones de publicación antes de editar el contenido.', 'Set page details and publication options before editing the content.')}</p></div>
+      <div class="editor-field-grid">
       <label><span class="admin-label">${t('Idioma', 'Language division')}</span><select class="settings-input" id="editLanguage">${langs.map(lang => `<option value="${esc(lang)}" ${lang === state.lang ? 'selected' : ''}>${esc(languageName(lang))}</option>`).join('')}</select></label>
       <label><span class="admin-label">${t('Título de la página', 'Page title')}</span><input class="settings-input" id="editTitle" maxlength="150" required></label>
       ${brandFields('editIcon', page?.icon)}
@@ -4715,20 +4889,25 @@ async function openEditor(root, page) {
       <label><span class="admin-label">${t('Categoría', 'Category')}</span><select class="settings-input" id="editCategory" required>
         ${!state.categories.length || (page && !page.category_id) ? `<option value="general">${t('General', 'General')}</option>` : '<option value=""></option>'}
         ${state.categories.map(c => `<option value="${Number(c.id)}" ${Number(page?.category_id) === Number(c.id) ? 'selected' : ''}>${esc(c.names[state.lang] || Object.values(c.names)[0])}</option>`).join('')}</select></label>
-    </div>
-    <div id="redirectPageFields" ${isRedirect ? '' : 'hidden'}><label><span class="admin-label">${t('URL de redirección', 'Redirect URL')}</span><input class="settings-input" id="redirectUrl" maxlength="2048" placeholder="https://example.com/docs" value="${esc(page?.redirect_url || '')}" required></label></div>
-    <div id="contentPageFields" ${isRedirect ? 'hidden' : ''}>
+      </div>
+      <div id="redirectPageFields" ${isRedirect ? '' : 'hidden'}><label><span class="admin-label">${t('URL de redirección', 'Redirect URL')}</span><input class="settings-input" id="redirectUrl" maxlength="2048" placeholder="https://example.com/docs" value="${esc(page?.redirect_url || '')}" required></label></div>
+      <div id="contentPageFields" ${isRedirect ? 'hidden' : ''}>
       <div class="page-publication-options"><label for="editTags" class="admin-label">Tags</label>
         <div class="editor-tag-input"><input id="editTags" class="settings-input" maxlength="50"><button type="button" id="addPageTag" class="secondary-button">${t('Añadir', 'Add')}</button></div>
         <div id="editTagChips"></div>
         <label class="wip-control"><input type="checkbox" role="switch" id="editWip" ${Number(page?.is_wip) ? 'checked' : ''}> ${t('WIP (muestra un aviso de mantenimiento)', 'WIP (shows a maintenance notice)')}</label></div>
-      <div class="editor-toolbar">${editorToolbarMarkup()}</div><div id="editContent" class="editor-content" contenteditable="true" aria-label="${t('Contenido de la página', 'Page content')}"></div>
-      <textarea class="editor-source" aria-label="${t('Contenido en formato de código', 'Source format')}" hidden spellcheck="false"></textarea></div>
+      </div>
+    </section>
+    <section class="editor-page-content" aria-labelledby="pageContentHeading" ${isRedirect ? 'hidden' : ''}>
+      <div class="editor-page-content-heading"><h3 id="pageContentHeading">${t('Contenido de la página', 'Page content')}</h3><p>${t('Usa la barra de herramientas para dar formato al contenido.', 'Use the toolbar to format your content.')}</p></div>
+      <div id="editContent" class="editor-content article" aria-label="${t('Contenido de la página', 'Page content')}"></div>
+    </section>
+    </div>
     <div class="form-message auth-error" hidden></div><div class="editor-page-actions">
       <button class="secondary-button" id="cancelEditor">${t('Cancelar', 'Cancel')}</button>
-      <button class="secondary-button" id="previewPage">${t('Vista previa', 'Preview')}</button>
-      <button class="secondary-button" id="saveDraft">${t('Guardar como borrador', 'Save as Draft')}</button>
-      <button class="primary-button" id="savePage">${t('Guardar y publicar', 'Save and Publish')}</button></div>`;
+      <button class="secondary-button" id="saveDraft" disabled>${t('Guardar como borrador', 'Save as Draft')}</button>
+      <button class="primary-button" id="savePage" disabled>${t('Guardar y publicar', 'Save and Publish')}</button></div>`;
+  renderPageTabs();
   const brand = bindBrandFields(editor, 'editIcon', { onChange: () => { state.dirty = true; } });
   let draftTags = Array.isArray(page?.tags) ? [...page.tags] : [], savingPage = false;
   const paintTags = () => {
@@ -4751,7 +4930,7 @@ async function openEditor(root, page) {
       try {
         const historySpace = state.space;
         if (state.dirty) {
-          const discard = await settledSweetAlert({
+          const discard = await settledDialog({
             icon: 'warning',
             title: t('Hay cambios sin guardar', 'Unsaved changes'),
             text: t('Restaurar una revisión descartará los cambios actuales.', 'Restoring a revision will discard your current changes.'),
@@ -4768,13 +4947,13 @@ async function openEditor(root, page) {
         if (state.space !== historySpace)
           throw new Error(t('El espacio de trabajo cambió durante la consulta.', 'The workspace changed while loading history.'));
         if (!revisions.revisions.length) {
-          await settledSweetAlert({
+          await settledDialog({
             icon: 'info',
             text: t('Esta página aún no tiene revisiones anteriores.', 'This page has no previous revisions yet.'),
           });
           return;
         }
-        const choice = await settledSweetAlert({
+        const choice = await settledDialog({
           title: t('Historial de revisiones', 'Revision history'),
           input: 'select',
           inputPlaceholder: t('Selecciona una revisión', 'Select a revision'),
@@ -4789,7 +4968,7 @@ async function openEditor(root, page) {
           cancelButtonText: t('Cancelar', 'Cancel'),
         });
         if (!choice.isConfirmed || !choice.value) return;
-        const confirmation = await settledSweetAlert({
+        const confirmation = await settledDialog({
           icon: 'warning',
           title: t('¿Restaurar esta revisión?', 'Restore this revision?'),
           text: t('El estado actual se conservará en el historial.', 'The current page will be preserved in the history.'),
@@ -4820,112 +4999,29 @@ async function openEditor(root, page) {
     $('#editorHeading', editor).textContent = title ? action + ': ' + title : action;
   };
   const content = $('#editContent', editor),
-    source = $('.editor-source', editor),
     language = $('#editLanguage', editor),
     draftTitles = { ...(page?.titles || {}) },
     draftContent = { ...(page?.content || {}) };
+  let instance;
   const fill = (lang) => {
     $('#editTitle').value = draftTitles[lang] || '';
-    content.innerHTML = editorHtmlFromMarkup(draftContent[lang] || '');
-    editorInlineCodeToText(content);
-    prepareEditorWidgets(content);
-    content.querySelectorAll('.code-format-label').forEach((label) => {
-      label.contentEditable = 'false';
-      highlightCodeBlock(label.closest('.code-block'));
-    });
-    source.value = editorMarkupFromHtml(content.innerHTML);
-    source.hidden = true;
-    content.hidden = false;
-    updateEditorHeading(draftTitles[lang]);
-    language.dataset.current = lang;
+    const html = editorHtmlFromMarkup(draftContent[lang] || '');
+    if (instance) instance.setContent(html); else content.innerHTML = html;
+    updateEditorHeading(draftTitles[lang]); language.dataset.current = lang;
   };
+  fill(language.value);
+  const editorControls=[...editor.querySelectorAll('input,select,textarea,button')].map(control=>[control,control.disabled]);
+  editorControls.forEach(([control])=>control.disabled=true);
+  instance = await mountWikiEditor(content, () => {
+    draftContent[language.value] = editorContentHtml(content); state.dirty = true; renderEditorToc(content);
+  });
+  editorControls.forEach(([control,disabled])=>{if(control.isConnected)control.disabled=disabled;});
+  renderEditorToc(content);
   language.onchange = () => {
     const previous = language.dataset.current;
     draftTitles[previous] = $('#editTitle').value;
-    draftContent[previous] = source.hidden ? editorContentHtml(content) : source.value;
-    fill(language.value);
-    renderEditorToc(content);
-  };
-  fill(language.value);
-  renderEditorToc(content);
-  content.oninput = () => {
-    prepareEditorWidgets(content);
-    source.value = editorMarkupFromHtml(content.innerHTML);
-    draftContent[language.value] = editorContentHtml(content);
-    state.dirty = true;
-    renderEditorToc(content);
-  };
-  content.addEventListener('focusout', (event) => {
-    const code = event.target.closest?.('.code-block pre code');
-    if (code && !code.contains(event.relatedTarget)) highlightCodeBlock(code.closest('.code-block'));
-  });
-  source.oninput = () => {
-    content.innerHTML = editorHtmlFromMarkup(source.value);
-    editorInlineCodeToText(content);
-    prepareEditorWidgets(content);
-    draftContent[language.value] = editorContentHtml(content);
-    state.dirty = true;
-    renderEditorToc(content);
-  };
-  source.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.shiftKey) return;
-    const value = source.value,
-      caret = source.selectionStart,
-      opens = ['[code type="', '[info]', '[success]', '[warning]', '[error]', '<blockquote'],
-      closes = {
-        code: '[/code]',
-        info: '[/info]',
-        success: '[/success]',
-        warning: '[/warning]',
-        error: '[/error]',
-        quote: '</blockquote>',
-      };
-    let markerIndex = -1,
-      kind = '';
-    for (const marker of opens) {
-      const index = value.lastIndexOf(marker, caret);
-      if (index > markerIndex) {
-        markerIndex = index;
-        kind = marker === '[code type="' ? 'code' : marker === '<blockquote' ? 'quote' : marker.slice(1, -1);
-      }
-    }
-    if (markerIndex < 0) return;
-    const openEnd = value.indexOf(']', markerIndex) + 1;
-    if (caret < openEnd) return;
-    const closeToken = closes[kind],
-      closeStart = value.toLowerCase().indexOf(closeToken, openEnd);
-    if (closeStart < caret) return;
-    event.preventDefault();
-    const closeEnd = closeStart + closeToken.length;
-    if (value[closeEnd] === '\n') source.setSelectionRange(closeEnd + 1, closeEnd + 1);
-    else source.setRangeText('\n\n', closeEnd, closeEnd, 'end');
-    source.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertLineBreak' }));
-  });
-  $('[data-source-toggle]', editor).onclick = (event) => {
-    const inSource = !source.hidden,
-      toolbar = $('.editor-toolbar', editor);
-    if (inSource) {
-      content.innerHTML = editorHtmlFromMarkup(source.value);
-      editorInlineCodeToText(content);
-      prepareEditorWidgets(content);
-      $$('.code-block', content).forEach(highlightCodeBlock);
-      source.hidden = true;
-      content.hidden = false;
-      event.currentTarget.classList.remove('active');
-      content.focus();
-    } else {
-      source.value = editorMarkupFromHtml(editorContentHtml(content));
-      source.hidden = false;
-      content.hidden = true;
-      event.currentTarget.classList.add('active');
-      source.focus();
-    }
-    toolbar.classList.toggle('source-mode', !inSource);
-    $$('button:not([data-source-toggle]),select', toolbar).forEach((control) => {
-      control.disabled = !inSource;
-    });
-    draftContent[language.value] = content.innerHTML;
-    refreshToolbarState();
+    draftContent[previous] = editorContentHtml(content);
+    fill(language.value); renderEditorToc(content);
   };
   $('#editTitle').oninput = () => {
     draftTitles[language.value] = $('#editTitle').value;
@@ -4936,476 +5032,14 @@ async function openEditor(root, page) {
     const redirect = $('#editPageType').value === 'redirect';
     $('#redirectPageFields').hidden = !redirect;
     $('#contentPageFields').hidden = redirect;
+    $('.editor-page-content', editor).hidden = redirect;
+    content.hidden = redirect;
     paintTags();
     renderEditorToc(content);
     state.dirty = true;
   };
   $('#redirectUrl').oninput = () => { state.dirty = true; };
   $('#editCategory').onchange = () => (state.dirty = true);
-  const refreshToolbarState = bindFormattingToolbar(editor, content, source);
-  let selectedMedia = null;
-  const placeCaretBesideMedia = (media, after = true) => {
-    if (!media?.isConnected) return false;
-    let paragraph = after
-      ? (media.nextElementSibling?.matches('p') ? media.nextElementSibling : null)
-      : (media.previousElementSibling?.matches('p') ? media.previousElementSibling : null);
-    if (!paragraph) {
-      paragraph = document.createElement('p');
-      paragraph.append(document.createElement('br'));
-      after ? media.after(paragraph) : media.before(paragraph);
-    }
-    media.classList.remove('editor-media-selected');
-    selectedMedia = null;
-    content.focus();
-    const caretRange = document.createRange();
-    caretRange.selectNodeContents(paragraph);
-    caretRange.collapse(!after);
-    const selection = getSelection();
-    selection.removeAllRanges();
-    selection.addRange(caretRange);
-    return true;
-  };
-  const removeSelectedMedia = (direction = -1) => {
-    if (!selectedMedia?.isConnected) {
-      selectedMedia = null;
-      return false;
-    }
-    const media = selectedMedia;
-    const previous = media.previousElementSibling?.matches('p') ? media.previousElementSibling : null;
-    const next = media.nextElementSibling?.matches('p') ? media.nextElementSibling : null;
-    media.remove();
-    selectedMedia = null;
-    const target = direction < 0 ? previous || next : next || previous;
-    if (target) {
-      content.focus();
-      const range = document.createRange();
-      range.selectNodeContents(target);
-      range.collapse(direction > 0);
-      const selection = getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
-    content.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  };
-  const deleteAdjacentMedia = (direction) => {
-    const selection = getSelection();
-    if (!selection?.rangeCount) return false;
-    const range = selection.getRangeAt(0);
-    if (!content.contains(range.startContainer)) return false;
-    let media = null;
-    if (!selection.isCollapsed && !selection.toString()) {
-      media = [...content.querySelectorAll('.editor-image-component,.editor-image-resize,.editor-video-component,.video-embed')]
-        .find((node) => {
-          try { return range.intersectsNode(node); } catch { return false; }
-        }) || null;
-    } else if (selection.isCollapsed) {
-      media = editorAtomicMediaAtCaret(content, range, direction);
-    }
-    if (!media) return false;
-    const nextParagraph = media.nextElementSibling?.matches('p') ? media.nextElementSibling : null;
-    const previousParagraph = media.previousElementSibling?.matches('p') ? media.previousElementSibling : null;
-    media.remove();
-    const caretTarget = direction < 0 ? previousParagraph || nextParagraph : nextParagraph || previousParagraph;
-    if (caretTarget?.isConnected) {
-      const caretRange = document.createRange();
-      caretRange.selectNodeContents(caretTarget);
-      caretRange.collapse(direction > 0);
-      selection.removeAllRanges();
-      selection.addRange(caretRange);
-    }
-    content.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  };
-  content.addEventListener('beforeinput', (event) => {
-    if (selectedMedia?.isConnected && ['insertText', 'insertParagraph', 'insertLineBreak'].includes(event.inputType)) {
-      placeCaretBesideMedia(selectedMedia, true);
-      return;
-    }
-    if (!['deleteContentBackward', 'deleteContentForward'].includes(event.inputType)) return;
-    const direction = event.inputType === 'deleteContentBackward' ? -1 : 1;
-    if (deleteAdjacentMedia(direction)) event.preventDefault();
-  });
-  content.addEventListener('keydown', (event) => {
-    if (selectedMedia?.isConnected) {
-      if (event.key === 'Backspace' || event.key === 'Delete') {
-        if (removeSelectedMedia(event.key === 'Backspace' ? -1 : 1)) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-        return;
-      }
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        placeCaretBesideMedia(selectedMedia, event.key === 'ArrowRight');
-        event.preventDefault();
-        return;
-      }
-      if (event.key === 'Enter' || (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey)) {
-        placeCaretBesideMedia(selectedMedia, true);
-      }
-    }
-    if (event.key !== 'Backspace' && event.key !== 'Delete') return;
-    if (deleteAdjacentMedia(event.key === 'Backspace' ? -1 : 1)) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  });
-  content.addEventListener('click', (event) => {
-    if (event.target.closest('.editor-image-resize-handle')) return;
-    const media = event.target.closest('.editor-image-component,.editor-image-resize,.editor-video-component,.video-embed');
-    if (!media || !content.contains(media)) {
-      if (selectedMedia) selectedMedia.classList.remove('editor-media-selected');
-      selectedMedia = null;
-      return;
-    }
-    content.querySelectorAll('.editor-media-selected').forEach((node) => node.classList.remove('editor-media-selected'));
-    media.classList.add('editor-media-selected');
-    selectedMedia = media.matches('.editor-image-resize') && media.parentElement?.matches('.editor-image-component')
-      ? media.parentElement
-      : media;
-    content.focus();
-  });
-  let imageResizeStart = null;
-  content.addEventListener('pointerdown', (event) => {
-    const handle = event.target.closest('.editor-image-resize-handle');
-    if (!handle) return;
-    const wrapper = handle.closest('.editor-image-resize,.editor-video-component'),
-      media = wrapper?.querySelector('img,iframe');
-    if (!media || !content.contains(wrapper)) return;
-    const rect = media.getBoundingClientRect();
-    imageResizeStart = { media, wrapper, startX: event.clientX, startY: event.clientY, width: rect.width, height: rect.height, aspect: rect.width / Math.max(1, rect.height), pointerId: event.pointerId };
-    event.preventDefault();
-    handle.setPointerCapture?.(event.pointerId);
-  });
-  content.addEventListener('pointermove', (event) => {
-    if (!imageResizeStart || imageResizeStart.pointerId !== event.pointerId) return;
-    const { media, wrapper, startX, startY, width, height, aspect } = imageResizeStart;
-    const fromX = width + event.clientX - startX, fromY = width + (event.clientY - startY) * aspect;
-    const nextWidth = Math.max(media.matches('iframe') ? 120 : 24, Math.min(content.clientWidth - 24, Math.abs(fromX - width) >= Math.abs(fromY - width) ? fromX : fromY));
-    if (media.matches('img')) {
-      media.style.width = Math.round(nextWidth) + 'px';
-      media.style.height = 'auto';
-    }
-    wrapper.style.width = Math.round(nextWidth) + 'px';
-    wrapper.style.height = 'auto';
-  });
-  const finishImageResize = (event) => {
-    if (!imageResizeStart || imageResizeStart.pointerId !== event.pointerId) return;
-    const { media } = imageResizeStart;
-    imageResizeStart = null;
-    const nextWidth = Math.round(media.getBoundingClientRect().width);
-    if (nextWidth >= 16) {
-      if (media.matches('img')) {
-        media.dataset.userResized = 'true';
-        media.setAttribute('width', String(nextWidth));
-        media.removeAttribute('height');
-      }
-      content.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-  };
-  content.addEventListener('pointerup', finishImageResize);
-  content.addEventListener('pointercancel', finishImageResize);
-  refreshToolbarState();
-  content.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key !== 'Enter') return;
-      const selection = getSelection(),
-        anchor =
-          selection?.anchorNode?.nodeType === Node.ELEMENT_NODE
-            ? selection.anchorNode
-            : selection?.anchorNode?.parentElement,
-        block = anchor?.closest?.('.hint,blockquote,.code-block,pre,.external-link-card');
-      if (!block || !content.contains(block)) return;
-      if (block.matches('.code-block,pre') && !event.ctrlKey && !event.metaKey) {
-        event.preventDefault();
-        event.stopPropagation();
-        document.execCommand('insertText', false, '\n');
-        return;
-      }
-      if (event.shiftKey) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (block.matches('.code-block,pre')) document.execCommand('insertText', false, '\n');
-        else document.execCommand('insertHTML', false, '<br>');
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      let next = block.nextElementSibling;
-      const emptyParagraph =
-        next?.matches('p') &&
-        !next.textContent.trim() &&
-        !next.querySelector('img,table,pre,.hint,.code-block,blockquote');
-      if (!emptyParagraph) {
-        next = document.createElement('p');
-        next.innerHTML = '<br>';
-        block.after(next);
-      }
-      content.focus();
-      const range = document.createRange();
-      range.selectNodeContents(next);
-      range.collapse(true);
-      const activeSelection = getSelection();
-      activeSelection.removeAllRanges();
-      activeSelection.addRange(range);
-    },
-    true,
-  );
-  content.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.shiftKey) return;
-    const selection = getSelection(), anchor = selection?.anchorNode?.nodeType === Node.ELEMENT_NODE
-      ? selection.anchorNode
-      : selection?.anchorNode?.parentElement;
-    if (!anchor?.closest?.('.editor-indent')) return;
-    setTimeout(() => {
-      const currentSelection = getSelection(), currentAnchor = currentSelection?.anchorNode?.nodeType === Node.ELEMENT_NODE
-        ? currentSelection.anchorNode
-        : currentSelection?.anchorNode?.parentElement,
-        currentBlock = currentAnchor?.closest?.('p,h1,h2,h3,h4,h5,h6,li,blockquote');
-      if (currentBlock && content.contains(currentBlock) && !currentBlock.closest('.editor-indent')) {
-        currentBlock.classList.add('editor-indent');
-        content.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    }, 0);
-  });
-  content.addEventListener('keydown', (event) => {
-    if (event.key !== 'Tab') return;
-    const selection = getSelection(),
-      node =
-        selection?.anchorNode?.nodeType === Node.ELEMENT_NODE
-          ? selection.anchorNode
-          : selection?.anchorNode?.parentElement,
-      item = node?.closest('li');
-    if (!item || !content.contains(item)) return;
-    event.preventDefault();
-    const list = item.parentElement,
-      parentItem = list.parentElement.closest('li');
-    if (event.shiftKey) {
-      if (!parentItem) return;
-      parentItem.after(item);
-      return;
-    }
-    let depth = 0;
-    for (let current = list; current && current !== content; current = current.parentElement)
-      if (current.matches('ul,ol')) depth++;
-    if (depth >= 5) return;
-    let previous = item.previousElementSibling;
-    if (!previous) return;
-    let nested = [...previous.children].find((child) => child.matches(list.tagName.toLowerCase()));
-    if (!nested) {
-      nested = document.createElement(list.tagName.toLowerCase());
-      previous.append(nested);
-    }
-    nested.append(item);
-  });
-  content.addEventListener('click', async (event) => {
-    const spoilerDelete = event.target.closest('.editor-spoiler-delete');
-    if (spoilerDelete) {
-      event.preventDefault();
-      const spoiler = spoilerDelete.closest('.wiki-spoiler');
-      if (spoiler && content.contains(spoiler)) {
-        spoiler.remove();
-        content.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      return;
-    }
-    const spoilerSummary = event.target.closest('.wiki-spoiler > summary');
-    if (spoilerSummary && content.contains(spoilerSummary)) {
-      event.preventDefault();
-      const label = spoilerSummary.querySelector('.spoiler-title');
-      if (!label) return;
-      const title = await promptSpoilerTitle(label.textContent);
-      if (title !== null) {
-        label.textContent = title;
-        content.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      return;
-    }
-    const removeCode = event.target.closest('.editor-code-delete');
-    if (removeCode) {
-      event.preventDefault();
-      const block = removeCode.closest('.code-block');
-      if (!block || !content.contains(block)) return;
-      let next = block.nextElementSibling;
-      if (!next?.matches('p')) {
-        next = document.createElement('p');
-        next.append(document.createElement('br'));
-        block.after(next);
-      }
-      block.remove();
-      content.focus();
-      const range = document.createRange(), selection = getSelection();
-      range.selectNodeContents(next);
-      range.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(range);
-      content.dispatchEvent(new Event('input', { bubbles: true }));
-      return;
-    }
-    const externalCard = event.target.closest('.external-link-card');
-    if (externalCard) {
-      event.preventDefault();
-      return;
-    }
-    const format = event.target.closest('.code-format-label');
-    if (format) {
-      const block = format.closest('.code-block'),
-        current = format.dataset.language || 'text';
-      if (!block) return;
-      const choice = await settledSweetAlert({
-        title: t('Formato del código', 'Code format'),
-        input: 'select',
-        inputOptions: Object.fromEntries(codeLanguages),
-        inputValue: current,
-        showCancelButton: true,
-        buttonsStyling: false,
-        customClass: {
-          popup: 'wiki-swal-popup',
-          title: 'wiki-swal-title',
-          confirmButton: 'primary-button',
-          cancelButton: 'secondary-button',
-        },
-        confirmButtonText: t('Guardar', 'Save'),
-        cancelButtonText: t('Cancelar', 'Cancel'),
-      });
-      if (choice.isConfirmed) {
-        const selected = codeLanguages.find(([id]) => id === choice.value);
-        format.dataset.language = choice.value;
-        format.textContent = selected?.[1] || choice.value;
-        const code = block.querySelector('pre code');
-        if (code) {
-          code.className = 'language-' + choice.value;
-          highlightCodeBlock(block);
-        }
-        state.dirty = true;
-      }
-      return;
-    }
-    if (event.target.closest('.table-edge-plus')) return;
-  });
-  let tableEdgeContext = null;
-  content.addEventListener('pointermove', (event) => {
-    if (event.target.closest('.table-edge-plus')) return;
-    const cell = event.target.closest('td,th');
-    if (!cell) {
-      content.querySelector('.table-edge-plus')?.remove();
-      tableEdgeContext = null;
-      return;
-    }
-    const cellRect = cell.getBoundingClientRect(),
-      table = cell.closest('table'),
-      tableRect = table.getBoundingClientRect(),
-      contentRect = content.getBoundingClientRect(),
-      nearRight = cellRect.right - event.clientX >= 0 && cellRect.right - event.clientX < 9,
-      nearBottom = cellRect.bottom - event.clientY >= 0 && cellRect.bottom - event.clientY < 9;
-    if (!nearRight && !nearBottom) {
-      content.querySelector('.table-edge-plus')?.remove();
-      tableEdgeContext = null;
-      return;
-    }
-    const axis = nearRight ? 'column' : 'row',
-      button = content.querySelector('.table-edge-plus') || document.createElement('button');
-    button.type = 'button';
-    button.className = 'table-edge-plus';
-    button.textContent = '+';
-    button.setAttribute(
-      'aria-label',
-      axis === 'column' ? t('Añadir columna', 'Add column') : t('Añadir fila', 'Add row'),
-    );
-    button.style.left =
-      (axis === 'column' ? cellRect.right : tableRect.left + tableRect.width / 2) -
-      contentRect.left +
-      content.scrollLeft -
-      11 +
-      'px';
-    button.style.top =
-      (axis === 'column' ? tableRect.top + tableRect.height / 2 : cellRect.bottom) -
-      contentRect.top +
-      content.scrollTop -
-      11 +
-      'px';
-    if (!button.isConnected) content.append(button);
-    tableEdgeContext = { table, cell, axis };
-    button.onclick = (click) => {
-      click.preventDefault();
-      click.stopPropagation();
-      const context = tableEdgeContext;
-      if (!context) return;
-      const { table, cell, axis } = context;
-      if (axis === 'column') {
-        for (const row of table.rows) {
-          const cellNode = document.createElement(row.parentElement.tagName === 'THEAD' ? 'th' : 'td');
-          cellNode.textContent =
-            row.parentElement.tagName === 'THEAD' ? t('Encabezado', 'Header') : t('Contenido', 'Content');
-          row.insertBefore(cellNode, row.cells[cell.cellIndex + 1] || null);
-        }
-      } else {
-        const body = table.tBodies[0] || table.createTBody(),
-          rowIndex =
-            cell.parentElement.parentElement.tagName === 'THEAD'
-              ? 0
-              : Math.max(0, cell.parentElement.rowIndex - 1),
-          row = body.insertRow(Math.min(rowIndex, body.rows.length));
-        for (let col = 0; col < table.rows[0].cells.length; col++) {
-          const newCell = row.insertCell();
-          newCell.textContent = t('Contenido', 'Content');
-        }
-      }
-      state.dirty = true;
-      content.querySelector('.table-edge-plus')?.remove();
-      tableEdgeContext = null;
-    };
-  });
-  content.addEventListener('pointerleave', () => {
-    content.querySelector('.table-edge-plus')?.remove();
-    tableEdgeContext = null;
-  });
-  const uploadImageInput = $('#uploadImage');
-  if (uploadImageInput)
-    uploadImageInput.onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      try {
-        const body = new FormData();
-        body.append('image', file);
-        const altResult = await settledSweetAlert({
-          title: t('Texto alternativo', 'Alternative text'),
-          input: 'text',
-          inputLabel: t('Describe la imagen para accesibilidad', 'Describe the image for accessibility'),
-          inputPlaceholder: t('Descripción breve', 'Short description'),
-          showCancelButton: true,
-          confirmButtonText: t('Subir', 'Upload'),
-          cancelButtonText: t('Cancelar', 'Cancel'),
-        });
-        if (!altResult.isConfirmed) return;
-        body.append('alt', altResult.value || '');
-        const response = await request('/api/admin/uploads', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'X-Wiki-Space': state.space, 'X-CSRF-Token': state.csrf },
-          body,
-        });
-        const data = await imageUploadResponse(response);
-        restoreRange();
-        insertImageAndFocus(content, `<img src="${esc(data.url)}" alt="${esc(data.alt || '')}">`);
-        state.dirty = true;
-      } catch (err) {
-        showError(editor, err);
-      }
-    };
-  $('#previewPage', editor).onclick = () => {
-    const title = $('#editTitle', editor).value || t('Vista previa', 'Preview');
-    const redirect = $('#editPageType', editor).value === 'redirect';
-    const frame = document.createElement('iframe');
-    frame.title = title;
-    frame.className = 'editor-preview-frame';
-    frame.setAttribute('sandbox', '');
-    const body = redirect ? '<p>' + esc($('#redirectUrl', editor).value) + '</p>' : editorHtmlFromMarkup(source.hidden ? editorContentHtml(content) : source.value);
-    const tags = redirect ? '' : draftTags.map(tag => '<span class="search-tag">' + esc(tag) + '</span>').join(' ');
-    frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; base-uri 'none'; form-action 'none'"><link rel="stylesheet" href="/styles.css"><body class="${document.body.classList.contains('light') ? 'light' : ''}" style="display:block;height:auto;overflow:auto;padding:1rem"><article class="article"><h1>${esc(title)}</h1>${body}</article><div class="article-tag-list">${tags}</div></body>`;
-    Swal.fire({ title: t('Vista previa', 'Preview'), html: frame, width: 'min(850px, 95vw)', confirmButtonText: t('Cerrar', 'Close') });
-  };
   $('#saveDraft').onclick = event => $('#savePage').onclick(event);
   $('#savePage').onclick = async (event) => {
     event.preventDefault();
@@ -5416,8 +5050,9 @@ async function openEditor(root, page) {
       finishLoading = beginButtonLoading(saveButton);
     try {
       await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      instance?.wikiCheckA11y?.({silent:true,links:true}).catch(()=>{});
       draftTitles[language.value] = $('#editTitle').value.trim();
-      draftContent[language.value] = source.hidden ? editorContentHtml(content) : source.value;
+      draftContent[language.value] = editorContentHtml(content);
       const titles = Object.fromEntries(
           Object.entries(draftTitles)
             .map(([lang, value]) => [lang, String(value || '').trim()])
@@ -5466,30 +5101,14 @@ async function openEditor(root, page) {
           ),
         );
       state.dirty = false;
-      editor.hidden = true;
-      document.body.classList.remove('editor-mode');
-      $('#toc').hidden = true;
+      currentSlug = slug;
+      document.dispatchEvent(new CustomEvent('wiki:page-saved'));
+      const persisted=saved.page?.id ? saved.page : page?.id ? page : (await api('/api/admin/pages/'+encodeURIComponent(slug))).page;
+      state.page = { ...page, ...persisted, ...saved.page, slug, page_type: pageType, tags: draftTags };
+      state.editPage = state.page;
+      history.replaceState({}, '', pageEditorUrl(state.page, false));
+      state.editorUrl = location.pathname + location.search;
       setNotice(t('Página guardada.', 'Page saved.'));
-      try {
-        const refreshed = await api('/api/admin/pages', { headers: { 'X-Wiki-Space': saveSpace } });
-        if (state.space !== saveSpace)
-          throw new Error(
-            t('El espacio de trabajo cambió durante el guardado.', 'The workspace changed while saving.'),
-          );
-        state.pages = refreshed.pages;
-        state.categories = refreshed.categories;
-        state.homePageSlug = refreshed.homePageSlug || null;
-        renderNav();
-        renderPageRows(root);
-      } catch (refreshError) {
-        setNotice(
-          t(
-            'La página se guardó, pero no se pudo actualizar la lista. Recarga para ver los cambios.',
-            'The page was saved, but the list could not refresh. Reload to see the changes.',
-          ),
-          'error',
-        );
-      }
     } catch (error) {
       showError(editor, error);
     } finally {
@@ -5500,10 +5119,11 @@ async function openEditor(root, page) {
   $('#cancelEditor').onclick = async () => {
     if (!(await confirmUnsaved())) return;
     state.dirty = false;
-    editor.hidden = true;
-    document.body.classList.remove('editor-mode');
-    $('#toc').hidden = true;
+    await adminView('pages');
   };
+  await selectPageTab(new URLSearchParams(location.search).get('tab')==='view'?'view':'edit',{updateUrl:false});
+  for (const id of ['saveDraft', 'savePage']) $('#' + id, editor).disabled = false;
+
 }
 async function backupsTab(root) {
   const result = await api('/api/admin/backups'),
@@ -5750,7 +5370,7 @@ async function backupsTab(root) {
     event.preventDefault();
     const file = $('#backupFile', root).files[0];
     if (!file) return;
-    const confirmation = await settledSweetAlert({
+    const confirmation = await settledDialog({
       icon: 'warning',
       title: t('¿Importar y restaurar este backup?', 'Import and restore this backup?'),
       text: t(
@@ -5896,864 +5516,12 @@ function codeBlockText(code) {
   };
   return read(code);
 }
-function bindFormattingToolbar(editor, content, source) {
-  let savedRange = null;
-  editor.querySelector('.editor-toolbar').addEventListener('mousedown', (event) => {
-    const selection = getSelection();
-    if (selection?.rangeCount && content.contains(selection.anchorNode))
-      savedRange = selection.getRangeAt(0).cloneRange();
-  });
-  const restoreRange = () => {
-    if (!savedRange) return;
-    content.focus();
-    const selection = getSelection();
-    selection.removeAllRanges();
-    selection.addRange(savedRange);
-  };
-  $$('[data-command]', editor).forEach((button) => {
-    button.onmousedown = (event) => event.preventDefault();
-    button.onclick = async () => {
-      restoreRange();
-      const cmd = button.dataset.command;
-      if (!source.hidden && ['undo', 'redo'].includes(cmd)) {
-        source.focus();
-        document.execCommand(cmd === 'undo' ? 'undo' : 'redo');
-      } else if (
-        !source.hidden &&
-        ['strike', 'heading', 'text-color', 'highlight', 'font', 'alignment', 'clear-format'].includes(cmd)
-      ) {
-        if (cmd === 'strike') addSourceMarkup(source, 'strike');
-        else if (cmd === 'heading') addSourceMarkup(source, $('[data-tool=heading]', editor).value);
-        else if (cmd === 'text-color' || cmd === 'highlight') {
-          const property = cmd === 'text-color' ? 'color' : 'mark';
-          settledSweetAlert({
-            title:
-              cmd === 'text-color'
-                ? t('Color de letra', 'Text color')
-                : t('Resaltado de texto', 'Text highlight'),
-            input: 'color',
-            showCancelButton: true,
-            buttonsStyling: false,
-            customClass: {
-              popup: 'wiki-swal-popup editor-swal-popup',
-              confirmButton: 'primary-button',
-              cancelButton: 'secondary-button',
-            },
-            confirmButtonText: t('Aplicar', 'Apply'),
-            cancelButtonText: t('Cancelar', 'Cancel'),
-          }).then((result) => {
-            if (result.isConfirmed) addSourceMarkup(source, property + '="' + result.value + '"');
-          });
-        } else if (cmd === 'clear-format') addSourceMarkup(source, 'clear-format');
-        else
-          addSourceMarkup(
-            source,
-            cmd === 'font'
-              ? 'font="' + $('[data-tool=font]', editor).value + '"'
-              : 'align="' + $('[data-tool=alignment]', editor).value + '"',
-          );
-      } else if (cmd === 'strike') document.execCommand('strikeThrough');
-      else if (
-        [
-          'text-color',
-          'highlight',
-          'font',
-          'heading',
-          'alignment',
-          'undo',
-          'redo',
-          'indent',
-          'outdent',
-          'unlink',
-          'clear-format',
-          'special-chars',
-          'emoji',
-          'image',
-        ].includes(cmd)
-      )
-        runEditorAdvancedTool(cmd, content);
-      else await runEditorCommand(cmd, content);
-      refreshToolbarState();
-    };
-  });
-  $$('[data-tool]', editor).forEach(
-    (control) =>
-      (control.onchange = () => {
-        restoreRange();
-        if (!source.hidden) {
-          const value =
-            control.dataset.tool === 'heading'
-              ? control.value
-              : control.dataset.tool === 'alignment'
-                ? 'align="' + control.value + '"'
-                : 'font="' + control.value + '"';
-          addSourceMarkup(source, value);
-        } else runEditorAdvancedTool(control.dataset.tool, content);
-        refreshToolbarState();
-      }),
-  );
-  const refreshToolbarState = () => {
-    if (!source.hidden) {
-      $$('.editor-toolbar .active', editor).forEach((button) => {
-        if (!button.matches('[data-source-toggle]')) button.classList.remove('active');
-      });
-      return;
-    }
-    const selection = getSelection(),
-      anchor =
-        selection?.anchorNode?.nodeType === Node.ELEMENT_NODE
-          ? selection.anchorNode
-          : selection?.anchorNode?.parentElement,
-      link = anchor?.closest?.('a');
-    editor.querySelector('[data-command="unlink"]').disabled = !link;
-    editor.querySelector('[data-command="clear-format"]').disabled = false;
-    editor.querySelector('[data-command="undo"]').disabled = !document.queryCommandEnabled('undo');
-    editor.querySelector('[data-command="redo"]').disabled = !document.queryCommandEnabled('redo');
-    for (const [command, stateName] of [
-      ['bold', 'bold'],
-      ['italic', 'italic'],
-      ['underline', 'underline'],
-      ['strikeThrough', 'strikeThrough'],
-    ])
-      editor
-        .querySelector('[data-command="' + (stateName === 'strikeThrough' ? 'strike' : stateName) + '"]')
-        ?.classList.toggle('active', Boolean(document.queryCommandState?.(command)));
-    editor.querySelector('[data-command="link"]')?.classList.toggle('active', Boolean(link));
-    const block = anchor?.closest?.('h1,h2,h3,h4,h5,h6,p'),
-      headingControl = editor.querySelector('[data-tool="heading"]');
-    editor.querySelector('[data-command="indent"]')?.classList.toggle('active', Boolean(anchor?.closest?.('.editor-indent')));
-    if (headingControl && block) headingControl.value = block.tagName.toLowerCase();
-    const align = anchor?.closest?.('[style*="text-align"]')?.style.textAlign || 'left',
-      alignControl = editor.querySelector('[data-tool="alignment"]');
-    if (alignControl) {
-      alignControl.value = ['left', 'center', 'right', 'justify'].includes(align) ? align : 'left';
-      const icon = alignControl.parentElement.querySelector('i');
-      if (icon) icon.className = 'fa-solid fa-align-' + alignControl.value;
-    }
-    const styled = anchor?.closest?.('span[style]'),
-      colorButton = editor.querySelector('[data-command="text-color"]'),
-      highlightButton = editor.querySelector('[data-command="highlight"]'),
-      fontControl = editor.querySelector('[data-tool="font"]');
-    colorButton?.classList.toggle('active', Boolean(styled?.style.color));
-    highlightButton?.classList.toggle('active', Boolean(styled?.style.backgroundColor));
-    if (fontControl) {
-      const family = styled?.style.fontFamily || '';
-      fontControl.value = [...fontControl.options].some((option) => option.text === family) ? family : '';
-      fontControl.parentElement.classList.toggle('active', Boolean(family));
-    }
-  };
-  content.addEventListener('keyup', refreshToolbarState);
-  content.addEventListener('mouseup', refreshToolbarState);
-  content.addEventListener('input', refreshToolbarState);
-  refreshToolbarState();
-  return refreshToolbarState;
-}
-function editorToolbarMarkup() {
-  const english = {
-      Negrita: 'Bold',
-      Cursiva: 'Italic',
-      Subrayado: 'Underline',
-      Tachado: 'Strikethrough',
-      'Color de letra': 'Text color',
-      'Fuente de letra': 'Font family',
-      'Resaltar texto': 'Highlight text',
-      Encabezado: 'Heading',
-      'Eliminar formato': 'Clear formatting',
-      'Lista numerada': 'Numbered list',
-      'Lista con viñetas': 'Bulleted list',
-      Checkbox: 'Checkbox',
-      'Añadir sangría': 'Indent',
-      'Eliminar sangría': 'Outdent',
-      Éxito: 'Success',
-      Información: 'Info',
-      Advertencia: 'Warning',
-      Error: 'Error',
-      'Enlace externo': 'External link',
-      'Insertar cita': 'Insert quote',
-      Spoiler: 'Spoiler',
-      'Alinear texto': 'Align text',
-      Izquierda: 'Left',
-      Centrado: 'Center',
-      Derecha: 'Right',
-      Justificar: 'Justify',
-      'Insertar enlace': 'Insert link',
-      'Eliminar enlace': 'Remove link',
-      'Insertar tabla': 'Insert table',
-      'Caracteres especiales': 'Special characters',
-      'Insertar emoji': 'Insert emoji',
-      Código: 'Inline code',
-      'Bloque de código': 'Code block',
-      'Insertar imagen': 'Insert image',
-      'Video de YouTube': 'YouTube video',
-      Deshacer: 'Undo',
-      Rehacer: 'Redo',
-    },
-    tr = (label) => t(label, english[label] || label),
-    button = (command, icon, label, extra = '') =>
-      `<button type="button" data-command="${command}" title="${tr(label)}" aria-label="${tr(label)}" ${extra}><i class="${icon.includes(' ') ? icon : 'fa-solid ' + icon}"></i></button>`,
-    group = (items) => `<span class="editor-tool-group">${items}</span>`,
-    select = (tool, icon, label, options) =>
-      `<label class="editor-tool-select" title="${tr(label)}"><i class="fa-solid ${icon}"></i><select data-tool="${tool}" aria-label="${tr(label)}">${options}</select></label>`,
-    divider = '<span class="editor-toolbar-divider" aria-hidden="true"></span>';
-  return [
-    group(
-      button('bold', 'fa-bold', 'Negrita') +
-        button('italic', 'fa-italic', 'Cursiva') +
-        button('underline', 'fa-underline', 'Subrayado') +
-        button('strike', 'fa-strikethrough', 'Tachado'),
-    ),
-    group(
-      button('text-color', 'fa-palette', 'Color de letra') +
-        select(
-          'font',
-          'fa-font',
-          'Fuente de letra',
-          [
-            '<option value="">' + t('Por defecto', 'Default') + '</option>',
-            ...[
-              'Arial',
-              'Courier New',
-              'Georgia',
-              'Lucida Sans Unicode',
-              'Tahoma',
-              'Times New Roman',
-              'Trebuchet MS',
-              'Verdana',
-            ].map((value) => `<option>${value}</option>`),
-          ].join(''),
-        ) +
-        button('highlight', 'fa-highlighter', 'Resaltar texto') +
-        select(
-          'heading',
-          'fa-text-height',
-          'Encabezado',
-          [
-            '<option value="p">P</option>',
-            ...Array.from({ length: 6 }, (_, i) => `<option value="h${i + 1}">H${i + 1}</option>`),
-          ].join(''),
-        ) +
-        button('clear-format', 'fa-text-slash', 'Eliminar formato'),
-    ),
-    group(
-      button('insertOrderedList', 'fa-list-ol', 'Lista numerada') +
-        button('insertUnorderedList', 'fa-list-ul', 'Lista con viñetas') +
-        button('check', 'fa-square-check', 'Checkbox'),
-    ),
-    group(
-      button('indent', 'fa-indent', 'Añadir sangría') + button('outdent', 'fa-outdent', 'Eliminar sangría'),
-    ),
-    group(
-      button('hint-success', 'fa-circle-check', 'Éxito') +
-        button('hint-info', 'fa-circle-info', 'Información') +
-        button('hint-warning', 'fa-circle-exclamation', 'Advertencia') +
-        button('hint-error', 'fa-circle-xmark', 'Error') +
-        button('external-card', 'fa-square-up-right', 'Enlace externo') +
-        button('quote', 'fa-quote-left', 'Insertar cita'),
-    ),
-    group(
-      button('spoiler', 'fa-eye-slash', 'Spoiler') +
-      select(
-        'alignment',
-        'fa-align-left',
-        'Alinear texto',
-        [
-          '<option value="left">' + t('Izquierda', 'Left') + '</option>',
-          '<option value="center">' + t('Centrado', 'Center') + '</option>',
-          '<option value="right">' + t('Derecha', 'Right') + '</option>',
-          '<option value="justify">' + t('Justificar', 'Justify') + '</option>',
-        ].join(''),
-      ) +
-        button('link', 'fa-link', 'Insertar enlace') +
-        button('unlink', 'fa-link-slash', 'Eliminar enlace', 'disabled'),
-    ),
-    group(
-      button('table', 'fa-table', 'Insertar tabla') +
-        button('special-chars', 'fa-s', 'Caracteres especiales') +
-        button('emoji', 'fa-face-grin', 'Insertar emoji') +
-        button('inlineCode', 'fa-code', 'Código') +
-        button('code', 'fa-terminal', 'Bloque de código'),
-    ),
-    group(
-      button('image', 'fa-image', 'Insertar imagen') +
-        button('youtube', 'fa-brands fa-youtube', 'Video de YouTube'),
-    ),
-    group(
-      button('undo', 'fa-rotate-left', 'Deshacer', 'disabled') +
-        button('redo', 'fa-rotate-right', 'Rehacer', 'disabled'),
-    ),
-    group(
-      `<button type="button" data-source-toggle title="${t('Ver en formato código', 'View as code')}"><i class="fa-solid fa-eye"></i><span>${t('Ver código', 'View Code')}</span></button>`,
-    ),
-  ].join(divider);
-}
-function runEditorAdvancedTool(tool, content) {
-  content.focus();
-  const selection = getSelection(),
-    savedSelectionRange = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null,
-    restoreSavedSelection = () => {
-      if (!savedSelectionRange) return;
-      const current = getSelection();
-      current.removeAllRanges();
-      current.addRange(savedSelectionRange);
-    };
-  if (tool === 'heading') {
-    document.execCommand('formatBlock', false, $('.editor-toolbar [data-tool="heading"]').value);
-    return;
-  }
-  if (tool === 'alignment') {
-    const alignment = $('.editor-toolbar [data-tool="alignment"]').value,
-      media = content.querySelector('.editor-media-selected');
-    if (media) {
-      const image = media.matches('img') ? media : media.querySelector('img'),
-        alignedTarget = image || media;
-      for (const node of [media, alignedTarget]) {
-        if (!node) continue;
-        node.classList.remove('editor-align-left', 'editor-align-center', 'editor-align-right', 'editor-align-justify');
-        node.classList.add('editor-align-' + alignment);
-      }
-      content.dispatchEvent(new Event('input', { bubbles: true }));
-      return;
-    }
-    document.execCommand(
-      'justify' +
-        ({ left: 'Left', center: 'Center', right: 'Right', justify: 'Full' }[
-          alignment
-        ] || 'Left'),
-    );
-    return;
-  }
-  if (tool === 'font') {
-    const font = $('.editor-toolbar [data-tool="font"]').value;
-    document.execCommand('styleWithCSS', false, true);
-    if (font) document.execCommand('fontName', false, font);
-    else document.execCommand('removeFormat');
-    document.execCommand('styleWithCSS', false, false);
-    return;
-  }
-  if (tool === 'undo' || tool === 'redo') {
-    document.execCommand(tool === 'undo' ? 'undo' : 'redo');
-    return;
-  }
-  if (tool === 'indent' || tool === 'outdent') {
-    setEditorIndent(content, tool === 'indent');
-    return;
-  }
-  if (tool === 'unlink') {
-    document.execCommand('unlink');
-    return;
-  }
-  if (tool === 'clear-format') {
-    if (selection?.isCollapsed) leaveInlineFormattingAtCaret(content);
-    document.execCommand('removeFormat');
-    document.execCommand('styleWithCSS', false, true);
-    document.execCommand('foreColor', false, 'inherit');
-    document.execCommand('hiliteColor', false, 'transparent');
-    document.execCommand('fontName', false, 'inherit');
-    document.execCommand('styleWithCSS', false, false);
-    return;
-  }
-  if (tool === 'special-chars' || tool === 'emoji') {
-    const emojis = [
-      '😀',
-      '😃',
-      '😄',
-      '😁',
-      '😆',
-      '😅',
-      '😂',
-      '🙂',
-      '🙃',
-      '😉',
-      '😊',
-      '😍',
-      '🥰',
-      '😎',
-      '🤔',
-      '😭',
-      '😡',
-      '👍',
-      '👎',
-      '👏',
-      '🙏',
-      '❤️',
-      '🔥',
-      '🎉',
-      '✅',
-      '⚠️',
-      '🚀',
-      '📚',
-    ];
-    const chars = [
-      '€',
-      '£',
-      '¥',
-      '¢',
-      '§',
-      '¶',
-      '©',
-      '®',
-      '™',
-      '°',
-      '±',
-      '×',
-      '÷',
-      '≠',
-      '≤',
-      '≥',
-      '∞',
-      '√',
-      '∑',
-      'π',
-      'µ',
-      'Ω',
-      'α',
-      'β',
-      'γ',
-      'δ',
-      '→',
-      '←',
-      '↑',
-      '↓',
-      '↔',
-      '…',
-      '—',
-      '–',
-      '“',
-      '”',
-      '‘',
-      '’',
-      '•',
-      '†',
-      '‡',
-    ];
-    const values = tool === 'emoji' ? emojis : chars;
-    settledSweetAlert({
-      title:
-        tool === 'emoji'
-          ? t('Insertar emoji', 'Insert emoji')
-          : t('Caracteres especiales', 'Special characters'),
-      html: `<div class="editor-symbol-grid ${tool === 'emoji' ? 'emoji-grid' : 'special-char-grid'}">${values
-        .map((value) =>
-          tool === 'emoji'
-            ? `<button type="button" data-symbol="${value}" title="${value}"><img loading="lazy" src="https://cdn.jsdelivr.net/gh/hfg-gmuend/openmoji@15.1.0/color/svg/${[
-                ...value,
-              ]
-                .map((char) => char.codePointAt(0))
-                .filter((code) => code !== 0xfe0f && code !== 0xfe0e)
-                .map((code) => code.toString(16).toUpperCase())
-                .join('-')}.svg" alt=""> <span>${value}</span></button>`
-            : `<button type="button" data-symbol="${value}">${value}</button>`,
-        )
-        .join(
-          '',
-        )}</div>${tool === 'emoji' ? '<small class=\"openmoji-credit\"><a href=\"https://openmoji.org/\" target=\"_blank\" rel=\"noopener noreferrer\">OpenMoji · CC BY-SA 4.0</a></small>' : ''}`,
-      showConfirmButton: false,
-      showCloseButton: true,
-      customClass: { popup: 'wiki-swal-popup editor-swal-popup' },
-      willOpen: popup => {
-        popup.querySelectorAll('[data-symbol]').forEach(button => {
-          button.onclick = () => {
-            content.focus();
-            document.execCommand('insertText', false, button.dataset.symbol);
-            Swal.close();
-          };
-        });
-      },
-    });
-    return;
-  }
-  if (tool === 'text-color' || tool === 'highlight') {
-    const property = tool === 'text-color' ? 'color' : 'background-color',
-      palette = [
-        '#000000',
-        '#555555',
-        '#999999',
-        '#dddddd',
-        '#ffffff',
-        '#e74848',
-        '#ee9b42',
-        '#e7d94b',
-        '#86cf45',
-        '#38d65c',
-        '#43dca4',
-        '#46d8d8',
-        '#438ee8',
-        '#5949e8',
-        '#a142e8',
-      ];
-    settledSweetAlert({
-      title:
-        tool === 'text-color' ? t('Color de letra', 'Text color') : t('Resaltado de texto', 'Text highlight'),
-      html: `<div class="editor-color-grid">${palette.map((color) => `<button type="button" class="editor-color-swatch" data-color="${color}" style="--swatch:${color}" aria-label="${color}"></button>`).join('')}</div><label class="editor-color-custom">${t('Selector de color', 'Color picker')}<input type="color" data-custom-color value="#526dff"></label><button type="button" class="secondary-button editor-remove-color">${t('Quitar color', 'Remove color')}</button>`,
-      showConfirmButton: false,
-      showCloseButton: true,
-      customClass: { popup: 'wiki-swal-popup editor-swal-popup' },
-      willOpen: popup => {
-        const apply = (color) => {
-          content.focus();
-          restoreSavedSelection();
-          const sel = getSelection();
-          if (!sel?.rangeCount) return;
-          document.execCommand('styleWithCSS', false, true);
-          if (sel.isCollapsed)
-            document.execCommand(tool === 'text-color' ? 'foreColor' : 'hiliteColor', false, color);
-          else {
-            const span = document.createElement('span');
-            span.setAttribute('style', property + ':' + color);
-            try {
-              const range = sel.getRangeAt(0);
-              span.append(range.extractContents());
-              range.insertNode(span);
-              sel.removeAllRanges();
-              sel.addRange(range);
-            } catch {}
-          }
-          document.execCommand('styleWithCSS', false, false);
-          Swal.close();
-        };
-        popup
-          ?.querySelectorAll('[data-color]')
-          .forEach((button) => (button.onclick = () => apply(button.dataset.color)));
-        popup
-          ?.querySelector('[data-custom-color]')
-          ?.addEventListener('change', (event) => apply(event.target.value));
-        popup?.querySelector('.editor-remove-color')?.addEventListener('click', () => {
-          content.focus();
-          restoreSavedSelection();
-          if (getSelection()?.isCollapsed) leaveInlineFormattingAtCaret(content);
-          document.execCommand('removeFormat');
-          document.execCommand('styleWithCSS', false, true);
-          document.execCommand(
-            tool === 'text-color' ? 'foreColor' : 'hiliteColor',
-            false,
-            tool === 'text-color' ? 'inherit' : 'transparent',
-          );
-          document.execCommand('styleWithCSS', false, false);
-          Swal.close();
-        });
-      },
-    });
-    return;
-  }
-  if (tool === 'image') {
-    const html = `<label>${t('Método', 'Method')}<select class="swal2-input" data-image-mode><option value="url">${t('Insertar imagen mediante URL', 'Insert image by URL')}</option><option value="upload">${t('Subir imagen', 'Upload image')}</option></select></label><label class="image-url-field">URL<input class="swal2-input" data-image-url type="url" placeholder="https://"></label><label class="image-upload-field" hidden>${t('Archivo', 'File')}<input class="swal2-file" data-image-file type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label><label>${t('Texto alternativo', 'Alternative text')}<input class="swal2-input" data-image-alt maxlength="300"></label>`;
-    settledSweetAlert({
-      title: t('Insertar imagen', 'Insert image'),
-      html: `<div class="editor-swal-fields">${html}</div>`,
-      showCancelButton: true,
-      buttonsStyling: false,
-      confirmButtonText: t('Insertar', 'Insert'),
-      cancelButtonText: t('Cancelar', 'Cancel'),
-      customClass: {
-        popup: 'wiki-swal-popup editor-swal-popup',
-        confirmButton: 'primary-button',
-        cancelButton: 'secondary-button',
-      },
-      willOpen: () => {
-        const mode = Swal.getPopup().querySelector('[data-image-mode]');
-        mode.onchange = () => {
-          Swal.getPopup().querySelector('.image-url-field').hidden = mode.value !== 'url';
-          Swal.getPopup().querySelector('.image-upload-field').hidden = mode.value !== 'upload';
-        };
-      },
-      preConfirm: async () => {
-        const popup = Swal.getPopup(),
-          mode = popup.querySelector('[data-image-mode]').value,
-          alt = popup.querySelector('[data-image-alt]').value.trim();
-        if (mode === 'upload') {
-          const file = popup.querySelector('[data-image-file]').files[0];
-          if (!file) {
-            Swal.showValidationMessage(t('Selecciona una imagen.', 'Select an image.'));
-            return false;
-          }
-          const body = new FormData();
-          body.append('image', file);
-          body.append('alt', alt);
-          try {
-            const response = await request('/api/admin/uploads', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'X-Wiki-Space': state.space, 'X-CSRF-Token': state.csrf },
-                body,
-              }),
-              data = await imageUploadResponse(response);
-            return { url: data.url, alt };
-          } catch (error) {
-            if (isUserError(error)) {
-              reportClientError('image-upload', error, { status: error.status });
-              Swal.showValidationMessage(userErrorText(error));
-            } else showCouldNotStart(error, 'image-upload');
-            return false;
-          }
-        }
-        const raw = popup.querySelector('[data-image-url]').value.trim();
-        let url;
-        try {
-          url = new URL(raw);
-          if (!['https:', 'http:'].includes(url.protocol)) throw 0;
-        } catch {
-          Swal.showValidationMessage(
-            t('Ingresa una URL HTTP o HTTPS válida.', 'Enter a valid HTTP or HTTPS URL.'),
-          );
-          return false;
-        }
-        const image = new Image();
-        image.src = url.href;
-        try {
-          if (image.decode) await image.decode();
-          else
-            await new Promise((resolve, reject) => {
-              image.onload = resolve;
-              image.onerror = reject;
-            });
-          if (!image.naturalWidth || !image.naturalHeight) throw 0;
-        } catch {
-          Swal.showValidationMessage(
-            t('La URL no entrega una imagen compatible.', 'The URL does not return a supported image.'),
-          );
-          return false;
-        }
-        return { url: url.href, alt };
-      },
-    }).then((result) => {
-      if (result.isConfirmed && result.value) {
-        content.focus();
-        restoreSavedSelection();
-        insertImageAndFocus(
-          content,
-          `<img src="${esc(result.value.url)}" alt="${esc(result.value.alt)}" loading="lazy">`,
-        );
-      }
-    });
-    return;
-  }
-}
-function setEditorIndent(content, enabled) {
-  let selection = getSelection();
-  if (!selection?.rangeCount || !content.contains(selection.anchorNode)) return;
-  let range = selection.getRangeAt(0);
-  const selector = 'p,h1,h2,h3,h4,h5,h6,li,blockquote';
-  let blocks = selection.isCollapsed
-    ? [range.startContainer.nodeType === Node.ELEMENT_NODE
-        ? range.startContainer.closest(selector)
-        : range.startContainer.parentElement?.closest(selector)].filter(Boolean)
-    : [...content.querySelectorAll(selector)].filter((block) => {
-        try { return range.intersectsNode(block); } catch { return false; }
-      });
-  blocks = blocks.filter((block) => content.contains(block) && !block.closest('.hint,.code-block,.external-link-card,.editor-image-component,.editor-video-component'));
-  if (!blocks.length && selection.isCollapsed) {
-    document.execCommand('formatBlock', false, 'p');
-    selection = getSelection();
-    if (!selection?.rangeCount) return;
-    range = selection.getRangeAt(0);
-    const anchor = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
-    blocks = [anchor?.closest(selector)].filter(Boolean);
-  }
-  blocks.forEach((block) => {
-    const container = block.closest('.editor-indent');
-    if (enabled) {
-      if (!container) block.classList.add('editor-indent');
-    }
-    else (container || block).classList.remove('editor-indent');
-  });
-  content.dispatchEvent(new Event('input', { bubbles: true }));
-}
-function editorInlineCodeToText(content) {
-  content.querySelectorAll('code').forEach((code) => {
-    if (code.closest('pre,.code-block') || code.children.length || code.textContent.includes('`')) return;
-    code.replaceWith(document.createTextNode('`' + code.textContent + '`'));
-  });
-}
-function insertImageAndFocus(root, imageHtml) {
-  insertAtomicEditorComponent(root, `<div class="editor-image-component">${imageHtml}</div>`);
-}
-function insertAtomicEditorComponent(root, componentHtml) {
-  root.focus();
-  const selection = getSelection();
-  let range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-  if (!range || !root.contains(range.startContainer)) {
-    range = document.createRange();
-    range.selectNodeContents(root);
-    range.collapse(false);
-  }
-  const block = range.startContainer.nodeType === Node.ELEMENT_NODE
-    ? range.startContainer.closest?.('p,h1,h2,h3,h4,h5,h6,blockquote,li')
-    : range.startContainer.parentElement?.closest('p,h1,h2,h3,h4,h5,h6,blockquote,li');
-  const componentBox = document.createElement('div');
-  componentBox.innerHTML = componentHtml;
-  const component = componentBox.firstElementChild;
-  if (!component) return;
-  component.contentEditable = 'false';
-  const trailing = document.createElement('p');
-  trailing.dataset.editorMediaCaret = 'true';
-  trailing.append(document.createElement('br'));
-  if (block && root.contains(block) && !block.closest('.hint,.code-block,.external-link-card,.editor-media-component,.editor-image-resize')) {
-    const tailRange = range.cloneRange();
-    tailRange.setEnd(block, block.childNodes.length);
-    const tail = tailRange.extractContents();
-    if (tail.textContent || tail.querySelector?.('img,iframe,br,table,ul,ol')) trailing.replaceChildren(tail);
-    else if (tail.childNodes.length) trailing.replaceChildren(tail);
-    block.after(component, trailing);
-    if (!block.textContent.trim() && !block.querySelector('img,iframe,table,ul,ol')) block.remove();
-  } else {
-    range.deleteContents();
-    range.insertNode(trailing);
-    trailing.before(component);
-  }
-  prepareEditorWidgets(root);
-  const paragraph = root.querySelector('p[data-editor-media-caret]') || trailing;
-  paragraph.removeAttribute('data-editor-media-caret');
-  prepareEditorWidgets(root);
-  const caretRange = document.createRange(), activeSelection = getSelection();
-  caretRange.selectNodeContents(paragraph);
-  caretRange.collapse(true);
-  activeSelection.removeAllRanges();
-  activeSelection.addRange(caretRange);
-  root.dispatchEvent(new Event('input', { bubbles: true }));
-}
-function editorAtomicMediaAtCaret(root, range, direction) {
-  let node = range.startContainer;
-  if (node.nodeType === Node.TEXT_NODE) {
-    if (direction < 0 && range.startOffset > 0) return null;
-    if (direction > 0 && range.startOffset < node.nodeValue.length) return null;
-  } else if (direction > 0 && range.startOffset < node.childNodes.length) {
-    node = node.childNodes[range.startOffset];
-  } else if (direction < 0 && range.startOffset > 0) {
-    node = node.childNodes[range.startOffset - 1];
-  }
-  const step = (current) => {
-    if (direction < 0) {
-      if (current.previousSibling) {
-        current = current.previousSibling;
-        while (current.lastChild) current = current.lastChild;
-        return current;
-      }
-      return current.parentNode === root ? null : current.parentNode;
-    }
-    if (current.nextSibling) {
-      current = current.nextSibling;
-      while (current.firstChild) current = current.firstChild;
-      return current;
-    }
-    return current.parentNode === root ? null : current.parentNode;
-  };
-  let candidate = node;
-  // From a text boundary, first step to the adjacent sibling; from an element
-  // boundary, node already points at the adjacent child when one exists.
-  if (node === range.startContainer && node.nodeType === Node.TEXT_NODE) candidate = step(node);
-  else if (node === range.startContainer && node.nodeType === Node.ELEMENT_NODE &&
-    ((direction < 0 && range.startOffset === 0) || (direction > 0 && range.startOffset === node.childNodes.length))) candidate = step(node);
-  for (let count = 0; candidate && candidate !== root && count < 100; count++, candidate = step(candidate)) {
-    const media = candidate.nodeType === Node.ELEMENT_NODE
-      ? candidate.matches('.editor-image-component,.editor-image-resize,.editor-video-component,.video-embed')
-        ? candidate
-        : candidate.closest?.('.editor-image-component,.editor-image-resize,.editor-video-component,.video-embed')
-      : null;
-    if (media && root.contains(media)) return media;
-    if (candidate.nodeType === Node.TEXT_NODE && candidate.nodeValue.trim()) return null;
-    if (candidate.nodeType === Node.ELEMENT_NODE && !candidate.matches('br,p,div') && candidate.textContent.trim()) return null;
-    if (candidate.nodeType === Node.ELEMENT_NODE && candidate.matches('p,div') && candidate.textContent.trim()) return null;
-  }
-  return null;
-}
-function prepareEditorWidgets(root) {
-  root.querySelectorAll('.wiki-spoiler').forEach((spoiler) => {
-    spoiler.open = true;
-    spoiler.contentEditable = 'false';
-    const summary = spoiler.querySelector(':scope > summary'),
-      body = spoiler.querySelector(':scope > .spoiler-body');
-    if (body) body.contentEditable = 'true';
-    if (summary && !summary.querySelector('.editor-spoiler-delete')) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'editor-spoiler-delete';
-      button.title = t('Eliminar spoiler', 'Delete spoiler');
-      button.setAttribute('aria-label', button.title);
-      button.contentEditable = 'false';
-      button.innerHTML = '<i class="fa-solid fa-trash" aria-hidden="true"></i>';
-      summary.append(button);
-    }
-  });
-  root.querySelectorAll('img').forEach((image) => {
-    if (image.closest('.editor-image-resize')) return;
-    const wrapper = document.createElement('div');
-    wrapper.className = 'editor-image-resize';
-    wrapper.contentEditable = 'false';
-    image.contentEditable = 'false';
-    const handle = document.createElement('button');
-    handle.type = 'button';
-    handle.className = 'editor-image-resize-handle';
-    handle.setAttribute('aria-label', t('Cambiar tamaño de imagen', 'Resize image'));
-    handle.title = t('Arrastra para cambiar el tamaño', 'Drag to resize');
-    handle.contentEditable = 'false';
-    handle.innerHTML = '<span class="editor-image-resize-mark" aria-hidden="true"></span>';
-    image.before(wrapper);
-    wrapper.append(image, handle);
-  });
-  root.querySelectorAll('.video-embed').forEach((video) => {
-    video.contentEditable = 'false';
-    video.classList.add('editor-media-component', 'editor-video-component');
-    if (!video.querySelector('.editor-image-resize-handle')) {
-      const handle = document.createElement('button');
-      handle.type = 'button';
-      handle.className = 'editor-image-resize-handle';
-      handle.setAttribute('aria-label', t('Cambiar tamaño del video', 'Resize video'));
-      handle.title = t('Arrastra para cambiar el tamaño', 'Drag to resize');
-      handle.contentEditable = 'false';
-      handle.innerHTML = '<span class="editor-image-resize-mark" aria-hidden="true"></span>';
-      video.append(handle);
-    }
-  });
-  normalizeEditorMediaBoundaries(root);
-  root.querySelectorAll('.hint').forEach((block) => {
-    block.removeAttribute('contenteditable');
-    const icon = block.querySelector('.hint-icon');
-    if (icon) icon.contentEditable = 'false';
-    const body = block.querySelector('.hint-body');
-    if (body) body.contentEditable = 'true';
-    block.onclick = (event) => {
-      if (event.target.closest('.hint-body')) return;
-      event.preventDefault();
-      if (!body) return;
-      root.focus();
-      const selection = getSelection(), range = document.createRange();
-      range.selectNodeContents(body);
-      range.collapse(false);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    };
-  });
-  normalizeHintContents(root);
-  root.querySelectorAll('.code-block').forEach((block) => {
-    block.contentEditable = 'false';
-    const code = block.querySelector('pre code');
-    if (code) code.contentEditable = 'true';
-    const heading = block.querySelector('.code-block-heading');
-    if (heading && !heading.querySelector('.editor-code-delete')) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'editor-code-delete';
-      button.title = t('Eliminar bloque de código', 'Delete code block');
-      button.setAttribute('aria-label', button.title);
-      button.contentEditable = 'false';
-      const icon = document.createElement('i');
-      icon.className = 'fa-solid fa-trash';
-      icon.setAttribute('aria-hidden', 'true');
-      button.append(icon);
-      heading.append(button);
-    }
-    block
-      .querySelectorAll('.code-format-label,.code-copy-button')
-      .forEach((control) => (control.contentEditable = 'false'));
-  });
-  root.querySelectorAll('.external-link-card').forEach((card) => {
-    card.contentEditable = 'false';
-    card.querySelectorAll('i').forEach((icon) => (icon.contentEditable = 'false'));
-    card.querySelectorAll('strong,small').forEach((text) => (text.contentEditable = 'true'));
-  });
-  root.querySelectorAll('blockquote').forEach((block) => {
-    block.contentEditable = 'false';
-    block.querySelectorAll('p').forEach((text) => (text.contentEditable = 'true'));
+function stripEditorTableUi(root) {
+  root.querySelectorAll('.editor-table-controls,.table-edge-plus,.table-edit-tools').forEach(node => node.remove());
+  root.querySelectorAll('.editor-table-wrapper').forEach(wrapper => {
+    const table = wrapper.querySelector('table');
+    if (table) wrapper.replaceWith(table);
+    else wrapper.remove();
   });
 }
 function normalizeHintContents(root) {
@@ -6840,9 +5608,17 @@ function leaveInlineFormattingAtCaret(root) {
   }
 }
 function editorContentHtml(content) {
-  const clone = content.cloneNode(true);
+  const instance=window.tinymce?.get(content.id),clone=document.createElement('div');
+  // TinyMCE reconstructs media from its inert editor placeholders here.
+  clone.innerHTML=instance?.initialized?instance.getContent():content.innerHTML;
+  clone.querySelectorAll('[data-wiki-folded]').forEach(node=>{node.removeAttribute('hidden');node.removeAttribute('data-wiki-folded');});
+  clone.querySelectorAll('[data-mce-bogus="all"],[data-wiki-ui],[data-wiki-fold-control]').forEach(node => node.remove());
+  clone.querySelectorAll('.scroll-active').forEach(node => node.classList.remove('scroll-active'));
+  stripEditorTableUi(clone);
+  clone.querySelectorAll('*').forEach(node => { for (const attribute of [...node.attributes]) if (attribute.name.startsWith('data-mce-')) node.removeAttribute(attribute.name); });
   clone.querySelectorAll('.editor-code-delete,.editor-spoiler-delete').forEach((node) => node.remove());
-  clone.querySelectorAll('.wiki-spoiler').forEach((node) => node.removeAttribute('open'));
+  clone.querySelectorAll('details[data-open]').forEach(node=>{if(node.dataset.open==='true')node.setAttribute('open','');else node.removeAttribute('open');});
+  clone.querySelectorAll('.wiki-spoiler:not([data-open])').forEach(node=>node.removeAttribute('open'));
   clone.querySelectorAll('.code-block pre code').forEach((code) => {
     code.textContent = codeBlockText(code);
   });
@@ -6892,6 +5668,8 @@ function editorContentHtml(content) {
 function editorMarkupFromHtml(html) {
   const box = document.createElement('div');
   box.innerHTML = html;
+  box.querySelectorAll('.scroll-active').forEach(node => node.classList.remove('scroll-active'));
+  stripEditorTableUi(box);
   const serialize = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
@@ -6920,6 +5698,7 @@ function editorMarkupFromHtml(html) {
         .filter((child) => !child.matches?.('.editor-image-resize-handle'))
         .map(serialize)
         .join('');
+    if(node.matches?.('[data-callout],.wiki-code-group,.wiki-api,.wiki-card-grid,details[data-open]')) return node.outerHTML;
     if (tag === 'div' && node.classList.contains('code-block')) {
       const language = node.querySelector('.code-format-label')?.dataset.language || 'text',
         code = node.querySelector('pre code') ? codeBlockText(node.querySelector('pre code')) : '';
@@ -7087,7 +5866,7 @@ function editorHtmlFromMarkup(source) {
     let safeHref = '';
     try {
       const url = new URL(href, location.origin);
-      if (['http:', 'https:', 'mailto:'].includes(url.protocol)) safeHref = url.href;
+      if (['http:', 'https:', 'mailto:'].includes(url.protocol)&&(!window.TxWikiBlockSchema||TxWikiBlockSchema.safeHref(href))) safeHref = url.href;
     } catch {}
     return (
       '<a class="external-link-card"' +
@@ -7236,6 +6015,7 @@ function editorHtmlFromMarkup(source) {
       'p',
       'pre',
       's',
+      'section',
       'span',
       'strong',
       'sub',
@@ -7250,6 +6030,8 @@ function editorHtmlFromMarkup(source) {
       'u',
       'ul',
       'input',
+      'time',
+      'kbd',
     ]);
   const copySafe = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.nodeValue || '');
@@ -7268,13 +6050,17 @@ function editorHtmlFromMarkup(source) {
       return fragment;
     }
     const out = document.createElement(tag);
+    if(tag==='time'&&Number.isFinite(Date.parse(node.getAttribute('datetime'))))out.setAttribute('datetime',new Date(node.getAttribute('datetime')).toISOString());
+    if(window.TxWikiBlockSchema) for(const attribute of [...node.attributes]) if(TxWikiBlockSchema.valid(attribute.name,attribute.value))out.setAttribute(attribute.name,attribute.value);
+    if(tag==='details'&&node.dataset.open==='true')out.setAttribute('open','');
+    if(['td','th'].includes(tag))for(const name of ['rowspan','colspan'])if(/^(?:[1-9]\d?|100)$/.test(node.getAttribute(name)||''))out.setAttribute(name,node.getAttribute(name));
     if (node.hasAttribute('class')) out.className = node.getAttribute('class').slice(0, 300);
     if (tag === 'a') {
       const href = node.getAttribute('href') || '';
       if (href) {
         try {
           const url = new URL(href, location.origin);
-          if (['http:', 'https:', 'mailto:'].includes(url.protocol)) out.setAttribute('href', url.href);
+          if (['http:', 'https:', 'mailto:'].includes(url.protocol)&&(!window.TxWikiBlockSchema||TxWikiBlockSchema.safeHref(href))) out.setAttribute('href', url.href);
         } catch {}
       }
       if (node.getAttribute('target') === '_blank') {
@@ -7296,11 +6082,13 @@ function editorHtmlFromMarkup(source) {
     if (tag === 'iframe') {
       try {
         const url = new URL(node.getAttribute('src') || '');
-        if (url.protocol === 'https:' && url.hostname === 'www.youtube-nocookie.com') out.src = url.href;
+        const policy=window.TxWikiEditorSettings?.iframe||{allowedDomains:['www.youtube-nocookie.com']};
+        if (url.protocol === 'https:'&&!url.username&&!url.password&&(!url.port||url.port==='443')&&(policy.mode==='any'||policy.allowedDomains.includes(url.hostname))) out.src = url.href;
       } catch {}
-      for (const key of ['title', 'loading'])
+      for (const key of ['title', 'loading','width','height'])
         if (node.hasAttribute(key)) out.setAttribute(key, node.getAttribute(key).slice(0, 200));
       if (node.hasAttribute('allowfullscreen')) out.setAttribute('allowfullscreen', '');
+      out.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');out.setAttribute('referrerpolicy','no-referrer');
     }
     if (['span', 'p', 'div'].includes(tag) && node.hasAttribute('style')) {
       for (const property of ['color', 'background-color', 'font-family', 'font-style', 'text-align', 'width', 'max-width']) {
@@ -7352,436 +6140,6 @@ function editorHtmlFromMarkup(source) {
   });
   return result;
 }
-function addSourceMarkup(textarea, command) {
-  if (command === 'indent' || command === 'outdent') {
-    const start = textarea.selectionStart, end = textarea.selectionEnd;
-    if (command === 'indent') {
-      const selected = textarea.value.slice(start, end);
-      if (selected) textarea.setRangeText('[indent]' + selected + '[/indent]', start, end, 'select');
-      else {
-        textarea.setRangeText('[indent][/indent]', start, end, 'end');
-        textarea.setSelectionRange(start + 8, start + 8);
-      }
-    } else if (end > start) {
-      const selected = textarea.value.slice(start, end).replace(/^\[indent\]([\s\S]*)\[\/indent\]$/i, '$1');
-      textarea.setRangeText(selected, start, end, 'select');
-    } else {
-      const value = textarea.value, open = value.lastIndexOf('[indent]', start), close = value.indexOf('[/indent]', start);
-      if (open >= 0 && close >= start) {
-        const inner = value.slice(open + 8, close);
-        textarea.setRangeText(inner, open, close + 9, 'end');
-        textarea.setSelectionRange(open + inner.length, open + inner.length);
-      }
-    }
-    textarea.focus();
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  }
-  if (command === 'clear-format') {
-    const start = textarea.selectionStart,
-      end = textarea.selectionEnd,
-      selected = textarea.value.slice(start, end);
-    if (!selected) return;
-    textarea.setRangeText(
-      selected.replace(/\[\/?(?:b|i|u|s|h[1-6]|p|color|mark|font|align)(?:=\"[^\"]*\")?\]/gi, ''),
-      start,
-      end,
-      'select',
-    );
-    textarea.focus();
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    return;
-  }
-  const bracket =
-    /^(color=\"#?[0-9a-f]{3,8}"|mark="#?[0-9a-f]{3,8}"|font="(?:Arial|Courier New|Georgia|Lucida Sans Unicode|Tahoma|Times New Roman|Trebuchet MS|Verdana)"|align="(?:left|center|right|justify)")$/i.exec(
-      command,
-    );
-  if (bracket) {
-    const start = textarea.selectionStart,
-      end = textarea.selectionEnd,
-      selected = textarea.value.slice(start, end) || t('texto', 'text'),
-      tag = bracket[1].split('=')[0];
-    textarea.setRangeText('[' + bracket[1] + ']' + selected + '[/' + tag + ']', start, end, 'select');
-    textarea.focus();
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    return;
-  }
-  if (['insertOrderedList', 'insertUnorderedList', 'check', 'quote'].includes(command)) {
-    const start = textarea.selectionStart,
-      end = textarea.selectionEnd,
-      selected = textarea.value.slice(start, end) || t('texto', 'text'),
-      prefix =
-        command === 'insertOrderedList'
-          ? '1. '
-          : command === 'insertUnorderedList'
-            ? '- '
-            : command === 'check'
-              ? '- [ ] '
-              : command === 'quote'
-                ? '> '
-                : '',
-      value = selected
-        .split(/\r?\n/)
-        .map((line) => prefix + line)
-        .join('\n');
-    textarea.setRangeText(value, start, end, 'end');
-    textarea.focus();
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  }
-  if (command === 'unlink') {
-    const start = textarea.selectionStart,
-      end = textarea.selectionEnd,
-      selected = textarea.value.slice(start, end);
-    if (selected) {
-      textarea.setRangeText(
-        selected.replace(/\[link=(https?:\/\/[^\]]+)\]([\s\S]*?)\[\/link\]/gi, '$2'),
-        start,
-        end,
-        'select',
-      );
-      textarea.dispatchEvent(new Event('input', { bubbles: true }));
-      return true;
-    }
-    return false;
-  }
-  if (command === 'inlineCode') {
-    const start = textarea.selectionStart,
-      end = textarea.selectionEnd,
-      selected = textarea.value.slice(start, end) || t('codigo', 'code');
-    textarea.setRangeText('`' + selected + '`', start, end, 'end');
-    textarea.focus();
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  }
-  const map = { bold: 'b', italic: 'i', underline: 'u', strike: 's' };
-  const tag = map[command] || (/^(?:p|h[1-6])$/.test(command) ? command : null);
-  if (!tag) return false;
-  const start = textarea.selectionStart,
-    end = textarea.selectionEnd,
-    selected = textarea.value.slice(start, end);
-  textarea.setRangeText(`[${tag}]${selected}[/${tag}]`, start, end, 'select');
-  textarea.focus();
-  textarea.dispatchEvent(new Event('input', { bubbles: true }));
-  return true;
-}
-async function promptSpoilerTitle(value = '') {
-  const result = await settledSweetAlert({
-    title: t('Texto visible del spoiler', 'Visible spoiler text'),
-    html: '<div class="editor-swal-fields"><input class="swal2-input" data-spoiler-title type="text" aria-label="' +
-      esc(t('Texto visible del spoiler', 'Visible spoiler text')) +
-      '"></div>',
-    showCancelButton: true,
-    buttonsStyling: false,
-    customClass: {
-      popup: 'wiki-swal-popup editor-swal-popup',
-      title: 'wiki-swal-title',
-      htmlContainer: 'wiki-swal-body',
-      confirmButton: 'primary-button',
-      cancelButton: 'secondary-button',
-    },
-    confirmButtonText: t('Guardar', 'Save'),
-    cancelButtonText: t('Cancelar', 'Cancel'),
-    focusConfirm: false,
-    willOpen: (popup) => {
-      const input = popup.querySelector('[data-spoiler-title]');
-      if (!input) throw new Error('Spoiler title field was not found.');
-      input.value = value;
-      input.focus();
-    },
-    preConfirm: () => {
-      const input = Swal.getPopup().querySelector('[data-spoiler-title]');
-      const title = input?.value.trim();
-      if (!title) {
-        Swal.showValidationMessage(t('Escribe un texto visible.', 'Enter visible text.'));
-        return false;
-      }
-      return title;
-    },
-  });
-  return result.isConfirmed ? result.value.trim() : null;
-}
-async function runEditorCommand(command, content) {
-  const source = content.parentElement.querySelector('.editor-source'),
-    initialSelection = getSelection(),
-    savedEditorRange =
-      initialSelection?.rangeCount && content.contains(initialSelection.anchorNode)
-        ? initialSelection.getRangeAt(0).cloneRange()
-        : null;
-  if (source && !source.hidden && addSourceMarkup(source, command)) return;
-  content.focus();
-  if (command === 'italic') {
-    const selection = getSelection();
-    if (selection?.rangeCount && !selection.isCollapsed && content.contains(selection.anchorNode) && content.contains(selection.focusNode)) {
-      const range = selection.getRangeAt(0), anchor = selection.anchorNode.nodeType === Node.ELEMENT_NODE ? selection.anchorNode : selection.anchorNode.parentElement, isItalic = getComputedStyle(anchor).fontStyle === 'italic', wrapper = document.createElement(isItalic ? 'span' : 'em');
-      if (isItalic) wrapper.style.fontStyle = 'normal';
-      wrapper.append(range.extractContents());
-      range.insertNode(wrapper);
-      const selected = document.createRange();
-      selected.selectNodeContents(wrapper);
-      selection.removeAllRanges();
-      selection.addRange(selected);
-      content.dispatchEvent(new Event('input', { bubbles: true }));
-      return;
-    }
-    document.execCommand('styleWithCSS', false, false);
-    document.execCommand('italic', false, null);
-    return;
-  }
-  if (['bold', 'underline', 'insertUnorderedList', 'insertOrderedList'].includes(command)) {
-    document.execCommand('styleWithCSS', false, false);
-    document.execCommand(command, false, null);
-    return;
-  }
-  if (/^h[1-6]$/.test(command)) {
-    document.execCommand('formatBlock', false, command);
-    return;
-  }
-  const insert = (html) => {
-      if (source && !source.hidden) {
-        source.setRangeText(editorMarkupFromHtml(html), source.selectionStart, source.selectionEnd, 'end');
-        source.focus();
-        source.dispatchEvent(new Event('input', { bubbles: true }));
-        return;
-      }
-      content.focus();
-      if (savedEditorRange) {
-        const selection = getSelection();
-        selection.removeAllRanges();
-        selection.addRange(savedEditorRange);
-      }
-      document.execCommand('insertHTML', false, html);
-      prepareEditorWidgets(content);
-    },
-    modal = async ({ title, fields, validate }) => {
-      const result = await settledSweetAlert({
-        position: fields.includes('data-editor-field="language"') ? 'top' : 'center',
-        title,
-        html: `<div class="editor-swal-fields">${fields}</div>`,
-        showCancelButton: true,
-        buttonsStyling: false,
-        customClass: {
-          popup: 'wiki-swal-popup editor-swal-popup',
-          title: 'wiki-swal-title',
-          htmlContainer: 'wiki-swal-body',
-          confirmButton: 'primary-button',
-          cancelButton: 'secondary-button',
-        },
-        confirmButtonText: t('Insertar', 'Insert'),
-        cancelButtonText: t('Cancelar', 'Cancel'),
-        focusConfirm: false,
-        willOpen: (popup) => {
-          const select = popup.querySelector('select[data-editor-field="language"]');
-          if (!select) return;
-          const wrapper = document.createElement('div'), trigger = document.createElement('button'), list = document.createElement('div');
-          wrapper.className = 'editor-swal-select';
-          trigger.type = 'button';
-          trigger.className = 'editor-swal-select-trigger';
-          trigger.setAttribute('aria-haspopup', 'listbox');
-          trigger.setAttribute('aria-expanded', 'false');
-          list.className = 'editor-swal-select-list';
-          list.setAttribute('role', 'listbox');
-          list.hidden = true;
-          const syncTrigger = () => {
-            const option = select.options[select.selectedIndex];
-            trigger.innerHTML = `<span>${esc(option?.textContent || '')}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>`;
-            [...list.children].forEach((item) => item.setAttribute('aria-selected', String(item.dataset.value === select.value)));
-          };
-          [...select.options].forEach((option) => {
-            const item = document.createElement('button');
-            item.type = 'button';
-            item.className = 'editor-swal-select-option';
-            item.dataset.value = option.value;
-            item.setAttribute('role', 'option');
-            item.textContent = option.textContent;
-            item.onclick = () => {
-              select.value = option.value;
-              select.dispatchEvent(new Event('change', { bubbles: true }));
-              syncTrigger();
-              list.hidden = true;
-              trigger.setAttribute('aria-expanded', 'false');
-              trigger.focus();
-            };
-            list.append(item);
-          });
-          trigger.onclick = () => {
-            const opening = list.hidden;
-            const rect = trigger.getBoundingClientRect(), maxHeight = Math.min(window.innerHeight * 0.44, 320);
-            wrapper.classList.toggle('opens-up', opening && window.innerHeight - rect.bottom < maxHeight && rect.top > maxHeight);
-            list.hidden = !opening;
-            trigger.setAttribute('aria-expanded', String(opening));
-            if (opening) list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-          };
-          select.classList.add('editor-swal-native-select');
-          select.after(wrapper);
-          wrapper.append(trigger, list);
-          syncTrigger();
-          popup.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && !list.hidden) {
-              list.hidden = true;
-              trigger.setAttribute('aria-expanded', 'false');
-              trigger.focus();
-              event.stopPropagation();
-            }
-          });
-        },
-        preConfirm: () => {
-          const data = Object.fromEntries(
-            [...Swal.getPopup().querySelectorAll('[data-editor-field]')].map((el) => [
-              el.dataset.editorField,
-              el.type === 'checkbox' ? el.checked : el.value.trim(),
-            ]),
-          );
-          const error = validate(data);
-          if (error) {
-            Swal.showValidationMessage(error);
-            return false;
-          }
-          return data;
-        },
-      });
-      return result.isConfirmed ? result.value : null;
-    };
-  const safeUrl = (value) => {
-    try {
-      const url = new URL(value);
-      return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
-    } catch {
-      return null;
-    }
-  };
-  if (command === 'spoiler') {
-    const title = await promptSpoilerTitle();
-    if (title !== null) insert('<details class="wiki-spoiler"><summary><i class="spoiler-icon fa-solid fa-eye-slash"></i><span class="spoiler-title">' +
-      esc(title) + '</span></summary><div class="spoiler-body"><p><br></p></div></details><p><br></p>');
-  } else if (command === 'check') insert('<p><input type="checkbox" disabled> Tarea pendiente</p>');
-  else if (command === 'inlineCode') {
-    const selection = getSelection(),
-      selected = selection && content.contains(selection.anchorNode) ? selection.toString() : '';
-    document.execCommand('insertText', false, '`' + (selected || t('codigo', 'code')) + '`');
-  } else if (command === 'code') {
-    const fields = `<label>${t('Formato del código', 'Code format')}<select class="swal2-input" data-editor-field="language">${codeLanguages.map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>`;
-    const data = await modal({
-      title: t('Insertar bloque de código', 'Insert code block'),
-      fields,
-      validate: () => null,
-    });
-    if (data) {
-      const label = codeLanguages.find(([id]) => id === data.language)?.[1] || 'Texto Plano';
-      insert(
-        `<div class="code-block"><div class="code-block-heading"><span class="code-format-label" contenteditable="false" data-language="${data.language}">${label}</span><span class="code-copy-button" data-copy-code="true" title="${t('Copiar código', 'Copy code')}" aria-label="${t('Copiar código', 'Copy code')}"><i class="fa-regular fa-copy"></i></span></div><pre><code class="language-${data.language}">${t('Escribe aquí', 'Write here')}</code></pre></div><p><br></p>`,
-      );
-    }
-  } else if (command === 'link' || command === 'image') {
-    const image = command === 'image',
-      fields = `<label>${image ? t('URL de la imagen', 'Image URL') : t('Dirección del enlace', 'Link URL')}<input class="swal2-input" data-editor-field="url" type="url" placeholder="https://" required></label>${image ? `<label>${t('Texto alternativo', 'Alternative text')}<input class="swal2-input" data-editor-field="alt" maxlength="300"></label>` : `<label class="editor-toggle"><input data-editor-field="newTab" type="checkbox" checked> ${t('Redireccionar en nueva pestaña', 'Open in a new tab')}</label>`}`;
-    const data = await modal({
-      title: image
-        ? t('Insertar imagen por URL', 'Insert image by URL')
-        : t('Insertar enlace', 'Insert link'),
-      fields: image ? fields : fields.replace(
-        '<label class="editor-toggle">',
-        `<label>${t('Texto para reemplazar (opcional)', 'Replacement text (optional)')}<input class="swal2-input" data-editor-field="text" maxlength="500" placeholder="${t('Deja vacío para conservar el texto seleccionado', 'Leave empty to keep the selected text')}"></label><label class="editor-toggle">`,
-      ),
-      validate: (d) =>
-        safeUrl(d.url)
-          ? null
-          : t('Ingresa una URL válida con http:// o https://.', 'Enter a valid http:// or https:// URL.'),
-    });
-    if (data) {
-      const url = safeUrl(data.url);
-      if (image) insert(`<img src="${esc(url)}" alt="${esc(data.alt)}">`);
-      else {
-        const selectedText = savedEditorRange?.toString() || '', linkText = data.text || selectedText || url;
-        insert(`<a href="${esc(url)}" ${data.newTab ? 'target="_blank" rel="noopener noreferrer"' : ''}>${esc(linkText)}</a>`);
-      }
-    }
-  } else if (command === 'youtube') {
-    const data = await modal({
-      title: t('Insertar video de YouTube', 'Insert YouTube video'),
-      fields: `<label>${t('URL de YouTube', 'YouTube URL')}<input class="swal2-input" data-editor-field="url" type="url" placeholder="https://www.youtube.com/watch?v=..." required></label>`,
-      validate: (d) =>
-        /(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?v=|embed\/))([\w-]{11})/.test(d.url)
-          ? null
-          : t('El enlace de YouTube no parece válido.', 'That YouTube link is invalid.'),
-    });
-    if (data) {
-      const id = data.url.match(
-        /(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?v=|embed\/))([\w-]{11})/,
-      )[1];
-      content.focus();
-      if (savedEditorRange) {
-        const selection = getSelection();
-        selection.removeAllRanges();
-        selection.addRange(savedEditorRange);
-      }
-      insertAtomicEditorComponent(content,
-        `<div class="video-embed"><iframe src="https://www.youtube-nocookie.com/embed/${id}" title="YouTube video" loading="lazy" allowfullscreen></iframe></div>`);
-    }
-  } else if (command.startsWith('hint-')) {
-    const type = command.slice(5),
-      labelEs = { info: 'Información', success: 'Éxito', warning: 'Advertencia', error: 'Error' }[type],
-      label = t(labelEs, { info: 'Info', success: 'Success', warning: 'Warning', error: 'Error' }[type]),
-      icon = {
-        info: 'fa-circle-info',
-        success: 'fa-circle-check',
-        warning: 'fa-triangle-exclamation',
-        error: 'fa-circle-exclamation',
-      }[type];
-    insert(
-      `<div class="hint ${type}"><i class="fa-solid ${icon} hint-icon" contenteditable="false" aria-hidden="true"></i><div class="hint-body" contenteditable="true"><strong>${label}:</strong> ${t('Escribe el mensaje aquí.', 'Write your message here.')}</div></div><p><br></p>`,
-    );
-    const hintBody = source?.hidden ? [...content.querySelectorAll('.hint')].at(-1)?.querySelector('.hint-body') : null;
-    if (hintBody) {
-      content.focus();
-      const range = document.createRange(), activeSelection = getSelection();
-      range.selectNodeContents(hintBody);
-      range.collapse(false);
-      activeSelection.removeAllRanges();
-      activeSelection.addRange(range);
-    }
-  } else if (command === 'external-card') {
-    const data = await modal({
-      title: t('Insertar enlace externo', 'Insert external link'),
-      fields: `<label>${t('Título', 'Title')}<input class="swal2-input" data-editor-field="title" maxlength="120" required></label><label>${t('Descripción (opcional)', 'Description (optional)')}<textarea class="swal2-textarea" data-editor-field="description" maxlength="500"></textarea></label><label>${t('Enlace', 'Link')}<input class="swal2-input" data-editor-field="url" type="url" placeholder="https://" required></label><label class="editor-toggle"><input data-editor-field="newTab" type="checkbox" checked> ${t('Redireccionar en nueva pestaña', 'Open in a new tab')}</label>`,
-      validate: (d) =>
-        !d.title
-          ? t('El título es obligatorio.', 'Title is required.')
-          : safeUrl(d.url)
-            ? null
-            : t('Ingresa una URL válida con http:// o https://.', 'Enter a valid http:// or https:// URL.'),
-    });
-    if (data) {
-      const url = safeUrl(data.url);
-      insert(
-        `<a class="external-link-card" href="${esc(url)}" ${data.newTab ? 'target="_blank" rel="noopener noreferrer"' : ''}><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i><span><strong>${esc(data.title)}</strong>${data.description ? `<small>${esc(data.description)}</small>` : ''}</span></a><p><br></p>`,
-      );
-    }
-  } else if (command === 'quote')
-    insert(
-      '<blockquote class="wiki-quote"><p>' +
-        t('Escribe la cita aquí.', 'Write the quote here.') +
-        '</p></blockquote><p><br></p>',
-    );
-  else if (command === 'table') {
-    const data = await modal({
-      title: t('Crear tabla', 'Create table'),
-      fields: `<label>${t('Filas', 'Rows')}<input class="swal2-input" data-editor-field="rows" type="number" min="1" max="30" value="2"></label><label>${t('Columnas', 'Columns')}<input class="swal2-input" data-editor-field="columns" type="number" min="1" max="12" value="2"></label>`,
-      validate: (d) =>
-        Number(d.rows) >= 1 && Number(d.rows) <= 30 && Number(d.columns) >= 1 && Number(d.columns) <= 12
-          ? null
-          : t('Usa de 1 a 30 filas y de 1 a 12 columnas.', 'Choose 1–30 rows and 1–12 columns.'),
-    });
-    if (data) {
-      const rows = Number(data.rows),
-        cols = Number(data.columns);
-      insert(
-        `<table><thead><tr>${Array.from({ length: cols }, () => '<th>Encabezado</th>').join('')}</tr></thead><tbody>${Array.from({ length: Math.max(0, rows - 1) }, () => `<tr>${Array.from({ length: cols }, () => '<td>Contenido</td>').join('')}</tr>`).join('')}</tbody></table><p><br></p>`,
-      );
-    }
-  }
-  state.dirty = true;
-}
 async function categoriesTab(root) {
   const spaces = state.config.spaces || [],
     spaceOptions = spaces
@@ -7802,9 +6160,9 @@ async function categoriesTab(root) {
     c.names[state.lang.split('-')[0]] ||
     Object.values(c.names)[0] ||
     t('Categoría', 'Category');
-  root.innerHTML = `<section class="admin-section workspace-selector-section"><div><h2>${t('Espacio de trabajo', 'Working space')}</h2><p>${t('Elige el espacio cuyas categorías quieres administrar.', 'Choose the space whose categories you want to manage.')}</p></div><label class="workspace-select-label"><span class="admin-label">${t('Espacio de documentación', 'Documentation space')}</span><select class="settings-input" id="categoriesSpaceSelect">${spaceOptions}</select></label></section><section class="admin-section category-manager-section"><div class="section-heading"><div><h2>${t('Categorías de navegación', 'Navigation categories')}</h2><p>${t('Organiza las secciones de este espacio. Arrastra para cambiar el orden.', 'Organize this space. Drag categories to change their order.')}</p></div><span class="category-count">${state.categories.length}</span></div><div id="categoryRows" class="category-rows">${state.categories.map((category, index) => `<div class="category-row" draggable="true" data-category-id="${category.id}"><button type="button" class="drag-handle" aria-label="${t('Arrastrar categoría', 'Drag category')}" title="${t('Arrastrar para ordenar', 'Drag to reorder')}"><i class="fa-solid fa-grip-vertical"></i></button><span class="category-order">${String(index + 1).padStart(2, '0')}</span><span class="category-icon-preview">${pageIconMarkup(category.icon)}</span><strong>${esc(categoryLabel(category))}</strong><span class="category-parent-label">${category.parent_id ? esc(categoryLabel(state.categories.find((item) => Number(item.id) === Number(category.parent_id)) || { names: {} })) : t('Principal', 'Root')}</span><button class="icon-button edit-category" data-id="${category.id}" title="${t('Editar', 'Edit')}"><i class="fa-solid fa-pen"></i></button><button class="icon-button remove-category" data-id="${category.id}" title="${t('Eliminar', 'Delete')}"><i class="fa-solid fa-trash"></i></button></div>`).join('') || `<div class="empty-state">${t('Todavía no hay categorías.', 'No categories yet.')}</div>`}</div><div class="category-create-panel"><h3>${t('Añadir categoría', 'Add category')}</h3><div class="category-name-editor"><label><span class="admin-label">${t('Idioma', 'Language')}</span><select class="settings-input" id="newCategoryLanguage">${languageOptions}</select></label><label><span class="admin-label">${t('Nombre de categoría', 'Category name')}</span><input class="settings-input" id="newCategoryName" maxlength="120" placeholder="${t('Por ejemplo: Guía', 'For example: Guide')}"></label></div><div class="category-fields-grid">${brandFields('categoryBrand', 'fa-solid fa-folder', 'fa-solid fa-folder')}<label><span class="admin-label">${t('Categoría principal', 'Parent category')}</span><select id="categoryParent" class="settings-input"><option value="">${t('Ninguna', 'None')}</option>${state.categories.map((category) => `<option value="${category.id}">${esc(categoryLabel(category))}</option>`).join('')}</select></label></div><label class="category-open-default"><input id="categoryOpen" type="checkbox" checked> ${t('Mantener abierta la subcategoría al ingresar a la página', 'Keep the subcategory expanded when opening the page')}</label></div></section>`;
+  root.innerHTML = `<section class="admin-section workspace-selector-section"><div><h2>${t('Espacio de trabajo', 'Working space')}</h2><p>${t('Elige el espacio cuyas categorías quieres administrar.', 'Choose the space whose categories you want to manage.')}</p></div><label class="workspace-select-label"><span class="admin-label">${t('Espacio de documentación', 'Documentation space')}</span><select class="settings-input" id="categoriesSpaceSelect">${spaceOptions}</select></label></section><section class="admin-section category-manager-section"><div class="section-heading"><div><h2>${t('Categorías de navegación', 'Navigation categories')}</h2><p>${t('Organiza las secciones de este espacio. Arrastra para cambiar el orden.', 'Organize this space. Drag categories to change their order.')}</p></div><span class="category-count">${state.categories.length}</span></div><div id="categoryRows" class="category-rows">${state.categories.map((category, index) => `<div class="category-row" draggable="true" data-category-id="${category.id}"><button type="button" class="drag-handle" aria-label="${t('Arrastrar categoría', 'Drag category')}" title="${t('Arrastrar para ordenar', 'Drag to reorder')}"><i class="fa-solid fa-grip-vertical"></i></button><span class="category-order">${String(index + 1).padStart(2, '0')}</span><span class="category-icon-preview">${pageIconMarkup(category.icon)}</span><strong>${esc(categoryLabel(category))}</strong><span class="category-parent-label">${category.parent_id ? esc(categoryLabel(state.categories.find((item) => Number(item.id) === Number(category.parent_id)) || { names: {} })) : t('Principal', 'Root')}</span><button class="icon-button edit-category" data-id="${category.id}" title="${t('Editar', 'Edit')}"><i class="fa-solid fa-pen"></i></button><button class="icon-button remove-category" data-id="${category.id}" title="${t('Eliminar', 'Delete')}"><i class="fa-solid fa-trash"></i></button></div>`).join('') || `<div class="empty-state">${t('Todavía no hay categorías.', 'No categories yet.')}</div>`}</div><div class="category-create-panel"><h3>${t('Añadir categoría', 'Add category')}</h3><div class="category-name-editor"><label><span class="admin-label">${t('Idioma', 'Language')}</span><select class="settings-input" id="newCategoryLanguage">${languageOptions}</select></label><label><span class="admin-label">${t('Nombre de categoría', 'Category name')}</span><input class="settings-input" id="newCategoryName" maxlength="120" placeholder="${t('Por ejemplo: Guía', 'For example: Guide')}"></label></div><div class="category-fields-grid">${brandFields('categoryBrand', 'fa-solid fa-folder', 'fa-solid fa-folder')}<label><span class="admin-label">${t('Categoría principal', 'Parent category')}</span><select id="categoryParent" class="settings-input"><option value="">${t('Ninguna', 'None')}</option>${state.categories.map((category) => `<option value="${category.id}">${esc(categoryLabel(category))}</option>`).join('')}</select></label></div><label class="category-open-default"><input id="categoryOpen" type="checkbox" role="switch" checked> ${t('Mantener abierta la subcategoría al ingresar a la página', 'Keep the subcategory expanded when opening the page')}</label></div></section>`;
   const categoryCreatePanel = $('.category-create-panel', root);
-  categoryCreatePanel.classList.add('category-create-dialog');
+  categoryCreatePanel.className = 'category-create-dialog navigation-modal';
   const categoryCreateMarkup = categoryCreatePanel.outerHTML;
   categoryCreatePanel.remove();
   const addCategoryButton = document.createElement('button');
@@ -7839,38 +6197,38 @@ async function categoriesTab(root) {
       html: categoryCreateMarkup,
       showCancelButton: true,
       showLoaderOnConfirm: true,
-      allowOutsideClick: () => !Swal.isLoading(),
-      allowEscapeKey: () => !Swal.isLoading(),
+      allowOutsideClick: () => !TxDialog.isLoading(),
+      allowEscapeKey: () => !TxDialog.isLoading(),
       confirmButtonText: category ? t('Guardar', 'Save') : t('Crear categoría', 'Create category'),
       cancelButtonText: t('Cancelar', 'Cancel'),
       reverseButtons: true,
       buttonsStyling: false,
       customClass: {
-        popup: 'wiki-swal-popup category-create-popup',
-        title: 'wiki-swal-title',
-        htmlContainer: 'wiki-swal-body',
+        popup: 'wiki-dialog-popup category-create-popup',
+        title: 'wiki-dialog-title',
+        htmlContainer: 'wiki-dialog-body',
         confirmButton: 'primary-button',
         cancelButton: 'secondary-button',
       },
       focusConfirm: false,
       willOpen: () => {
-        const form = Swal.getHtmlContainer(),
+        const form = TxDialog.getHtmlContainer(),
           language = $('#newCategoryLanguage', form),
           name = $('#newCategoryName', form),
           parent = $('#categoryParent', form);
         $('h3', form).remove();
         $('#categoryBrandFields', form).outerHTML = brandFields('categoryBrand', category?.icon || 'fa-solid fa-folder', 'fa-solid fa-folder');
-        brand = bindBrandFields(form, 'categoryBrand', { onChange: () => Swal.resetValidationMessage() });
+        brand = bindBrandFields(form, 'categoryBrand', { onChange: () => TxDialog.resetValidationMessage() });
         language.dataset.current = language.value;
         name.value = names[language.value] || '';
         language.onchange = () => {
           names[language.dataset.current] = name.value.trim();
           language.dataset.current = language.value;
           name.value = names[language.value] || '';
-          Swal.resetValidationMessage();
+          TxDialog.resetValidationMessage();
         };
-        name.oninput = () => Swal.resetValidationMessage();
-        parent.onchange = () => Swal.resetValidationMessage();
+        name.oninput = () => TxDialog.resetValidationMessage();
+        parent.onchange = () => TxDialog.resetValidationMessage();
         if (category) {
           parent.querySelector(`option[value="${category.id}"]`)?.remove();
           parent.value = category.parent_id || '';
@@ -7879,16 +6237,16 @@ async function categoriesTab(root) {
         name.focus();
       },
       preConfirm: async () => {
-        const form = Swal.getHtmlContainer(),
+        const form = TxDialog.getHtmlContainer(),
           language = $('#newCategoryLanguage', form),
           name = $('#newCategoryName', form);
         names[language.value] = name.value.trim();
         if (langs.some((lang) => !names[lang])) {
-          Swal.showValidationMessage(t('Completa el nombre de la categoría en todos los idiomas activos.', 'Enter the category name in every active language.'));
+          TxDialog.showValidationMessage(t('Completa el nombre de la categoría en todos los idiomas activos.', 'Enter the category name in every active language.'));
           return false;
         }
         if (!brand.valid()) {
-          Swal.showValidationMessage(t('Selecciona un ícono válido o sube una imagen para la categoría.', 'Select a valid icon or upload an image for the category.'));
+          TxDialog.showValidationMessage(t('Selecciona un ícono válido o sube una imagen para la categoría.', 'Select a valid icon or upload an image for the category.'));
           return false;
         }
         try {
@@ -7903,7 +6261,7 @@ async function categoriesTab(root) {
           });
           return true;
         } catch (error) {
-          Swal.showValidationMessage(esc(userErrorText(error)));
+          TxDialog.showValidationMessage(esc(userErrorText(error)));
           return false;
         }
       },
@@ -7917,7 +6275,7 @@ async function categoriesTab(root) {
   $$('.remove-category', root).forEach(
     (button) =>
       (button.onclick = async () => {
-        const choice = await settledSweetAlert({
+        const choice = await settledDialog({
           icon: 'warning',
           title: t('¿Eliminar esta categoría?', 'Delete this category?'),
           text: t(
@@ -7929,15 +6287,15 @@ async function categoriesTab(root) {
           cancelButtonText: t('Cancelar', 'Cancel'),
           reverseButtons: true,
           showLoaderOnConfirm: true,
-          allowOutsideClick: () => !Swal.isLoading(), allowEscapeKey: () => !Swal.isLoading(),
+          allowOutsideClick: () => !TxDialog.isLoading(), allowEscapeKey: () => !TxDialog.isLoading(),
           preConfirm: async () => {
             try { await api('/api/admin/categories/' + button.dataset.id, { method: 'DELETE' }); return true; }
-            catch (error) { Swal.showValidationMessage(esc(userErrorText(error))); return false; }
+            catch (error) { TxDialog.showValidationMessage(esc(userErrorText(error))); return false; }
           },
           buttonsStyling: false,
           customClass: {
-            popup: 'wiki-swal-popup',
-            title: 'wiki-swal-title',
+            popup: 'wiki-dialog-popup',
+            title: 'wiki-dialog-title',
             confirmButton: 'danger-button',
             cancelButton: 'secondary-button',
           },
@@ -8148,13 +6506,15 @@ async function render(knownMe = null) {
   }
   if (info.page === 'admin') {
     if (can('admin.view')) {
+      if (!info.tab || info.invalid) { setView('articleWrap'); state.pages = []; await loadPage('__invalid_admin_route__'); return; }
       state.adminTab = info.tab;
-      await adminView(info.tab, { replaceUrl: true });
+      await adminView(info.tab, { replaceUrl: true, editor: info.editor });
       return;
     }
     authForm('login');
     return;
   }
+  const publicUrl=new URL(location.href);if(['edit','settings','view'].includes(publicUrl.searchParams.get('tab'))){publicUrl.searchParams.delete('tab');publicUrl.searchParams.delete('new');history.replaceState({},'',publicUrl.pathname+publicUrl.search);}
   setView('articleWrap');
   await loadWiki();
 }
@@ -8264,7 +6624,7 @@ $('#searchInput').oninput = (e) => {
     renderSearchSuggestions(value);
   }, 140);
 };
-$('#searchInput').onkeydown = (e) => {
+$('#searchInput').onkeydown = async (e) => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     if ($('#searchSuggestions').hidden) return;
     if (!searchMatches.length) return;
@@ -8277,9 +6637,15 @@ $('#searchInput').onkeydown = (e) => {
       if (index === searchSelection) item.scrollIntoView({ block: 'nearest' });
     });
     $('#searchInput').setAttribute('aria-activedescendant', `search-option-${searchSelection}`);
-  } else if (e.key === 'Enter' && !$('#searchSuggestions').hidden && searchMatches.length) {
+  } else if (e.key === 'Enter' && !$('#searchSuggestions').hidden) {
     e.preventDefault();
-    const match = searchMatches[searchSelection >= 0 ? searchSelection : 0];
+    clearTimeout(searchDebounceTimer);
+    const query = e.target.value, tag = searchTag;
+    const selectedSlug = searchMatches[searchSelection]?.page.slug;
+    // A debounce or network response can replace results between ArrowDown
+    // and Enter. Resolve the current query before choosing a destination.
+    if (!(await renderSearchSuggestions(query)) || !$('#searchDialog').open || $('#searchInput').value !== query || searchTag !== tag) return;
+    const match = searchMatches.find(item=>item.page.slug===selectedSlug) || searchMatches[0];
     if (match) navigateToPage(match.page.slug);
   } else if (e.key === 'Escape') {
     $('#searchSuggestions').hidden = true;
@@ -8315,7 +6681,12 @@ $('#mobileDocsSearch').onclick = () => {
 };
 $('#closeSidebar').onclick = closeMobileNav;
 $('#mobileShade').onclick = closeMobileNav;
-window.addEventListener('popstate', () => {
+window.addEventListener('popstate', async () => {
+  if (state.dirty && document.body.classList.contains('wiki-editing') && !(await confirmUnsaved())) {
+    history.pushState({}, '', state.editorUrl);
+    return;
+  }
+  if (TxDialog.getPopup()) await TxDialog.close();
   showLoading();
   render().finally(hideLoading);
 });
@@ -8377,6 +6748,7 @@ function ensureArticleSearch() {
   $('.search-box').append(trigger); return dialog;
 }
 window.addEventListener('resize', syncPublicSidebarAccessibility);
+window.addEventListener('resize', syncPublicColumns);
 ensureArticleSearch();
 $('#mobileDocsSearch').onclick = () => openArticleSearch();
 

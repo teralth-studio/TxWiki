@@ -21,36 +21,36 @@
     brand.prepend(mark);
     $('strong', brand).textContent = username;
   }
-  async function adminConnections(root, { api, t, esc, Swal, notify }) {
+  async function adminConnections(root, { api, t, esc, TxDialog, notify }) {
     const result = await api('/api/admin/connections');
     root.innerHTML = `<section class="admin-section"><div class="section-heading"><div><h2>${t('Lista de conexiones', 'Connection list')}</h2><p>${t('Configura los proveedores disponibles para vincular e iniciar sesión.', 'Configure providers for account linking and sign-in.')}</p></div><button class="primary-button" id="addConnection">${t('Añadir conexión', 'Add connection')}</button></div><div id="connectionRows">${result.connections.map(item => `<div class="profile-connection-row"><strong><i class="${icons[item.provider]}" aria-hidden="true"></i> ${esc(result.providers.find(provider => provider.provider === item.provider)?.name || item.provider)}</strong><div><button class="secondary-button" data-edit-connection="${esc(item.provider)}">${t('Editar', 'Edit')}</button> <button class="danger-button" data-delete-connection="${esc(item.provider)}">${t('Eliminar', 'Delete')}</button></div></div>`).join('') || `<p>${t('No hay conexiones configuradas.', 'No connections configured.')}</p>`}</div></section>`;
     const edit = async existing => {
       const available = existing ? result.providers.filter(item => item.provider === existing.provider) : result.providers.filter(item => !result.connections.some(connection => connection.provider === item.provider));
       if (!available.length) return notify({ icon: 'info', title: t('Todos los proveedores están configurados.', 'All providers are configured.') });
-      const response = await Swal.fire({
+      const response = await TxDialog.fire({
         title: existing ? t('Editar conexión', 'Edit connection') : t('Añadir conexión', 'Add connection'),
         html: `<div class="profile-dialog-form"><label>${t('Proveedor', 'Provider')}<select id="connectionProvider">${available.map(item => `<option value="${item.provider}">${esc(item.name)}</option>`).join('')}</select></label><label>Client ID<input id="connectionClient" maxlength="255" value="${esc(existing?.clientId || '')}" autocomplete="off"></label><label>Client Secret<input id="connectionSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="${existing ? t('Dejar vacío para conservar', 'Leave blank to keep current secret') : ''}"></label><label>Redirect URI<input id="connectionRedirect" readonly></label><p>${t('Registra esta URL exacta en la consola del proveedor. Los secretos guardados nunca se muestran.', 'Register this exact URL in the provider console. Saved secrets are never displayed.')}</p></div>`,
         showCancelButton: true, confirmButtonText: t('Guardar cambios', 'Save changes'), cancelButtonText: t('Cancelar', 'Cancel'), focusConfirm: false,
-        willOpen: () => { const popup = Swal.getPopup(); const update = () => { $('#connectionRedirect', popup).value = available.find(item => item.provider === $('#connectionProvider', popup).value).redirectUri; }; $('#connectionProvider', popup).onchange = update; update(); },
+        willOpen: () => { const popup = TxDialog.getPopup(); const update = () => { $('#connectionRedirect', popup).value = available.find(item => item.provider === $('#connectionProvider', popup).value).redirectUri; }; $('#connectionProvider', popup).onchange = update; update(); },
         preConfirm: async () => {
-          const popup = Swal.getPopup(), provider = $('#connectionProvider', popup).value;
+          const popup = TxDialog.getPopup(), provider = $('#connectionProvider', popup).value;
           try { await api(`/api/admin/connections/${provider}`, { method: 'PUT', body: JSON.stringify({ clientId: $('#connectionClient', popup).value, clientSecret: $('#connectionSecret', popup).value, redirectUri: $('#connectionRedirect', popup).value }) }); return true; }
-          catch (error) { Swal.showValidationMessage(esc(error.message)); return false; }
+          catch (error) { TxDialog.showValidationMessage(esc(error.message)); return false; }
         },
       });
-      if (response.isConfirmed) { notify({ icon: 'success', title: t('Conexión guardada', 'Connection saved') }); await adminConnections(root, { api, t, esc, Swal, notify }); }
+      if (response.isConfirmed) { notify({ icon: 'success', title: t('Conexión guardada', 'Connection saved') }); await adminConnections(root, { api, t, esc, TxDialog, notify }); }
     };
     $('#addConnection', root).onclick = () => edit();
     root.querySelectorAll('[data-edit-connection]').forEach(button => { button.onclick = () => edit(result.connections.find(item => item.provider === button.dataset.editConnection)); });
     root.querySelectorAll('[data-delete-connection]').forEach(button => { button.onclick = async () => {
-      const response = await Swal.fire({ icon: 'warning', title: t('¿Eliminar conexión?', 'Delete connection?'), text: t('También se eliminarán las vinculaciones de usuarios que dependen de esta conexión.', 'User integrations linked to this connection will also be removed.'), showCancelButton: true, confirmButtonText: t('Eliminar', 'Delete'), cancelButtonText: t('Cancelar', 'Cancel') });
+      const response = await TxDialog.fire({ icon: 'warning', title: t('¿Eliminar conexión?', 'Delete connection?'), text: t('También se eliminarán las vinculaciones de usuarios que dependen de esta conexión.', 'User integrations linked to this connection will also be removed.'), showCancelButton: true, confirmButtonText: t('Eliminar', 'Delete'), cancelButtonText: t('Cancelar', 'Cancel') });
       if (!response.isConfirmed) return;
-      try { await api(`/api/admin/connections/${button.dataset.deleteConnection}`, { method: 'DELETE' }); await adminConnections(root, { api, t, esc, Swal, notify }); }
+      try { await api(`/api/admin/connections/${button.dataset.deleteConnection}`, { method: 'DELETE' }); await adminConnections(root, { api, t, esc, TxDialog, notify }); }
       catch (error) { notify({ icon: 'error', title: error.message }); }
     }; });
   }
   async function profile(section, deps) {
-    const { api, t, esc, Swal, notify, state, setView, setAuthLink, createCaptchaController, checkPassword } = deps;
+    const { api, t, esc, TxDialog, notify, state, setView, setAuthLink, createCaptchaController, checkPassword } = deps;
     const sections = [['summary', t('Resumen', 'Summary'), 'user'], ['notifications', t('Notificaciones', 'Notifications'), 'bell'], ['connections', t('Conexiones', 'Connections'), 'plug'], ['settings', t('Ajustes de perfil', 'Profile settings'), 'cog'], ['security', t('Seguridad', 'Security'), 'shield']];
     if (!sections.some(([key]) => key === section)) section = 'summary';
     setView('adminPanel');
@@ -76,7 +76,7 @@
         return name ? name.charAt(0).toLocaleUpperCase(state.lang || 'en') + name.slice(1) : code;
       } catch { return code; }
     };
-    const passwordPrompt = async (title, text = '') => Swal.fire({
+    const passwordPrompt = async (title, text = '') => TxDialog.fire({
       title, text, input: 'password', width: '26rem',
       inputLabel: t('Ingresa tu contraseña actual', 'Enter your current password'),
       inputAttributes: { autocomplete: 'current-password' },
@@ -84,8 +84,8 @@
       showCancelButton: true, returnFocus: true, allowEscapeKey: true,
       willOpen: popup => {
         const input = popup.querySelector('input[type="password"]');
-        const confirm = popup.querySelector('.swal2-confirm');
-        const cancel = popup.querySelector('.swal2-cancel');
+        const confirm = popup.querySelector('.dialog-confirm');
+        const cancel = popup.querySelector('.dialog-cancel');
         const update = () => {
           confirm.disabled = input.value.length === 0;
           cancel.disabled = false;
@@ -95,7 +95,7 @@
         update();
         // Use the loaded dialog instance, not the lazy loader captured by profile.
         // Cancel must dismiss independently of input validation or confirm state.
-        const dialog = window.Swal;
+        const dialog = window.TxDialog;
         cancel.addEventListener('click', event => {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -150,7 +150,7 @@
       const emailToken = new URLSearchParams(location.search).get('email-token');
       if (emailToken) {
         history.replaceState({}, '', '/profile/settings');
-        const response = await Swal.fire({ title: t('¿Confirmar nuevo correo?', 'Confirm new email address?'), text: t('Se cerrarán las sesiones de tu cuenta.', 'Your account sessions will be signed out.'), showCancelButton: true });
+        const response = await TxDialog.fire({ title: t('¿Confirmar nuevo correo?', 'Confirm new email address?'), text: t('Se cerrarán las sesiones de tu cuenta.', 'Your account sessions will be signed out.'), showCancelButton: true });
         if (response.isConfirmed) { await api('/api/profile/email/confirm', { method: 'POST', body: JSON.stringify({ token: emailToken }) }); location.href = '/login'; }
       }
     }
@@ -163,14 +163,14 @@
         if (Object.values(checks).some(value => !value)) throw new Error(t('Revisa los requisitos y la confirmación de contraseña.', 'Check the password requirements and confirmation.'));
         try { const captchaToken = state.config.captcha?.enabled ? await captcha.token() : ''; const response = await api('/api/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword: values.get('currentPassword'), password: values.get('password'), captchaToken }) }); state.csrf = response.csrfToken || state.csrf; $('#profilePassword').reset(); success(); } finally { captcha.reset(); }
       });
-      const showCodes = codes => Swal.fire({ title: t('Códigos de respaldo', 'Recovery codes'), html: `<p>${t('Guárdalos ahora. Solo se muestran una vez. Los códigos anteriores dejan de funcionar.', 'Save them now. They are shown only once. Previous codes no longer work.')}</p><ul class="two-factor-codes">${codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul>` });
+      const showCodes = codes => TxDialog.fire({ title: t('Códigos de respaldo', 'Recovery codes'), html: `<p>${t('Guárdalos ahora. Solo se muestran una vez. Los códigos anteriores dejan de funcionar.', 'Save them now. They are shown only once. Previous codes no longer work.')}</p><ul class="two-factor-codes">${codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul>` });
       if (data.user.twoFactorEnabled) {
         $('#profileDisable2fa').onclick = async () => { const response = await passwordPrompt(t('¿Deshabilitar 2FA?', 'Disable 2FA?')); if (!response.isConfirmed) return; try { await api('/api/auth/two-factor/disable', { method: 'POST', body: JSON.stringify({ password: response.value }) }); state.user.twoFactorEnabled = false; await profile(section, deps); } catch (error) { notify({ icon: 'error', title: error.message }); } };
         $('#profileRecovery').onclick = async () => { const response = await passwordPrompt(t('Generar nuevos códigos', 'Generate new recovery codes'), t('Se invalidarán los códigos anteriores.', 'Previous codes will be invalidated.')); if (!response.isConfirmed) return; try { const result = await api('/api/auth/two-factor/recovery', { method: 'POST', body: JSON.stringify({ password: response.value }) }); await showCodes(result.codes); } catch (error) { notify({ icon: 'error', title: error.message }); } };
       } else $('#profileEnable2fa').onclick = async () => {
         try {
           const setup = await api('/api/auth/two-factor/setup', { method: 'POST', body: '{}' });
-          const response = await Swal.fire({ title: t('Habilitar 2FA', 'Enable 2FA'), html: `<img class="two-factor-qr" src="${esc(setup.qr)}" alt="${t('Código QR para autenticador', 'Authenticator QR code')}"><p class="two-factor-secret">${esc(setup.secret)}</p><label>${t('Código de autenticación', 'Authentication code')}<input id="profileTotp" class="swal2-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>`, showCancelButton: true, confirmButtonText: t('Habilitar', 'Enable'), cancelButtonText: t('Cancelar', 'Cancel'), preConfirm: async () => { try { return await api('/api/auth/two-factor/activate', { method: 'POST', body: JSON.stringify({ code: $('#profileTotp', Swal.getPopup()).value }) }); } catch (error) { Swal.showValidationMessage(esc(error.message)); return false; } } });
+          const response = await TxDialog.fire({ title: t('Habilitar 2FA', 'Enable 2FA'), html: `<img class="two-factor-qr" src="${esc(setup.qr)}" alt="${t('Código QR para autenticador', 'Authenticator QR code')}"><p class="two-factor-secret">${esc(setup.secret)}</p><label>${t('Código de autenticación', 'Authentication code')}<input id="profileTotp" class="dialog-input" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>`, showCancelButton: true, confirmButtonText: t('Habilitar', 'Enable'), cancelButtonText: t('Cancelar', 'Cancel'), preConfirm: async () => { try { return await api('/api/auth/two-factor/activate', { method: 'POST', body: JSON.stringify({ code: $('#profileTotp', TxDialog.getPopup()).value }) }); } catch (error) { TxDialog.showValidationMessage(esc(error.message)); return false; } } });
           if (response.isConfirmed) { state.user.twoFactorEnabled = true; await showCodes(response.value.codes); await profile(section, deps); }
         } catch (error) { notify({ icon: 'error', title: error.message }); }
       };

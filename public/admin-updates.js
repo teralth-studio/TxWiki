@@ -376,7 +376,7 @@ async function runUpdate({
   confirmed = false,
 }) {
   if (!confirmed) {
-    const confirmation = await window.Swal.fire({
+    const confirmation = await window.TxDialog.fire({
       icon: 'warning',
       title: t('¿Estás seguro que deseas actualizar?', 'Are you sure you want to update?'),
       text: t(

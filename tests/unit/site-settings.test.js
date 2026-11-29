@@ -74,7 +74,7 @@ test('site options reject unsafe colors, invalid locales and URLs', () => {
 test('settings endpoint independently enforces identity, support and SEO permissions', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8');
   const start = source.indexOf("app.put('/api/admin/settings'");
-  const end = source.indexOf("\napp.put('/api/admin/pages/:slug'", start);
+  const end = source.indexOf("\napp.post('/api/admin/pages/import-markdown'", start);
   assert.ok(start >= 0 && end > start);
   const oldSite = { name: 'Old name', logo: '', favicon: '/assets/favicon.svg', sidebarLabel: 'Documentation', extra: 'preserved' };
   let handler, written, allowed = true, permissionSet = null, spaceQueries = 0, spaceWrites = 0;

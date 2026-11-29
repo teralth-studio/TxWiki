@@ -9,6 +9,7 @@ const session = require('express-session');
 const MySQLStore = require('./scripts/mysql-session-store');
 const { createDatabase, databaseType } = require('./scripts/database');
 const SqliteSessionStore = require('./scripts/sqlite-session-store');
+const { importMarkdown, MarkdownImportError } = require('./scripts/markdown-import');
 const bcrypt = require('bcryptjs');
 const nodemailer = require('nodemailer');
 const sanitizeHtml = require('sanitize-html');
@@ -285,6 +286,7 @@ const expectedTables = [
   'categories',
   'pages',
   'page_revisions',
+  'page_attachments',
   'settings',
   'reactions',
   'account_tokens',
@@ -333,84 +335,8 @@ const validStoredIcon = (value) =>
   value === 'none' || validFontAwesomeIcon(value) ||
   (typeof value === 'string' && /^\/media\/[A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp)$/.test(value));
 
-const htmlPolicy = {
-  allowedTags: [
-    'a',
-    'address',
-    'article',
-    'aside',
-    'b',
-    'blockquote',
-    'br',
-    'caption',
-    'code',
-    'del',
-    'details',
-    'div',
-    'em',
-    'figcaption',
-    'figure',
-    'h1',
-    'h2',
-    'h3',
-    'h4',
-    'h5',
-    'h6',
-    'hr',
-    'i',
-    'img',
-    'iframe',
-    'li',
-    'ol',
-    'p',
-    'pre',
-    's',
-    'small',
-    'span',
-    'strong',
-    'sub',
-    'summary',
-    'sup',
-    'table',
-    'tbody',
-    'td',
-    'th',
-    'thead',
-    'tr',
-    'u',
-    'ul',
-    'input',
-  ],
-  allowedAttributes: {
-    '*': ['class'],
-    a: ['href', 'target', 'rel'],
-    img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
-    input: ['type', 'checked', 'disabled'],
-    iframe: ['src', 'title', 'loading', 'allowfullscreen'],
-    span: ['data-language', 'style'],
-    p: ['style'],
-    div: ['style'],
-  },
-  allowedStyles: {
-    span: {
-      'font-style': [/^(normal|italic|oblique)$/i],
-      color: [/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i, /^inherit$/i],
-      'background-color': [/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i, /^transparent$/i],
-      'font-family': [
-        /^(Arial|Courier New|Georgia|Lucida Sans Unicode|Tahoma|Times New Roman|Trebuchet MS|Verdana|inherit)$/i,
-      ],
-    },
-    p: { 'text-align': [/^(left|center|right|justify)$/] },
-    div: {
-      'text-align': [/^(left|center|right|justify)$/],
-      width: [/^(?:1[2-9]\d|[2-9]\d{2}|1\d{3})px$/],
-      'max-width': [/^100%$/],
-    },
-  },
-  allowedSchemes: ['http', 'https', 'mailto'],
-  allowedIframeHostnames: ['www.youtube-nocookie.com'],
-  disallowedTagsMode: 'discard',
-};
+const htmlPolicy = require('./scripts/page-html-policy');
+const editorContent = require('./scripts/editor-content');
 
 app.disable('x-powered-by');
 applyReverseProxyTrust(reverseProxyConfig);
@@ -439,7 +365,7 @@ app.use(
         ],
         imgSrc: ["'self'", 'data:', 'https:'],
         frameSrc: [
-          'https://www.youtube-nocookie.com',
+          ...editorContent.frameOrigins(),
           'https://www.google.com/recaptcha/',
           'https://recaptcha.google.com/recaptcha/',
           'https://hcaptcha.com',
@@ -1016,7 +942,11 @@ const generateTemporaryPassword = () => {
     sets.map((chars) => chars[crypto.randomInt(chars.length)]).join(''),
   ).join('');
 };
-const clean = (value) => sanitizeHtml(String(value || ''), htmlPolicy);
+const clean = (value) => editorContent.cleanContent(value);
+const editorCapabilities = async req => {
+  const [user] = await query('SELECT role,is_primary_admin FROM users WHERE id=?', [req.session.user.id]);
+  return editorContent.capabilities(user && { ...user, role: user.is_primary_admin ? 'administrator' : user.role });
+};
 const safePageContent = (value) => {
   const content = json(value);
   if (!content || typeof content !== 'object' || Array.isArray(content)) return {};
@@ -1628,7 +1558,7 @@ async function initialize() {
     );
   }
   await query(
-    "UPDATE users SET role='administrator',is_primary_admin=TRUE WHERE username=? AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE is_primary_admin=TRUE) AS primary_admin)",
+    "UPDATE users SET is_primary_admin=TRUE WHERE username=? AND role='administrator' AND verified_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE is_primary_admin=TRUE) AS primary_admin)",
     [process.env.ADMIN_USERNAME || 'admin'],
   );
   const pages = await query("SELECT id FROM pages WHERE space_slug='main' AND slug='inicio' LIMIT 1");
@@ -2112,6 +2042,8 @@ const backupPersistentTables = [
   'spaces',
   'categories',
   'pages',
+  'page_revisions',
+  'page_attachments',
   'settings',
   'reactions',
   'roles',
@@ -2151,7 +2083,7 @@ async function restoreDatabaseSnapshot(snapshot) {
     !Number.isFinite(Date.parse(snapshot.createdAt || ''))
   )
     throw new Error('BACKUP_DATABASE_INVALID');
-  for (const table of ['dashboard_visitors', 'dashboard_stats', 'user_profiles', 'oauth_connections', 'oauth_identities', 'profile_email_changes'])
+  for (const table of ['page_revisions','page_attachments','dashboard_visitors', 'dashboard_stats', 'user_profiles', 'oauth_connections', 'oauth_identities', 'profile_email_changes'])
     if (snapshot.tables[table] === undefined) snapshot.tables[table] = [];
   for (const table of backupPersistentTables)
     if (!Array.isArray(snapshot.tables[table])) throw new Error('BACKUP_DATABASE_INVALID');
@@ -2199,6 +2131,8 @@ async function restoreDatabaseSnapshot(snapshot) {
       'oauth_identities',
       'profile_email_changes',
       'reactions',
+      'page_revisions',
+      'page_attachments',
       'pages',
       'categories',
       'spaces',
@@ -3126,7 +3060,9 @@ app.get('/api/admin/categories', auth, requireAnyPermission(['categories.create_
     res.set('Cache-Control', 'private, no-store').json({ categories: rows.map(row => ({ ...row, names: json(row.names) })) });
   } catch (error) { next(error); }
 });
-registerPublicationRoutes(app, { query, auth, requirePermission, activeSpace, safePageContent });
+registerPublicationRoutes(app, { query, auth, requirePermission, activeSpace, safePageContent, safeEditorContent: async (req, value) => editorContent.contentMap(value, { internalNotes: (await editorCapabilities(req)).internalNotes }) });
+require('./scripts/editor-routes').registerEditorRoutes(app, { query, auth, requirePermission,requireAnyPermission, activeSpace, safePageContent, editorCapabilities });
+require('./scripts/editor-attachments').registerAttachmentRoutes(app, {query,auth,requirePermission,activeSpace,canUser});
 
 let lastDashboardRetention = 0;
 app.get('/api/pages', async (req, res, next) => {
@@ -4984,6 +4920,19 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
     next(e);
   }
 });
+app.post('/api/admin/pages/import-markdown', auth, requirePermission('pages.create_edit'), (req, res, next) => {
+  try { res.json(importMarkdown(req.body?.markdown, clean)); }
+  catch (error) {
+    if (error instanceof MarkdownImportError) return res.status(error.status).json({ error: error.message });
+    next(error);
+  }
+});
+app.post('/api/admin/pages/preview', auth, requireAnyPermission(['pages.create_edit','settings.identity']), async (req, res, next) => {
+  if (typeof req.body?.html !== 'string') return res.status(400).json({ error: 'Invalid page preview.' });
+  if (Buffer.byteLength(req.body.html, 'utf8') > 2 * 1024 * 1024) return res.status(413).json({ error: 'The page preview is too large.' });
+  try { res.set('Cache-Control', 'private, no-store').json({ html: editorContent.cleanContent(req.body.html, { internalNotes: req.body.showInternalNotes === true && (await editorCapabilities(req)).internalNotes }) }); }
+  catch (error) { next(error); }
+});
 app.put('/api/admin/pages/:slug', auth, requirePermission('pages.create_edit'), async (req, res, next) => {
   const space = activeSpace(req);
   let slug = '';
@@ -5044,9 +4993,10 @@ app.put('/api/admin/pages/:slug', auth, requirePermission('pages.create_edit'), 
       ]);
       if (!category) return res.status(400).json({ error: 'La categoría no pertenece a esta wiki.' });
     }
-    const safeContent =
+    const caps = await editorCapabilities(req);
+    let safeContent =
       pageType === 'content'
-        ? Object.fromEntries(Object.entries(content).map(([language, value]) => [language, clean(value)]))
+        ? editorContent.prepareContent({}, content, caps.internalNotes)
         : {};
     const connection = await pool.getConnection();
     try {
@@ -5055,6 +5005,8 @@ app.put('/api/admin/pages/:slug', auth, requirePermission('pages.create_edit'), 
         'SELECT id,space_slug,slug,category_id,icon,page_type,redirect_url,sort_order,titles,content,publication_status,is_wip,tags,updated_by,updated_at FROM pages WHERE space_slug=? AND slug=? LIMIT 1 FOR UPDATE',
         [space, slug],
       );
+      safeContent = editorContent.prepareContent(existingRows[0]?.content || {}, pageType === 'content' ? content : {}, caps.internalNotes);
+      editorContent.assertFrameChanges(existingRows[0]?.content || {}, safeContent, caps.iframe);
       if (existingRows[0])
         await capturePageRevision(connection, existingRows[0], req.session.user.id);
       await connection.execute(
@@ -5080,7 +5032,7 @@ app.put('/api/admin/pages/:slug', auth, requirePermission('pages.create_edit'), 
       connection.release();
     }
     const [saved] = await query(
-      'SELECT slug,space_slug,titles,content,updated_at FROM pages WHERE space_slug=? AND slug=? LIMIT 1',
+      'SELECT id,slug,space_slug,titles,content,updated_at FROM pages WHERE space_slug=? AND slug=? LIMIT 1',
       [space, slug],
     );
     if (!saved)
@@ -5094,9 +5046,10 @@ app.put('/api/admin/pages/:slug', auth, requirePermission('pages.create_edit'), 
         slug: saved.slug,
         space: saved.space_slug,
         page: {
+          id: Number(saved.id),
           slug: saved.slug,
           titles: json(saved.titles),
-          content: json(saved.content),
+          content: editorContent.contentMap(saved.content, { internalNotes: caps.internalNotes }),
           updated_at: saved.updated_at,
         },
       });
@@ -5168,7 +5121,11 @@ app.put(
         if (!categoryRows[0]) categoryId = null;
       }
       const titles = json(revision.titles);
-      const content = safePageContent(revision.content);
+      const caps = await editorCapabilities(req);
+      const content = caps.internalNotes
+        ? editorContent.contentMap(revision.content, { internalNotes: true })
+        : editorContent.prepareContent(currentRows[0]?.content || {}, safePageContent(revision.content), false);
+      editorContent.assertFrameChanges(currentRows[0]?.content || {}, content, caps.iframe);
       await connection.execute(
         'INSERT INTO pages (space_slug,category_id,slug,icon,page_type,redirect_url,sort_order,titles,content,updated_by,publication_status,is_wip,tags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE publication_status=VALUES(publication_status),is_wip=VALUES(is_wip),tags=VALUES(tags), category_id=VALUES(category_id),icon=VALUES(icon),page_type=VALUES(page_type),redirect_url=VALUES(redirect_url),sort_order=VALUES(sort_order),titles=VALUES(titles),content=VALUES(content),updated_by=VALUES(updated_by),updated_at=UTC_TIMESTAMP()',
         [
@@ -5709,12 +5666,7 @@ async function publicPageMetadata(req) {
   let content = {};
   try { content = Number(page.is_wip) ? {} : safePageContent(page.content); } catch {}
   const html = String(content.en || content['en-US'] || Object.values(content).find((value) => typeof value === 'string') || '');
-  const description = html
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&(?:#\d+|#x[\da-f]+|[a-z]+);/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 160);
+  const description = editorContent.publicText(html).slice(0,160);
   const homePath = space.slug === 'main' ? '/' : `/${encodeURIComponent(space.slug)}`;
   return {
     title: pageTitle,
@@ -5868,10 +5820,11 @@ app.get('/admin/updates/progress', async (req, res, next) => {
   }
 });
 app.get(/^\/admin(?:\/.*)?$/, async (req, res, next) => {
-  if (!req.session.user) return res.redirect(303, '/login?next=%2Fadmin');
+  const loginUrl = '/login?next=' + encodeURIComponent(req.originalUrl || '/admin');
+  if (!req.session.user) return res.redirect(303, loginUrl);
   try {
     const [current] = await query('SELECT must_change_password FROM users WHERE id=?', [req.session.user.id]);
-    if (!current) return res.redirect(303, '/login?next=%2Fadmin');
+    if (!current) return res.redirect(303, loginUrl);
     if (current.must_change_password) return res.redirect(303, '/change-password');
     const allowed = await Promise.all(
       adminPanelPermissions.map((permission) => canUser(req.session.user.id, permission)),

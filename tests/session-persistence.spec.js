@@ -23,7 +23,7 @@ test.beforeAll(async () => {
   const start = source.indexOf('app.use(\n  helmet({');
   const end = source.indexOf("\napp.use((req, res, next) => {\n  res.setHeader('Permissions-Policy'", start);
   if (start < 0 || end < 0) throw new Error('Production security policy not found');
-  vm.runInNewContext(source.slice(start, end), { app, helmet });
+  vm.runInNewContext(source.slice(start, end), { app, helmet, editorContent: loadModule('./scripts/editor-content') });
   app.use(session({ name: 'teralth.sid', store, secret: 'browser-test-secret-not-used-in-production',
     resave: false, saveUninitialized: false, rolling: true,
     cookie: { httpOnly: true, sameSite: 'strict', maxAge: ANONYMOUS_SESSION_MS } }));

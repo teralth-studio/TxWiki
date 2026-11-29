@@ -6,7 +6,7 @@ const components = [
   'yaml', 'json', 'properties', 'toml', 'ini', 'scss', 'less',
   'typescript', 'php', 'python', 'bash', 'batch', 'lua', 'java', 'c',
   'cpp', 'csharp', 'go', 'rust', 'ruby', 'perl', 'sql', 'markdown',
-  'docker', 'git', 'log',
+  'docker', 'git', 'log', 'kotlin', 'swift', 'diff',
 ];
 
 async function prismBundle() {

@@ -65,5 +65,6 @@ test('audit middleware skips errors, reads, and paths outside the admin API', as
   await invoke('PUT', '/api/admin/settings', 400);
   await invoke('GET', '/api/admin/logs', 200);
   await invoke('POST', '/api/auth/login', 200);
+  await invoke('POST', '/api/admin/pages/preview', 200);
   assert.equal(writes, 0);
 });
