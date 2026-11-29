@@ -12,7 +12,7 @@
     clickConfirm: () => active?.confirm.click(),
     showValidationMessage(message) {
       if (!active) return;
-      active.validation.textContent = String(message || '').replace(/<[^>]*>/g, '');
+      active.validation.textContent = String(message || '');
       active.validation.hidden = false;
       active.input?.setAttribute('aria-invalid', 'true');
     },

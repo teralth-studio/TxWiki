@@ -201,6 +201,7 @@
           .map((rule) => {
             const attrs = Object.keys(TxWikiBlockSchema.attributes).join('|');
             return rule.includes('[')
+              // codeql[js/incomplete-sanitization] This builds TinyMCE configuration from bundled schema metadata, not user HTML.
               ? rule.replace(']', '|class|' + attrs + ']')
               : rule + '[class|' + attrs + ']';
           })
