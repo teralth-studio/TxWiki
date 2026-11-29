@@ -676,6 +676,24 @@ test('update preflight validates JavaScript syntax without executing package cod
   });
 });
 
+test('update preflight validates every JavaScript file in the install inventory', async () => {
+  await temporaryDirectory(async (directory) => {
+    const javascriptPaths = (await collectInstallationFiles())
+      .filter(file => file.endsWith('.js') && safeFilePath(file));
+    assert.ok(javascriptPaths.includes('scripts/assets/editor-diagram-entry.js'));
+    const files = await Promise.all(
+      javascriptPaths.map(async relativePath => ({
+        path: relativePath,
+        content: await fs.promises.readFile(path.join(__dirname, '../..', relativePath)),
+      })),
+    );
+    await preflightUpdatePackage(
+      { files, migrations: [] },
+      { root: directory, connection: { async query() { return [[{ ready: 1 }]]; } } },
+    );
+  });
+});
+
 test('applying an update creates a backup, installs files, and releases its database lock', async () => {
   await temporaryDirectory(async (directory) => {
     await fs.promises.mkdir(path.join(directory, 'public'));
