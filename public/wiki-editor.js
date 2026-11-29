@@ -120,6 +120,7 @@
     dock.before(placeholder);
     placeholder.append(dock);
     let pinned = false, frame = 0;
+    const readingLayout = document.querySelector('#readingLayout');
     const update = () => {
       frame = 0;
       const bounds = placeholder.getBoundingClientRect();
@@ -144,6 +145,7 @@
     resize.observe(dock);
     resize.observe(placeholder);
     window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    readingLayout?.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
     editor.on('init focus blur', schedule);
     schedule();
@@ -151,6 +153,7 @@
       resize.disconnect();
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener('scroll', schedule, true);
+      readingLayout?.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
       placeholder.remove();
     });

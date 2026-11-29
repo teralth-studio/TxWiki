@@ -82,15 +82,16 @@ test('new pages remain editable in an empty wiki and unpublished pages use autho
 });
 for(const width of [390,1440])test(`toolbar stays pinned without drag controls at ${width}px`,async({page})=>{
   await page.setViewportSize({width,height:900});
+  await page.addInitScript(()=>{document.cookie='teralth_cookie_consent=accepted; path=/';});
   await page.goto(origin+'/admin/pages/edit/1?space=main');await expect(page.locator('#savePage')).toBeEnabled();
   await page.evaluate(()=>(window as any).tinymce.get('editContent').setContent('<h2>Guide</h2>'+'<p>Documentation text.</p>'.repeat(150)));
-  await page.locator('#readingLayout').evaluate(element=>(element.scrollHeight>element.clientHeight?element:window).scrollTo({top:600,behavior:'instant'}));
+  await page.locator('#readingLayout').evaluate(element=>(element.scrollHeight>element.clientHeight?element:window).scrollTo({top:1200,behavior:'instant'}));
   const toolbar=page.locator('.wiki-tinymce-toolbar');await expect(toolbar).toHaveClass(/is-floating/);
   const navbar=await page.locator('.topbar').boundingBox(), initial=await toolbar.boundingBox();
   expect(initial!.y).toBeGreaterThanOrEqual(navbar!.y+navbar!.height);
   expect(initial!.x).toBeGreaterThanOrEqual(width>940?(await page.locator('#sidebar').boundingBox())!.width:0);
   await expect(page.locator('.wiki-toolbar-handle,.wiki-toolbar-reset')).toHaveCount(0);
-  await page.locator('#readingLayout').evaluate(element=>(element.scrollHeight>element.clientHeight?element:window).scrollTo({top:1000,behavior:'instant'}));
+  await page.locator('#readingLayout').evaluate(element=>(element.scrollHeight>element.clientHeight?element:window).scrollTo({top:1600,behavior:'instant'}));
   await expect(toolbar).toHaveClass(/is-floating/);expect((await toolbar.boundingBox())!.y).toBeGreaterThanOrEqual(0);
   await page.locator('#readingLayout').evaluate(element=>(element.scrollHeight>element.clientHeight?element:window).scrollTo({top:0,behavior:'instant'}));await expect(toolbar).not.toHaveClass(/is-floating/);
   await clickEditorTool(page,"Fullscreen");

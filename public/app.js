@@ -1175,6 +1175,7 @@ async function logout() {
   state.dirty = false;
   try {
     await api('/api/auth/logout', { method: 'POST', body: '{}' });
+    document.dispatchEvent(new Event('wiki:logout'));
     try { for(const key of Object.keys(localStorage))if(key.startsWith('txwiki:draft:'))localStorage.removeItem(key); } catch {}
     state.user = null;
     state.csrf = '';

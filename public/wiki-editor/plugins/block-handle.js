@@ -23,8 +23,8 @@
         return;
       target = node;
       const rect = node.getBoundingClientRect();
-      handle.style.top = Math.max(0, rect.top + window.scrollY) + 'px';
-      handle.style.left = Math.max(0, rect.left + window.scrollX - 28) + 'px';
+      handle.style.top = Math.max(0, rect.top) + 'px';
+      handle.style.left = Math.max(0, rect.left - 28) + 'px';
       handle.hidden = false;
     };
     const move = (offset) => {

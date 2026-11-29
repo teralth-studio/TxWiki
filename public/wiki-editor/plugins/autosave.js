@@ -58,11 +58,17 @@
         localStorage.removeItem(key());
       } catch {}
     };
+    const loggedOut = () => {
+      clearTimeout(timer);
+      disposed = true;
+    };
     document.addEventListener('wiki:page-saved', saved);
+    document.addEventListener('wiki:logout', loggedOut);
     editor.on('remove', () => {
       clearTimeout(timer);
       disposed = true;
       document.removeEventListener('wiki:page-saved', saved);
+      document.removeEventListener('wiki:logout', loggedOut);
     });
   };
 })();

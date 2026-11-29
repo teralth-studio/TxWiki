@@ -678,28 +678,21 @@ test('category separators have no background in either public theme', async ({ p
   await expect(activePage).toHaveCSS('background-image', /linear-gradient/);
 });
 
-test('table of contents highlights the current heading with text and a dot only', async ({ page }) => {
+test('table of contents skips the first H1 and highlights the current section with text and a dot only', async ({ page }) => {
   await page.goto(origin);
   const toc = page.locator('#tocLinks');
   const active = toc.locator('a.active');
-  await expect(active).toHaveText('Home');
-  await expect(active).toHaveCSS('font-weight', '700');
+  await expect(active).toHaveCount(0);
   const state = async (link) => link.evaluate(element => ({
     background: getComputedStyle(element).backgroundColor,
     weight: getComputedStyle(element).fontWeight,
     marker: getComputedStyle(element, '::before').content,
     markerBackground: getComputedStyle(element, '::before').backgroundColor,
   }));
-  expect(await state(active)).toMatchObject({
-    background: 'rgba(0, 0, 0, 0)',
-    weight: '700',
-    marker: '""',
-  });
-  expect((await state(active)).markerBackground).not.toBe('rgba(0, 0, 0, 0)');
   await toc.getByText('Getting started').hover();
   await expect(toc.getByText('Getting started')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.locator('#themeToggle').click();
-  await expect(active).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(active).toHaveCount(0);
   const nextHeading = page.locator('#article h2').first();
   await nextHeading.evaluate(element => {
     const spacer = document.createElement('div');
