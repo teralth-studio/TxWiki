@@ -12,6 +12,18 @@ test('draft recovery is scoped to its original language',async({page,wiki})=>{
   await expect(page.locator('#editContent')).toContainText('Documentation.');await expect(page.locator('#editContent')).not.toContainText('Spanish recovery only');
 });
 
+test('switching languages does not offer a draft saved by the current editor session',async({page,wiki})=>{
+  await page.route('**/api/config',route=>route.fulfill({json:{site:{name:'Wiki'},spaces:[{slug:'main',name:'Docs'}],languages:['en','es'],captcha:{enabled:false}}}));
+  await wiki.edit();
+  await page.locator('#editLanguage').selectOption('es');
+  await wiki.set('<p>Current session Spanish draft</p>');
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('txwiki:draft:wiki-toolbar:1:main:/admin/pages/edit/1:es'))).not.toBeNull();
+  await page.locator('#editLanguage').selectOption('en');
+  await page.locator('#editLanguage').selectOption('es');
+  await expect(page.locator('.tox-dialog')).toHaveCount(0);
+  await expect(page.locator('#editContent')).toContainText('Current session Spanish draft');
+});
+
 test('file-tree dialog retains its source and hotspots support keyboard positioning',async({page,wiki})=>{
   await wiki.edit();await clickEditorTool(page,"Insert");await page.getByRole('menuitem',{name:'File tree',exact:true}).click();
   let dialog=page.locator('.tox-dialog');const source='project/\n  src/\n    app.js\n  README.md';await dialog.getByRole('textbox').fill(source);await dialog.getByRole('button',{name:'Save',exact:true}).click();

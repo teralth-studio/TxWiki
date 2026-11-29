@@ -10,11 +10,13 @@
     let timer,
       disposed = false,
       lastKey = '';
+    const sessionDrafts = new Set();
     const read = () => c.getHtml?.() || editor.getContent();
     const save = () => {
       clearTimeout(timer);
       const target = key(),
         html = read();
+      sessionDrafts.add(target);
       timer = setTimeout(() => {
         if (disposed) return;
         try {
@@ -25,7 +27,7 @@
     };
     const restore = () => {
       const target = key();
-      if (lastKey === target || disposed || !editor.initialized) return;
+      if (lastKey === target || sessionDrafts.has(target) || disposed || !editor.initialized) return;
       lastKey = target;
       try {
         const draft = JSON.parse(localStorage.getItem(target));

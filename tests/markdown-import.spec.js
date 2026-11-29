@@ -187,6 +187,7 @@ for (const mode of ['new', 'edit']) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
+      await expect(page.locator('.tox-dialog')).toHaveCount(0);
       await page.locator('#saveDraft').click();
       await expect.poll(() => saves).toBe(1);
       await expect(page.locator('.swal2-toast')).toContainText('Page saved');

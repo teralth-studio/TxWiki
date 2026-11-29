@@ -16,7 +16,7 @@
         editor.selection.setRng(range);
         editor.insertContent('');
         api.hide();
-        command?.action();
+        window.setTimeout(() => command?.action(), 0);
       },
     });
   };
