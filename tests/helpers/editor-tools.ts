@@ -15,3 +15,7 @@ export async function clickEditorTool(page:any,name:string){
   }
   await control.click();
 }
+export async function closeEditorToolbarOverflow(page:any){
+  const more=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});
+  if(await more.isVisible().catch(()=>false)&&await more.getAttribute('aria-expanded')==='true')await more.click();
+}

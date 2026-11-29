@@ -1,4 +1,4 @@
-import {clickEditorTool} from '../helpers/editor-tools';
+import {clickEditorTool,closeEditorToolbarOverflow} from '../helpers/editor-tools';
 import {test,expect}from'@playwright/test';
 import fs from'node:fs/promises';
 import{startWikiEditorServer,fixturePage}from'../helpers/wiki-editor-server';
@@ -225,7 +225,7 @@ for(const theme of ['dark','light'])test(`callout type selector follows the ${th
   await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
   await edit(page);
   await clickEditorTool(page,'Info');
-  await page.locator('#editContent .wiki-callout-heading').dblclick();
+  await closeEditorToolbarOverflow(page);const heading=page.locator('#editContent .wiki-callout-heading');await heading.evaluate(element=>element.scrollIntoView({block:'center'}));await heading.dblclick();
   const dialog=page.locator('.tox-dialog');
   await expect(dialog).toBeVisible();
   const typeSelector=dialog.locator('.tox-form__group').first().locator('select,button,[role="combobox"]');

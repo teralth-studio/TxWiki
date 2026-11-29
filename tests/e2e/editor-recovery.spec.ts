@@ -1,4 +1,4 @@
-import {clickEditorTool} from '../helpers/editor-tools';
+import {clickEditorTool,closeEditorToolbarOverflow} from '../helpers/editor-tools';
 import {test,expect} from '../helpers/editor-browser';
 
 test('draft recovery is scoped to its original language',async({page,wiki})=>{
@@ -15,7 +15,7 @@ test('draft recovery is scoped to its original language',async({page,wiki})=>{
 test('file-tree dialog retains its source and hotspots support keyboard positioning',async({page,wiki})=>{
   await wiki.edit();await clickEditorTool(page,"Insert");await page.getByRole('menuitem',{name:'File tree',exact:true}).click();
   let dialog=page.locator('.tox-dialog');const source='project/\n  src/\n    app.js\n  README.md';await dialog.getByRole('textbox').fill(source);await dialog.getByRole('button',{name:'Save',exact:true}).click();
-  await page.locator('#editContent .wiki-file-tree').click();await clickEditorTool(page,"Insert");await page.getByRole('menuitem',{name:'File tree',exact:true}).click();await expect(dialog.getByRole('textbox')).toHaveValue(source);await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await closeEditorToolbarOverflow(page);const fileTree=page.locator('#editContent .wiki-file-tree');await fileTree.evaluate(element=>element.scrollIntoView({block:'center'}));await fileTree.click();await clickEditorTool(page,"Insert");await page.getByRole('menuitem',{name:'File tree',exact:true}).click();await expect(dialog.getByRole('textbox')).toHaveValue(source);await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await clickEditorTool(page,"Insert");await page.getByRole('menuitem',{name:'Image hotspots',exact:true}).click();dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Image',exact:true}).fill(wiki.origin+'/test-image.svg');await dialog.getByRole('textbox',{name:'Alt text',exact:true}).fill('Diagram');await dialog.locator('.wiki-hotspot-editor img').click({position:{x:100,y:60}});
   const point=dialog.getByRole('button',{name:'Point 1',exact:true});await expect(point).toBeVisible();const before=await point.evaluate(el=>parseFloat(el.style.left));await point.focus();await page.keyboard.press('ArrowRight');await expect.poll(()=>point.evaluate(el=>parseFloat(el.style.left))).toBeCloseTo(before+1,1);
   await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#editContent [data-hotspot-x]')).toHaveCount(1);
