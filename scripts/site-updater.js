@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const acorn = require('acorn');
 const yauzl = require('yauzl');
 const { readRegularFileNoFollow } = require('./safe-file');
 
@@ -438,8 +438,13 @@ async function preflightUpdatePackage(pkg, { root, connection, onProgress = () =
     }
     if (text.includes('\0')) throw new UpdateError(`El archivo ${file.path} contiene datos no válidos.`);
     try {
-      if (extension === '.js') new vm.Script(text, { filename: path.basename(file.path), displayErrors: false });
-      else if (extension === '.json') JSON.parse(text);
+      if (extension === '.js') {
+        try {
+          acorn.parse(text, { ecmaVersion: 'latest', sourceType: 'script', allowHashBang: true });
+        } catch {
+          acorn.parse(text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true });
+        }
+      } else if (extension === '.json') JSON.parse(text);
       else if (extension === '.css')
         require('lightningcss').transform({ filename: file.path, code: file.content, minify: false });
     } catch {

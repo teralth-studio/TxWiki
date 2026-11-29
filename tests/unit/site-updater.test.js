@@ -642,15 +642,34 @@ test('update preflight validates JavaScript syntax without executing package cod
   await temporaryDirectory(async (directory) => {
     const marker = `__teralth_preflight_${crypto.randomBytes(8).toString('hex')}`;
     const source = `globalThis[${JSON.stringify(marker)}] = true;`;
-    const pkg = {
-      files: [{ path: 'public/app.js', content: Buffer.from(source) }],
-      migrations: [],
-    };
     const connection = { async query() { return [[{ ready: 1 }]]; } };
+    const pkg = { files: [{ path: 'public/app.js', content: Buffer.from(source) }], migrations: [] };
     delete globalThis[marker];
     try {
       await preflightUpdatePackage(pkg, { root: directory, connection });
       assert.equal(globalThis[marker], undefined);
+
+      const diagramEntry = await fs.promises.readFile(
+        path.join(__dirname, '../../scripts/assets/editor-diagram-entry.js'),
+      );
+      await preflightUpdatePackage(
+        {
+          files: [{ path: 'scripts/assets/editor-diagram-entry.js', content: diagramEntry }],
+          migrations: [],
+        },
+        { root: directory, connection },
+      );
+
+      await assert.rejects(
+        preflightUpdatePackage(
+          {
+            files: [{ path: 'public/module.js', content: Buffer.from('export const invalid = ;') }],
+            migrations: [],
+          },
+          { root: directory, connection },
+        ),
+        /sintaxis falló/,
+      );
     } finally {
       delete globalThis[marker];
     }
