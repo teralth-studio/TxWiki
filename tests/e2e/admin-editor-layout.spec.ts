@@ -35,7 +35,10 @@ for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`admi
   await expect(page).toHaveURL(wiki.origin+'/admin/pages/edit/1?space=main');await expect(page.locator('body')).toHaveClass(/admin-mode/);await expect(page.locator('#articleWrap')).toBeHidden();
   await expect(page.locator('#adminPanel #pageLevelTabs')).toBeVisible();await expect(page.locator('#adminPanel #editContent')).toBeVisible();
   for(const name of ['File','Edit','View','Insert','Format','Tools','Table','Help'])await expect(page.locator('.tox-menubar').getByRole('menuitem',{name,exact:true})).toBeVisible();
-  const more=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});await expect(more).toBeVisible();await more.click();await expect(page.getByRole('button',{name:'Underline',exact:true})).toBeVisible();await more.click();
+  const more=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});await expect(more).toBeVisible();await more.click();
+  const overflow=page.locator('.tox.tox-tinymce-aux .tox-toolbar__overflow:not(.tox-toolbar__overflow--closed)');await expect(overflow).toBeVisible();
+  const toolbarBounds=await page.locator('.wiki-tinymce-toolbar').boundingBox(),overflowBounds=await overflow.boundingBox();expect(Math.abs(overflowBounds!.x-toolbarBounds!.x)).toBeLessThanOrEqual(1);expect(Math.abs(overflowBounds!.x+overflowBounds!.width-toolbarBounds!.x-toolbarBounds!.width)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole('button',{name:'Underline',exact:true})).toBeVisible();await more.click();
   const content=await page.locator('#editContent').boundingBox(),actions=await page.locator('.editor-page-actions').boundingBox();expect(actions!.y-content!.y-content!.height).toBeGreaterThanOrEqual(24);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();await expect(page.locator('#editTitle')).toHaveValue('Home');

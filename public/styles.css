@@ -13724,6 +13724,13 @@ body .wiki-tinymce-toolbar .tox.tox-tinymce-inline {
   background: transparent !important;
   box-shadow: none !important;
 }
+body .tox.tox-tinymce-aux .tox-toolbar__overflow {
+  box-sizing: border-box;
+  left: 0 !important;
+  right: auto !important;
+  width: min(100%, calc(100vw - 16px)) !important;
+  max-width: min(100%, calc(100vw - 16px)) !important;
+}
 body .wiki-tinymce-toolbar :is(.tox-editor-header, .tox-toolbar, .tox-toolbar-overlord, .tox-toolbar__primary, .tox-menubar, .tox-statusbar) {
   border: 0 !important;
   background: transparent !important;
