@@ -2139,7 +2139,7 @@ function renderPageNavigation(){
   visible.sort((a,b)=>{const ai=order.indexOf(a.slug),bi=order.indexOf(b.slug);return(ai<0?Number.MAX_SAFE_INTEGER:ai)-(bi<0?Number.MAX_SAFE_INTEGER:bi);});
   const index=visible.findIndex(page=>page.slug===state.page.slug);if(index<0)return;
   const nav=document.createElement('nav');nav.id='pagePreviousNext';nav.className='wiki-page-navigation';nav.setAttribute('aria-label',t('Navegación entre páginas','Page navigation'));
-  for(const [page,direction,label]of [[visible[index-1],'previous',t('Anterior','Previous')],[visible[index+1],'next',t('Siguiente','Next')]]){const slot=document.createElement('div');slot.className='wiki-page-navigation-'+direction;if(page){const link=document.createElement('a'),caption=document.createElement('small'),name=document.createElement('strong');link.className='external-link-card';link.href=navUrl(state.space,page.slug);link.rel=direction==='previous'?'prev':'next';caption.textContent=label;name.textContent=(direction==='previous'?'← ':'')+(page.titles?.[state.lang]||Object.values(page.titles||{})[0]||page.slug)+(direction==='next'?' →':'');link.append(caption,name);link.addEventListener('click',event=>{if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();navigateToPage(page.slug);});slot.append(link);}nav.append(slot);}
+  for(const [page,direction,label]of [[visible[index-1],'previous',t('Anterior','Previous')],[visible[index+1],'next',t('Siguiente','Next')]]){const slot=document.createElement('div');slot.className='wiki-page-navigation-'+direction;if(page){const link=document.createElement('a'),caption=document.createElement('small'),name=document.createElement('strong'),title=document.createElement('span'),arrow=document.createElement('span');link.className='external-link-card';link.href=navUrl(state.space,page.slug);link.rel=direction==='previous'?'prev':'next';caption.textContent=label;name.className='wiki-page-navigation-title';title.className='wiki-page-navigation-text';title.textContent=page.titles?.[state.lang]||Object.values(page.titles||{})[0]||page.slug;arrow.className='wiki-page-navigation-arrow';arrow.setAttribute('aria-hidden','true');arrow.textContent=direction==='previous'?'←':'→';if(direction==='previous')name.append(arrow,title);else name.append(title,arrow);link.append(caption,name);link.addEventListener('click',event=>{if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;event.preventDefault();navigateToPage(page.slug);});slot.append(link);}nav.append(slot);}
   if(nav.querySelector('a'))$('#reactions').after(nav);
 }
 function renderPage(initialReactions = [], initialMine = '') {
@@ -4887,8 +4887,8 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
       <label><span class="admin-label">${t('Tipo de página', 'Page type')}</span><select class="settings-input" id="editPageType" required>
         <option value="content">${t('Página de contenido', 'Content page')}</option>
         <option value="redirect" ${isRedirect ? 'selected' : ''}>${t('URL de redirección', 'Redirect URL')}</option></select></label>
-      <label><span class="admin-label">${t('Categoría', 'Category')}</span><select class="settings-input" id="editCategory" required>
-        ${!state.categories.length || (page && !page.category_id) ? `<option value="general">${t('General', 'General')}</option>` : '<option value=""></option>'}
+      <label><span class="admin-label">${t('Categoría', 'Category')}</span><select class="settings-input" id="editCategory">
+        <option value="" ${!page?.category_id ? 'selected' : ''}>${t('General', 'General')}</option>
         ${state.categories.map(c => `<option value="${Number(c.id)}" ${Number(page?.category_id) === Number(c.id) ? 'selected' : ''}>${esc(c.names[state.lang] || Object.values(c.names)[0])}</option>`).join('')}</select></label>
       </div>
       <div id="redirectPageFields" ${isRedirect ? '' : 'hidden'}><label><span class="admin-label">${t('URL de redirección', 'Redirect URL')}</span><input class="settings-input" id="redirectUrl" maxlength="2048" placeholder="https://example.com/docs" value="${esc(page?.redirect_url || '')}" required></label></div>
@@ -5066,7 +5066,6 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
         );
       const pageType = $('#editPageType').value;
       if (!brand.valid()) throw validationError(t('Selecciona una marca válida.', 'Select a valid brand.'));
-      if (!$('#editCategory').reportValidity()) return;
       if (!Object.keys(titles).length)
         throw validationError(
           t('Agrega un título en al menos un idioma.', 'Add a title in at least one language.'),
@@ -5091,7 +5090,7 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
             isWip: pageType === 'content' && $('#editWip').checked,
             tags: pageType === 'content' ? draftTags : [],
             redirectUrl: pageType === 'redirect' ? $('#redirectUrl').value.trim() : null,
-            categoryId: $('#editCategory').value === 'general' ? null : $('#editCategory').value,
+            categoryId: $('#editCategory').value || null,
           }),
         });
       if (!saved.ok || saved.slug !== slug || saved.space !== saveSpace)

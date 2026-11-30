@@ -29,6 +29,20 @@ test('saved content and integrated page settings reload under the same protected
   expect(await page.locator('#pageEditorSettingsPanel').evaluate(settings=>(settings.compareDocumentPosition(document.querySelector('#editContent')!)&Node.DOCUMENT_POSITION_FOLLOWING)!==0)).toBe(true);
 });
 
+test('new pages default to General when categories exist and save without a category',async({page,wiki})=>{
+  let savedCategoryId:string|null|undefined;
+  await page.route('**/api/admin/pages*',route=>route.fulfill({json:{pages:[],categories:[{id:7,parent_id:null,names:{en:'Guides'},icon:'fa-folder'}],homePageSlug:'home'}}));
+  await page.route('**/api/admin/pages/**',async route=>{
+    if(route.request().method()!=='PUT')return route.continue();
+    const body=route.request().postDataJSON();savedCategoryId=body.categoryId;
+    return route.fulfill({json:{ok:true,slug:'uncategorized-document',space:'main',page:{id:11,slug:'uncategorized-document',titles:body.titles,content:body.content,category_id:body.categoryId}}});
+  });
+  await page.goto(wiki.origin+'/admin/pages?space=main');await page.locator('#newPage').click();
+  const category=page.locator('#editCategory');await expect(category).toHaveValue('');expect(await category.getAttribute('required')).toBeNull();
+  await page.locator('#editTitle').fill('Uncategorized document');await wiki.set('<p>General category content.</p>');
+  await page.locator('#savePage').click();await expect.poll(()=>savedCategoryId).toBeNull();
+});
+
 for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`admin-only editing, native menus and separated actions at ${width} ${theme}`,async({page,wiki})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await page.setViewportSize({width,height:1000});await wiki.edit();if(theme==='light')await page.locator('#themeToggle').click();
@@ -37,6 +51,12 @@ for(const width of [390,768,1440])for(const theme of ['light','dark'])test(`admi
   for(const name of ['File','Edit','View','Insert','Format','Tools','Table','Help'])await expect(page.locator('.tox-menubar').getByRole('menuitem',{name,exact:true})).toBeVisible();
   const more=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});await expect(more).toBeVisible();await more.click();
   const overflow=page.locator('.tox.tox-tinymce-aux .tox-toolbar__overflow:not(.tox-toolbar__overflow--closed)');await expect(overflow).toBeVisible();
+  if(width===1440){
+    const toolbarLabels=await page.locator('.wiki-tinymce-toolbar .tox-toolbar__primary .tox-tbtn').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')||''));
+    const controlIndexes=['Strikethrough',/^Block /,/^Font /,/^Alignment /].map(label=>toolbarLabels.findIndex(name=>typeof label==='string'?name===label:label.test(name)));
+    expect(controlIndexes.every(index=>index>=0)).toBe(true);
+    expect(controlIndexes).toEqual([...controlIndexes].sort((a,b)=>a-b));
+  }
   const toolbarBounds=await page.locator('.wiki-tinymce-toolbar').boundingBox(),overflowBounds=await overflow.boundingBox();expect(Math.abs(overflowBounds!.x-toolbarBounds!.x)).toBeLessThanOrEqual(1);expect(Math.abs(overflowBounds!.x+overflowBounds!.width-toolbarBounds!.x-toolbarBounds!.width)).toBeLessThanOrEqual(1);
   await expect(page.getByRole('button',{name:'Underline',exact:true})).toBeVisible();await more.click();
   const content=await page.locator('#editContent').boundingBox(),actions=await page.locator('.editor-page-actions').boundingBox();expect(actions!.y-content!.y-content!.height).toBeGreaterThanOrEqual(24);

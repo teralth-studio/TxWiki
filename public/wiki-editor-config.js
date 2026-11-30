@@ -4,7 +4,7 @@ window.TxWikiEditorConfig = Object.freeze({
   plugins:
     'advlist autolink lists link image media table charmap emoticons code codesample searchreplace quickbars wordcount fullscreen help',
   toolbar: [
-    'undo redo | bold italic underline strikethrough | blocks fontfamily fontsize | forecolor backcolor | align',
+    'undo redo | bold italic underline strikethrough | blocks fontfamily align | fontsize forecolor backcolor',
     'numlist bullist wikitasks | outdent indent blockquote removeformat | link image table charmap emoticons | wikiinsert wikisource | wikisuccess wikiinfo wikiwarning wikierror wikicustomcallout | wikispoiler wikilinkcard wikicardgrid wikipageembed wikidiagram wikicolumns wikifaq wikiattachment | wikicode wikiscreen | wikiapi wikimath | searchreplace codeformat fullscreen',
   ],
   block_formats: 'Paragraph=p;Heading 1=h1;Heading 2=h2;Heading 3=h3;Heading 4=h4;Heading 5=h5;Heading 6=h6;Monospaced=pre',
