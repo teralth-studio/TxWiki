@@ -680,13 +680,32 @@ test('update preflight validates every JavaScript file in the install inventory'
   await temporaryDirectory(async (directory) => {
     const javascriptPaths = (await collectInstallationFiles())
       .filter(file => file.endsWith('.js') && safeFilePath(file));
-    assert.ok(javascriptPaths.includes('scripts/assets/editor-diagram-entry.js'));
+    for (const buildOnlySource of [
+      'scripts/assets/editor-diagram-entry.js',
+      'scripts/assets/editor-format-entry.js',
+      'scripts/assets/editor-math-entry.js',
+      'scripts/assets/editor-source-entry.js',
+      'scripts/assets/optional-elk-entry.js',
+    ])
+      assert.equal(javascriptPaths.includes(buildOnlySource), false);
+    for (const bundle of [
+      'public/vendor/wiki/diagram.min.js',
+      'public/vendor/wiki/format.min.js',
+      'public/vendor/wiki/math.min.js',
+      'public/vendor/wiki/source.min.js',
+    ])
+      assert.ok(javascriptPaths.includes(bundle), `Installer package omits ${bundle}`);
     const files = await Promise.all(
       javascriptPaths.map(async relativePath => ({
         path: relativePath,
         content: await fs.promises.readFile(path.join(__dirname, '../..', relativePath)),
       })),
     );
+    for (const file of files)
+      assert.doesNotThrow(
+        () => new vm.Script(file.content.toString('utf8'), { filename: file.path }),
+        `Legacy installer cannot parse ${file.path}`,
+      );
     await preflightUpdatePackage(
       { files, migrations: [] },
       { root: directory, connection: { async query() { return [[{ ready: 1 }]]; } } },

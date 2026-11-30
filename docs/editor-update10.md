@@ -25,7 +25,7 @@ include attachments and revision records. The build refreshes the editable
 | `scripts/editor-routes.js` | Metadata, source review, Markdown conversion, link checking and live page embeds. |
 | `scripts/editor-attachments.js` | Bounded uploads, persistent storage and authorized downloads. |
 | `scripts/editor-link-checker.js`, `scripts/editor-diagrams.js` | SSRF-resistant network helpers and optional diagram service. |
-| `scripts/assets/editor-*-entry.js`, `scripts/build-assets.js`, `scripts/public-scripts.js` | Independently loaded, revisioned local dependencies and static delivery. |
+| `scripts/assets/editor-*-entry.js`, `scripts/build-assets.js`, `scripts/public-scripts.js` | Build-time module sources and static delivery; production installs ship the generated local bundles. |
 | `scripts/migrate-editor-html.js` | Explicit export normalization without modifying the live database. |
 | `schema.sql`, `schema.sqlite.sql`, `migrations/20261129-editor-attachments.sql`, `server.js` | Schema repair, save/revision/privacy integration, CSP and backup integration. |
 | `languages/language_*.json`, `public/index.html`, `public/app.js` | Interface integration and English translation fallback. |

@@ -23,6 +23,13 @@ const includedRootFiles = new Set([
   'server.js',
 ]);
 const includedDirectories = ['.github', 'emails', 'languages', 'public', 'scripts', 'tests'];
+const buildOnlyEsmFiles = new Set([
+  'scripts/assets/editor-diagram-entry.js',
+  'scripts/assets/editor-format-entry.js',
+  'scripts/assets/editor-math-entry.js',
+  'scripts/assets/editor-source-entry.js',
+  'scripts/assets/optional-elk-entry.js',
+]);
 const excludedNames = new Set([
   '.git',
   'backup',
@@ -89,7 +96,12 @@ async function collectInstallationFiles(projectRoot = root) {
       if (stat.isSymbolicLink())
         throw new Error(`Symbolic links are not allowed in release files: ${relativePath}`);
       if (stat.isDirectory()) await addTree(relativePath);
-      else if (stat.isFile() && safeInstallationPath(relativePath)) files.push(relativePath);
+      else if (
+        stat.isFile() &&
+        safeInstallationPath(relativePath) &&
+        !buildOnlyEsmFiles.has(relativePath)
+      )
+        files.push(relativePath);
     }
   };
 
