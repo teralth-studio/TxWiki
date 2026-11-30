@@ -1,3 +1,5 @@
 try {
-  if (localStorage.getItem('wiki-theme') === 'light') document.documentElement.classList.add('theme-light');
+  const theme = localStorage.getItem('wiki-theme') === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme;
+  if (theme === 'light') document.documentElement.classList.add('theme-light');
 } catch {}

@@ -29,6 +29,7 @@ test.afterAll(async () => {
 
 async function prepareUpdatePage(page, latest) {
   await page.goto(origin);
+  await page.addScriptTag({ url: `${origin}/pagination.js` });
   await page.addScriptTag({ url: `${origin}/admin-updates.js` });
   await page.evaluate(async (releaseOverview) => {
     const calls = [];
@@ -82,6 +83,7 @@ test('updates page shows an official release and supports automatic and manual u
   await expect(page.locator('#updateVersionBadge')).toHaveClass(/is-available/);
   await expect(page.locator('#applyAutomaticUpdate')).toBeEnabled();
   await expect(page.locator('#siteUpdateFile')).toBeVisible();
+  await expect(page.locator('#siteUpdateFile')).toHaveAttribute('data-max-size', '67108864');
   await expect(page.locator('#applySiteUpdate')).toContainText('Update manually');
 
   await page.evaluate(() => { window.confirmationResult = { isDenied: true, isConfirmed: false }; });
@@ -142,6 +144,7 @@ async function prepareAdminUpdatePage(page, progressStatus = {
   }));
   await page.route('**/api/updates/progress', route => route.fulfill({ json: progressStatus }));
   await page.goto(`${origin}/admin/updates`);
+  await page.addScriptTag({ url: `${origin}/pagination.js` });
   await page.addScriptTag({ url: `${origin}/admin-updates.js` });
   await page.evaluate(() => {
     const t = (_spanish, english) => english;
@@ -253,4 +256,86 @@ test('update progress places phase cards left of the overall ring and tracks eac
   expect(mobileCards.y + mobileCards.height).toBeLessThanOrEqual(mobileRing.y);
   await page.evaluate(() => window.finishUpdateValidation());
   await expect(page.locator('body')).toHaveAttribute('data-maintenance-entered', 'true');
+});
+
+test('photo and general-file controls use their respective FlyonUI presets and preserve FormData', async ({ page }) => {
+  await page.goto(origin);
+  await page.setContent(`
+    <html lang="en"><body><form id="uploads">
+      <input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg">
+      <input id="documents" name="documents" type="file" accept=".pdf,.md" data-max-size="4" multiple>
+      <input id="imageDocuments" name="imageDocuments" type="file" accept="image/*,.pdf">
+    </form></body></html>
+  `);
+  await page.addScriptTag({ url: `${origin}/file-upload.js` });
+
+  const avatar = page.locator('#avatar');
+  await expect(page.locator('.tx-photo-upload')).toHaveCount(1);
+  await expect(page.locator('.tx-file-upload')).toHaveCount(2);
+  await expect(page.locator('.tx-photo-upload')).toContainText('Upload photo');
+  await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeHidden();
+  await avatar.setInputFiles({
+    name: 'avatar.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('image bytes'),
+  });
+  await expect(page.locator('.tx-photo-upload img')).toBeVisible();
+  await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeVisible();
+  expect(await page.locator('#uploads').evaluate(form => new FormData(form).get('avatar').name)).toBe('avatar.png');
+
+  await page.locator('#documents').setInputFiles([
+    { name: 'guide.pdf', mimeType: 'application/pdf', buffer: Buffer.from('pdf') },
+    { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('markdown') },
+  ]);
+  await expect(page.locator('#documents').locator('..')).toContainText('guide.pdf');
+  await expect(page.locator('#documents').locator('..')).toContainText('notes.md');
+  await expect(page.locator('#documents').locator('..').locator('[role="progressbar"]')).toHaveCount(2);
+  const oversizedCard = page.locator('.tx-file-upload-card.is-invalid');
+  await expect(oversizedCard).toContainText('notes.md');
+  await expect(oversizedCard).toContainText('File exceeds size limit.');
+  await expect(oversizedCard.locator('[role="alert"]')).toBeVisible();
+  await expect(oversizedCard.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '0');
+  await expect(oversizedCard.locator('.tx-file-upload-progress-value')).toHaveText('0%');
+  expect(await page.locator('#uploads').evaluate(form => new FormData(form).getAll('documents').map(file => file.name)))
+    .toEqual(['guide.pdf', 'notes.md']);
+
+  await page.evaluate(() => { document.documentElement.lang = 'es'; });
+  await expect(page.locator('.tx-photo-upload button').first()).toContainText('Subir foto');
+  await expect(page.locator('.tx-file-upload').first()).toContainText('Examinar');
+  await page.locator('.tx-photo-upload button').last().click();
+  await expect(page.locator('.tx-photo-upload img')).toBeHidden();
+  await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeHidden();
+  expect(await page.locator('#avatar').inputValue()).toBe('');
+});
+
+test('pagination controls use the active theme accent in light and dark modes', async ({ page }) => {
+  await page.goto(origin);
+  await page.addScriptTag({ url: `${origin}/pagination.js` });
+
+  for (const theme of ['dark', 'light']) {
+    const colors = await page.evaluate(async (activeTheme) => {
+      document.body.classList.toggle('light', activeTheme === 'light');
+      const nav = document.createElement('nav');
+      document.body.append(nav);
+      window.TxPagination.render(nav, 2, 4, 'data-file-page', {
+        previous: 'Previous',
+        next: 'Next',
+        page: 'Page',
+      });
+      const next = nav.querySelector('.btn-primary:not(.btn-outline)[data-file-page="3"]');
+      const reference = document.createElement('span');
+      reference.style.backgroundColor = 'var(--accent)';
+      document.body.append(reference);
+      const result = {
+        nextBackground: getComputedStyle(next).backgroundColor,
+        accentBackground: getComputedStyle(reference).backgroundColor,
+        activeBackground: getComputedStyle(nav.querySelector('[aria-current="page"]')).backgroundColor,
+      };
+      nav.remove();
+      reference.remove();
+      return result;
+    }, theme);
+    expect(colors.nextBackground).toBe(colors.accentBackground);
+    expect(colors.activeBackground).not.toBe('rgba(0, 0, 0, 0)');
+  }
 });

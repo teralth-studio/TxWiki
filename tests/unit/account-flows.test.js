@@ -34,9 +34,9 @@ function response() {
     json(value) { this.body = value; return this; },
   };
 }
-test('password recovery queues a single-use link without changing the existing password', async () => {
+test('password recovery uses only the submitted email and queues a single-use link', async () => {
   const sql = [], mails = [], invalidations = [];
-  let matched = true, committed = false;
+  let matched = true, committed = false, lookup;
   const conn = {
     async beginTransaction() {},
     async execute(statement, params) { sql.push({ statement, params }); return [[]]; },
@@ -47,7 +47,10 @@ test('password recovery queues a single-use link without changing the existing p
   const handler = route('/api/auth/forgot', '/api/auth/reset', {
     verifyCaptcha: async () => true,
     mailer: {},
-    query: async () => matched ? [{ id: 8, email: 'account@example.test', username: 'test' }] : [],
+    query: async (statement, params) => {
+      lookup = { statement, params };
+      return matched ? [{ id: 8, email: 'account@example.test', username: 'test' }] : [];
+    },
     token: () => 'reset-token',
     hash: value => `hash:${value}`,
     pool: { getConnection: async () => conn },
@@ -58,9 +61,11 @@ test('password recovery queues a single-use link without changing the existing p
     Intl, Date,
   });
   let failure;
-  const req = { body: { email: 'account@example.test', username: 'test' } }, res = response();
+  const req = { body: { email: 'account@example.test' } }, res = response();
   await handler(req, res, error => { failure = error; });
   assert.equal(failure, undefined);
+  assert.match(lookup.statement, /WHERE email=\? AND verified_at IS NOT NULL/);
+  assert.deepEqual(Array.from(lookup.params), ['account@example.test']);
   assert.equal(committed, true);
   assert.equal(sql.some(item => /UPDATE users/i.test(item.statement)), false);
   assert.ok(sql.some(item => item.statement.includes('INSERT INTO account_tokens') && item.params[1] === 'hash:reset-token'));

@@ -22,7 +22,7 @@ test('saved content and integrated page settings reload under the same protected
   let content={en:'<h1>Home</h1><p>Documentation.</p>'};
   await page.route('**/api/admin/pages/home',async route=>{if(route.request().method()==='PUT'){content=route.request().postDataJSON().content;return route.fulfill({json:{ok:true,slug:'home',space:'main'}});}return route.fulfill({json:{page:{id:1,slug:'home',titles:{en:'Home'},content}}});});
   await wiki.edit();await wiki.set('<h2>Saved section</h2><p>Saved in administration.</p>');await expect(page.locator('#pageEditorOutlineLinks')).toContainText('Saved section');
-  await page.locator('#savePage').click();await expect(page.locator('.swal2-toast')).toContainText('Page saved');await expect(page).toHaveURL(wiki.origin+'/admin/pages/edit/1?space=main');
+  await page.locator('#savePage').click();await expect(page.locator('.Toastify__toast')).toContainText('Page saved');await expect(page).toHaveURL(wiki.origin+'/admin/pages/edit/1?space=main');
   await page.reload();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editContent')).toContainText('Saved in administration.');
   await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();await expect(page.locator('#editTitle')).toHaveValue('Home');
   await expect(page.locator('#pageLevelTabs [data-page-tab="settings"]')).toHaveCount(0);

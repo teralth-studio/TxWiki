@@ -56,7 +56,7 @@ for (const width of [390,1440]) for (const theme of ['light','dark']) test(`inte
   const payload=(await saved).postDataJSON();
   expect(payload.content.en).toContain('Changed content'); expect(payload.content.es).toContain('Documentación');
   expect(payload.content.en).not.toContain('data-mce-');
-  await expect(page.locator('.swal2-toast')).toContainText('Page saved');
+  await expect(page.locator('.Toastify__toast')).toContainText('Page saved');
   expect(page.url()).toContain('/admin/pages/edit/1?space=main');
   expect(errors).toEqual([]);
   await page.screenshot({path:test.info().outputPath('tinymce.png')});

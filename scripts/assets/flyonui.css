@@ -1,0 +1,12 @@
+@import "tailwindcss/theme" layer(theme);
+@import "flyonui/theme/dark.css" layer(theme);
+@import "flyonui/theme/light.css" layer(theme);
+@import "tailwindcss/utilities" layer(utilities);
+
+@plugin "flyonui" {
+  include: button, card, input, checkbox, radio, link, progress, accordion, label, divider, pinInput;
+}
+
+@plugin "@iconify/tailwind4";
+
+@source "../../public";

@@ -41,3 +41,13 @@ test('release workflow synchronizes tag version before packaging dependencies', 
   assert.ok(syncStep >= 0 && syncStep < installStep, 'version sync must run before npm ci');
   assert.ok(installStep >= 0 && installStep < packageStep, 'dependencies must install before package creation');
 });
+
+test('release workflow only publishes the current main commit and does not overwrite release assets', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const currentMainChecks = workflow.match(/must point to the current HEAD of main/g) || [];
+  const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
+
+  assert.equal(currentMainChecks.length, 2, 'both release validation phases must reject historical main commits');
+  assert.match(publishJob, /gh release create "\$RELEASE_TAG"/);
+  assert.doesNotMatch(publishJob, /gh release upload .*--clobber/);
+});

@@ -65,7 +65,7 @@ window.TeralthAdminUpdates = {
         label('Selecciona el paquete ZIP firmado', 'Select a signed ZIP package') +
         '</strong><small>' +
         label('Formato .zip · máximo 64 MB', '.zip format · 64 MB maximum') +
-        '</small><input type="file" id="siteUpdateFile" name="package" accept=".zip,application/zip" required ' +
+        '</small><input type="file" id="siteUpdateFile" name="package" accept=".zip,application/zip" data-max-size="67108864" required ' +
         (result.configured ? '' : 'disabled') +
         '></span></label><button class="primary-button" id="applySiteUpdate" type="submit" ' +
         (result.configured ? '' : 'disabled') +
@@ -97,7 +97,9 @@ window.TeralthAdminUpdates = {
         '<div id="updateHistoryList"></div><nav class="user-pagination update-history-pagination" aria-label="' + label('Actualizaciones instaladas','Installed updates') + '"></nav></section>';
       const history = root.querySelector('#updateHistoryList');
       const pager = root.querySelector('.update-history-pagination');
+      let historyData = result;
       const renderHistory = data => {
+        historyData = data;
         history.innerHTML = (data.updates.length
           ? '<div class="update-history">' +
             data.updates
@@ -116,23 +118,19 @@ window.TeralthAdminUpdates = {
           : '<p class="empty-state">' +
             label('Todavía no se han instalado actualizaciones.', 'No updates have been installed yet.') +
             '</p>');
-        const page = data.page || 1, last = data.totalPages || 1;
-        pager.replaceChildren();
-        if (last === 1) return;
-        const buttons = [[t('Inicio', 'First'), 1], [t('Anterior','Previous'), page - 1], [page + ' / ' + last, page], [t('Siguiente','Next'),page + 1], [t('Fin','Last'),last]];
-        for (const [caption, target] of buttons) {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'secondary-button';
-          button.textContent = caption;
-          button.disabled = target === page || target < 1 || target > last;
-          button.onclick = async () => {
-            for (const control of pager.children) control.disabled = true;
-            try { renderHistory(await api('/api/admin/updates?page=' + target)); }
-            catch (error) { renderHistory(data); showError(root, error); }
-          };
-          pager.append(button);
-        }
+        TxPagination.render(pager, data.page || 1, data.totalPages || 1, 'data-update-page', {
+          previous: t('Anterior', 'Previous'),
+          next: t('Siguiente', 'Next'),
+          page: t('Página', 'Page'),
+        });
+      };
+      pager.onclick = async event => {
+        const button = event.target.closest('[data-update-page]');
+        if (!button || button.disabled) return;
+        const page = Number(button.dataset.updatePage);
+        pager.querySelectorAll('button').forEach(control => { control.disabled = true; });
+        try { renderHistory(await api('/api/admin/updates?page=' + page)); }
+        catch (error) { renderHistory(historyData); showError(root, error); }
       };
       renderHistory(result);
 
@@ -401,13 +399,7 @@ async function runUpdate({
     try {
       await startSeparateUpdate({ automatic, file });
     } catch (error) {
-      const errorBox = root.querySelector('.update-validation-error');
-      if (errorBox) {
-        errorBox.textContent = error.message || String(error);
-        errorBox.hidden = false;
-      } else {
-        showError(root, error);
-      }
+      showError(root, error);
     }
     return;
   }
@@ -659,8 +651,10 @@ if (typeof document !== 'undefined' && typeof document.getElementById === 'funct
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char],
     );
   const showError = (_target, error) => {
-    errorBox.textContent = error.message || String(error);
-    errorBox.hidden = false;
+    if (!window.TxNotify) throw new Error('The notification system could not load.');
+    errorBox.textContent = '';
+    errorBox.hidden = true;
+    window.TxNotify.show(error.message || String(error), 'error');
   };
   const api = async (url, options = {}) => {
     const headers = {

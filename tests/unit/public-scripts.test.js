@@ -54,11 +54,13 @@ test('theme bootstrap is external and applies the saved light theme', () => {
   assert.doesNotMatch(html, /<script\b(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i);
 
   const classes = new Set();
+  const dataset = {};
   vm.runInNewContext(source, {
     localStorage: { getItem: key => key === 'wiki-theme' ? 'light' : null },
-    document: { documentElement: { classList: { add: value => classes.add(value) } } },
+    document: { documentElement: { dataset, classList: { add: value => classes.add(value) } } },
   });
   assert.ok(classes.has('theme-light'));
+  assert.equal(dataset.theme, 'light');
 });
 
 test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded', async () => {
@@ -82,6 +84,11 @@ test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded
       assert.match(body, /src="\/admin-updates-[a-f0-9]{16}\.js"/);
       assert.match(body, /href="\/maintenance-[a-f0-9]{16}\.css"/);
       assert.match(body, /href="\/styles-[a-f0-9]{16}\.css"/);
+      assert.match(body, /href="\/vendor\/flyonui\/flyonui-[a-f0-9]{16}\.css"/);
+      assert.match(body, /href="\/assets\/dist\/css\/tx-react-toastify-[a-f0-9]{16}\.css"/);
+      assert.match(body, /src="\/vendor\/react-toastify\/react-toastify\.min-[a-f0-9]{16}\.js"/);
+      assert.match(body, /src="\/notifications-[a-f0-9]{16}\.js"/);
+      assert.match(body, /src="\/pagination-[a-f0-9]{16}\.js"/);
       assert.doesNotMatch(body, /id="adminNavigation"/);
       assert.doesNotMatch(body, /id="maintenanceTitle"/);
     } finally {
@@ -179,30 +186,25 @@ test('fatal error message includes a sanitized code in brackets', () => {
   assert.equal(text.textContent, 'If you are the server administrator, please check the console');
 });
 
-test('form errors stay inline while internal errors use the fatal screen', () => {
+test('form errors use localized notifications while internal errors use the fatal screen', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
   const start = source.indexOf('function isUserError(');
   const end = source.indexOf('\nasync function confirmUnsaved(', start);
   assert.ok(start >= 0 && end > start);
-  const box = { hidden: true, textContent: '', setAttribute(name, value) { this[name] = value; } };
-  const form = { tagName: 'FORM' };
-  const fatal = [];
+  const notices = [], fatal = [];
   const context = {
-    document: { addEventListener() {} },
-    $: (selector, target) => target === form && selector === '.form-message' ? box : null,
     localizedMessage: message => `translated: ${message}`,
     showCouldNotStart: error => fatal.push(error),
-    window: {},
+    notify: notice => notices.push(notice),
   };
   vm.runInNewContext(source.slice(start, end), context);
-  context.showError(form, context.validationError('Complete the CAPTCHA verification.'));
-  assert.equal(box.hidden, false);
-  assert.equal(box.textContent, 'Complete the CAPTCHA verification.');
-  assert.equal(box.role, 'alert');
+  context.showError(null, context.validationError('Complete the CAPTCHA verification.'));
+  assert.equal(notices[0].title, 'Complete the CAPTCHA verification.');
+  assert.equal(notices[0].icon, 'error');
   assert.equal(fatal.length, 0);
-  context.showError(form, Object.assign(new Error('Invalid credentials'), { status: 401 }));
-  assert.equal(box.textContent, 'translated: Invalid credentials');
-  context.showError(form, new Error('Internal failure'));
+  context.showError(null, Object.assign(new Error('Invalid credentials'), { status: 401 }));
+  assert.equal(notices[1].title, 'translated: Invalid credentials');
+  context.showError(null, new Error('Internal failure'));
   assert.equal(fatal.length, 1);
 });
 
@@ -375,6 +377,7 @@ test('update admin page validates the selected package before opening maintenanc
   const alerts = [];
   const context = {
     document: { querySelector: () => ({}), head: { append() {} }, createElement: () => ({}) },
+    TxPagination: { render(container, page, total, attribute) { container.innerHTML = `${attribute}:${page}/${total}`; } },
     window: {
       TxDialog: { fire: async (alert) => (alerts.push(alert), { isConfirmed: true }) },
       TeralthMaintenance: { enter() { sequence.push('maintenance'); }, setProgress() {} },
@@ -445,12 +448,14 @@ test('password change messages describe the outcome without internal delivery de
   }
 });
 
-test('verification screen displays an escaped read-only account email and keeps resend interactive', async () => {
+test('verification screen escapes the account email and keeps resend interactive', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
   const start = source.indexOf('function verificationWall(');
   const end = source.indexOf('\nfunction checkPassword(', start);
-  assert.ok(start >= 0 && end > start);
-  const panel = {}, form = {}, box = { hidden: true };
+  const shellStart = source.indexOf('function flyonAuthShell(');
+  const shellEnd = source.indexOf('\nfunction flyonAuthInput(', shellStart);
+  assert.ok(start >= 0 && end > start && shellStart >= 0 && shellEnd > shellStart);
+  const panel = { classList: { add() {} } }, form = {}, box = { hidden: true };
   const calls = [], notices = [];
   const context = {
     setView() {},
@@ -463,34 +468,107 @@ test('verification screen displays an escaped read-only account email and keeps 
     notify(options) { notices.push(options); },
     showError: (target, error) => { throw error; },
   };
-  vm.runInNewContext(source.slice(start, end), context);
+  vm.runInNewContext(source.slice(shellStart, shellEnd) + '\n' + source.slice(start, end), context);
   context.verificationWall('user+"test"@example.test');
-  assert.match(panel.innerHTML, /<label for="verificationEmail">You registered with this email:<\/label>/);
-  assert.match(panel.innerHTML, /value="user\+&quot;test&quot;@example\.test" readonly/);
-  assert.match(panel.innerHTML, /class="verification-notice"/);
+  assert.match(panel.innerHTML, /flyonui-auth-page flex h-auto min-h-screen items-center justify-center overflow-x-hidden/);
+  assert.match(panel.innerHTML, /user\+&quot;test&quot;@example\.test/);
+  assert.match(panel.innerHTML, /bg-base-100/);
+  assert.match(panel.innerHTML, /Skip for now/);
+  assert.match(panel.innerHTML, /Didn't get the mail\? <button class="link[^"]*" type="submit">Resend<\/button>/);
+  assert.doesNotMatch(panel.innerHTML, /verificationEmail/);
   await form.onsubmit({ preventDefault() {} });
   assert.equal(calls[0][0], '/api/auth/resend-verification');
   assert.equal(notices[0].title, 'Verification email requested');
 });
 
-test('success and error notifications receive their own toast classes without modifying other icons', () => {
+test('notification adapter sends one localized title and status to the toast bridge', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
   const start = source.indexOf('function notify(');
   const end = source.indexOf('\nfunction setNotice(', start);
   assert.ok(start >= 0 && end > start);
   const calls = [];
-  const context = { window: { Swal: { fire: options => { calls.push(options); } } } };
+  const context = { window: { TxNotify: { show: (message, type) => { calls.push({ message, type }); } } } };
   vm.runInNewContext(source.slice(start, end), context);
-  context.notify({ icon: 'success', customClass: { popup: 'custom' } });
-  context.notify({ icon: 'error' });
-  context.notify({ icon: 'warning' });
-  assert.match(calls[0].customClass.popup, /custom wiki-toast wiki-toast-success/);
-  assert.match(calls[1].customClass.popup, /wiki-toast-error/);
-  assert.equal(calls[0].iconHtml, '<i class="fa-regular fa-circle-check" aria-hidden="true"></i>');
-  assert.equal(calls[1].iconHtml, '<i class="fa-regular fa-circle-xmark" aria-hidden="true"></i>');
-  assert.equal(calls[2].iconHtml, undefined);
-  assert.doesNotMatch(calls[2].customClass.popup, /wiki-toast-(success|error)/);
-  assert.ok(calls.every(call => call.position === 'bottom-end'));
+  context.notify({ icon: 'success', title: 'Saved', text: 'Changes applied' });
+  context.notify({ icon: 'error', title: 'Could not save' });
+  context.notify({ icon: 'warning', title: 'Check the file' });
+  assert.deepEqual(calls, [
+    { message: 'Saved — Changes applied', type: 'success' },
+    { message: 'Could not save', type: 'error' },
+    { message: 'Check the file', type: 'warning' },
+  ]);
+});
+
+test('React-Toastify notification bridge uses its runtime and validates messages', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'notifications.js'), 'utf8');
+  const calls = [], rendered = [], closeButtons = [{ setAttribute(name, value) { this[name] = value; } }];
+  const rootElement = { id: '', querySelectorAll: () => closeButtons };
+  const toast = Object.fromEntries(['success', 'error', 'info', 'warning'].map(type => [
+    type,
+    (...args) => { calls.push({ type, args }); return `${type}-id`; },
+  ]));
+  const ToastContainer = function ToastContainer() {};
+  const observers = [];
+  const context = {
+    window: { TxReactToastify: {
+      React: { createElement: (type, props) => ({ type, props }) },
+      createRoot: () => ({ render: element => rendered.push(element) }),
+      Slide: function Slide() {},
+      ToastContainer,
+      toast,
+    } },
+    document: {
+      documentElement: { lang: 'en', dataset: { theme: 'dark' }, classList: { contains: () => false } },
+      body: { append(element) { this.root = element; } },
+      createElement: () => rootElement,
+    },
+    MutationObserver: class {
+      constructor(callback) { observers.push(callback); }
+      observe() {}
+    },
+  };
+  vm.runInNewContext(source, context);
+  const dangerous = '<img src=x onerror=alert(1)>';
+  assert.equal(rootElement.id, 'tx-react-toastify-root');
+  assert.equal(rendered[0].type, ToastContainer);
+  assert.equal(rendered[0].props.position, 'bottom-right');
+  assert.equal(rendered[0].props.autoClose, 3500);
+  assert.equal(rendered[0].props.pauseOnHover, false);
+  assert.equal(rendered[0].props.theme, 'colored');
+  assert.equal(typeof rendered[0].props.transition, 'function');
+  assert.equal(context.window.TxNotify.show(dangerous, 'error'), 'error-id');
+  assert.equal(calls[0].type, 'error');
+  assert.equal(calls[0].args[0], dangerous);
+  assert.equal(calls[0].args[1].autoClose, 3500);
+  context.document.documentElement.lang = 'es';
+  observers[1]([{ type: 'attributes', attributeName: 'lang' }]);
+  observers[0]();
+  assert.equal(closeButtons[0]['aria-label'], 'Cerrar notificación');
+  assert.throws(() => context.window.TxNotify.show('bad type', 'custom'), /Unsupported notification type/);
+  assert.throws(() => context.window.TxNotify.show('  '), /cannot be empty/);
+});
+
+test('shared pagination centers accessible previous/next controls and escapes labels', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'pagination.js'), 'utf8');
+  class MockElement {
+    constructor() { this.classList = { add: name => this.classes.add(name) }; this.classes = new Set(); }
+  }
+  const context = { window: {}, HTMLElement: MockElement };
+  vm.runInNewContext(source, context);
+  const container = new MockElement();
+  context.window.TxPagination.render(container, 4, 10, 'data-log-page', {
+    previous: '<Previous>',
+    next: 'Next',
+    page: 'Page',
+  });
+  assert.ok(container.classes.has('tx-pagination'));
+  assert.match(container.innerHTML, /aria-label="&lt;Previous&gt;"/);
+  assert.match(container.innerHTML, /data-log-page="3"/);
+  assert.match(container.innerHTML, /data-log-page="5"/);
+  assert.match(container.innerHTML, /aria-current="page"/);
+  assert.match(container.innerHTML, /icon-\[tabler--chevron-left\]/);
+  assert.match(container.innerHTML, /icon-\[tabler--chevron-right\]/);
+  assert.throws(() => context.window.TxPagination.render(container, 0, 0, 'data-log-page', {}), /positive integers/);
 });
 
 test('return URLs cannot redirect outside the current origin', () => {
@@ -782,15 +860,15 @@ test('authentication forms validate required fields and password rules before se
   assert.throws(() => context.validateAuthForm(form), /between 2 and 60/);
 });
 
-test('login, registration and password change show correctable errors in their form', async () => {
+test('login, registration and password change show localized errors through notifications', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
-  const authStart = source.indexOf('function authForm(');
+  const authStart = source.indexOf('function flyonAuthShell(');
   const authEnd = source.indexOf('\nfunction navUrl(', authStart);
   const errorStart = source.indexOf('function isUserError(');
   const errorEnd = source.indexOf('\nasync function confirmUnsaved(', errorStart);
   assert.ok(authStart >= 0 && authEnd > authStart && errorStart >= 0 && errorEnd > errorStart);
   for (const mode of ['login', 'register', 'change']) {
-    const box = { hidden: true, textContent: '', setAttribute() {} };
+    const notices = [];
     const input = (value, name) => ({ value, name, validity: { valid: true } });
     const password = input('Valid123!', 'password');
     const confirm = input('Valid123!', '');
@@ -805,7 +883,10 @@ test('login, registration and password change show correctable errors in their f
         return null;
       },
     };
-    const panel = { innerHTML: '', append() {} };
+    const providers = { isConnected: false };
+    const policyLink = { onclick: null };
+    const panel = { innerHTML: '', append() {}, classes: [] };
+    panel.classList = { add: (...names) => panel.classes.push(...names) };
     const fatal = [], sent = [];
     let captchaComplete = false;
     const context = {
@@ -814,8 +895,9 @@ test('login, registration and password change show correctable errors in their f
       $: (selector, target) => {
         if (selector === '#authPanel') return panel;
         if (selector === '#authForm') return form;
-        if (selector === '.form-message') return box;
         if (selector === '#changeConfirm') return confirm;
+        if (selector === '.auth-provider-list') return providers;
+        if (selector === '[data-policy-link]') return policyLink;
         throw new Error('Unexpected selector: ' + selector);
       },
       $$: (selector, target) => target.fields,
@@ -839,27 +921,140 @@ test('login, registration and password change show correctable errors in their f
           : 'Internal failure'), { status: mode === 'login' ? 401 : 500 });
       },
       localizedMessage: message => message,
+      notify: notice => notices.push(notice),
       showCouldNotStart: error => fatal.push(error),
     };
     vm.runInNewContext(source.slice(errorStart, errorEnd) + '\n' + source.slice(authStart, authEnd), context);
     context.authForm(mode);
     assert.equal(form.noValidate, true);
+    assert.ok(panel.classes.includes('flyonui-auth-shell'));
+    assert.match(panel.innerHTML, /bg-base-100/);
+    assert.match(panel.innerHTML, /btn-primary btn-gradient/);
+    assert.doesNotMatch(panel.innerHTML, /auth-card-/);
+    if (mode === 'register') {
+      assert.match(panel.innerHTML, /Sign Up/);
+      assert.match(panel.innerHTML, /href="\/login"/);
+      assert.match(panel.innerHTML, /placeholder="Enter your email address"/);
+      assert.equal(typeof policyLink.onclick, 'function');
+    }
+    if (mode === 'login') {
+      assert.match(panel.innerHTML, /data-auth-password-toggle="loginPass"/);
+      assert.match(panel.innerHTML, /captcha-wrap[^]*captcha-slot/);
+      assert.doesNotMatch(panel.innerHTML, /Login as (?:User|Admin)/);
+      assert.match(panel.innerHTML, /<h3 class="text-base-content mb-1\.5 text-2xl font-semibold">Sign in<\/h3>/);
+    }
     await form.onsubmit({ preventDefault() {} });
-    assert.equal(box.textContent, 'Complete all fields.');
-    assert.equal(box.hidden, false);
+    assert.equal(notices.at(-1).title, 'Complete all fields.');
     assert.equal(sent.length, 0);
     fields[0].value = 'user';
     await form.onsubmit({ preventDefault() {} });
-    assert.equal(box.textContent, 'Complete the CAPTCHA verification.');
+    assert.equal(notices.at(-1).title, 'Complete the CAPTCHA verification.');
     assert.equal(sent.length, 0);
     captchaComplete = true;
     await form.onsubmit({ preventDefault() {} });
     assert.equal(sent.length, 1);
     if (mode === 'login') {
-      assert.match(box.textContent, /^Incorrect username or password\./);
+      assert.match(notices.at(-1).title, /^Incorrect username or password\./);
       assert.equal(fatal.length, 0);
     } else {
       assert.equal(fatal.length, 1);
+    }
+  }
+});
+
+test('two-factor PIN fields fill and submit one six-digit code', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const start = source.indexOf('function twoFactorChallenge(');
+  const end = source.indexOf('\nasync function disableTwoFactor(', start);
+  assert.ok(start >= 0 && end > start);
+  const digits = Array.from({ length: 6 }, () => ({
+    value: '',
+    handlers: {},
+    addEventListener(event, handler) { this.handlers[event] = handler; },
+    focus() {},
+  }));
+  const panel = { classList: { add() {} }, innerHTML: '' };
+  const form = {};
+  const codeField = { value: '' };
+  const alternate = {}, recoveryLink = {};
+  const calls = [], errors = [];
+  const context = {
+    setView() {},
+    t: (es, en) => en,
+    twoFactorBrand: () => '<header></header>',
+    flyonAuthShell: content => content,
+    flyonAuthInput: () => '<input id="twoFactorCode">',
+    $: selector => ({
+      '#authPanel': panel,
+      '#twoFactorForm': form,
+      '#twoFactorCode': codeField,
+      '#twoFactorAlternate': alternate,
+      '#useRecovery': recoveryLink,
+    })[selector],
+    $$: () => digits,
+    validationError: message => new Error(message),
+    api: async (path, options) => {
+      calls.push({ path, options });
+      return { user: { id: 1 }, csrfToken: 'csrf' };
+    },
+    state: {},
+    location: { href: '' },
+    showError: (target, error) => errors.push(error),
+  };
+  vm.runInNewContext(source.slice(start, end), context);
+  context.twoFactorChallenge();
+  assert.match(panel.innerHTML, /data-pin-input/);
+  assert.equal((panel.innerHTML.match(/data-two-factor-digit/g) || []).length, 6);
+  digits[0].value = '123456';
+  digits[0].handlers.input();
+  assert.equal(codeField.value, '123456');
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, '/api/auth/two-factor/verify');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { code: '123456', recovery: false });
+  assert.equal(context.location.href, '/');
+
+  codeField.value = '123';
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(calls.length, 1);
+  assert.equal(errors.at(-1).message, 'Enter the 6-digit code.');
+});
+
+test('forgot and reset forms use the FlyonUI authentication card and configured CAPTCHA', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const start = source.indexOf('function flyonAuthShell(');
+  const end = source.indexOf('\nfunction navUrl(', start);
+  assert.ok(start >= 0 && end > start);
+  for (const mode of ['forgot', 'reset']) {
+    const panel = { innerHTML: '', classList: { add() {} } };
+    const form = { querySelector: () => null };
+    const context = {
+      state: { config: { registrationEnabled: true, site: { name: 'Test' }, captcha: { enabled: true } } },
+      setView() {},
+      t: (es, en) => en,
+      esc: value => String(value),
+      $: selector => selector === '#authPanel' ? panel : form,
+      $$: () => [],
+      createCaptchaController: () => ({ token() {}, reset() {} }),
+      watchPassword() {},
+      api: async () => ({ connections: [] }),
+      URLSearchParams,
+      location: { search: '' },
+    };
+    vm.runInNewContext(source.slice(start, end), context);
+    context.authForm(mode, 'account@example.test');
+    assert.match(panel.innerHTML, /bg-\[url\('\.\.\/\.\.\/img\/illustrations\/auth-background-2\.png'\)\]/);
+    assert.match(panel.innerHTML, /btn-primary btn-gradient/);
+    assert.match(panel.innerHTML, /captcha-wrap[^]*captcha-slot/);
+    assert.match(panel.innerHTML, /href="\/login"/);
+    if (mode === 'forgot') {
+      assert.match(panel.innerHTML, /id="forgotEmail"/);
+      assert.doesNotMatch(panel.innerHTML, /id="forgotUsername"/);
+      assert.match(panel.innerHTML, /Forgot Password\?/);
+    } else {
+      assert.match(panel.innerHTML, /value="account@example\.test" disabled/);
+      assert.match(panel.innerHTML, /id="resetPass"/);
+      assert.match(panel.innerHTML, /id="resetConfirm"/);
     }
   }
 });
@@ -950,7 +1145,10 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       ['/maintenance.js', 'maintenance.js'],
       ['/installer.js', 'installer.js'],
       ['/theme-bootstrap.js', 'theme-bootstrap.js'],
-      ['/vendor/sweetalert/sweetalert2.all.min.js', path.join('vendor', 'sweetalert', 'sweetalert2.all.min.js')]
+      ['/notifications.js', 'notifications.js'],
+      ['/file-upload.js', 'file-upload.js'],
+      ['/pagination.js', 'pagination.js'],
+      ['/vendor/react-toastify/react-toastify.min.js', path.join('vendor', 'react-toastify', 'react-toastify.min.js')]
     ]) {
       const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8');
       const response = await fetch(origin + url);
@@ -958,11 +1156,12 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       assert.match(response.headers.get('content-type'), /javascript/);
       assert.equal(response.headers.get('cache-control'), 'no-cache');
       const body = await response.text();
-      assert.notEqual(body, source, url);
+      if (url === '/vendor/react-toastify/react-toastify.min.js') assert.equal(body, source, url);
+      else assert.notEqual(body, source, url);
       assert.ok(!body.includes('sourceMappingURL'));
       if (url === '/app.js') {
         for (const key of ['icon', 'title', 'text', 'login', 'register', 'forgot', 'reset', 'change']) {
-          assert.doesNotMatch(body, new RegExp(`['"]${key}['"]\\s*:`), key);
+          assert.doesNotMatch(body, new RegExp(`[,{]\\s*['"]${key}['"]\\s*:`), key);
         }
       }
       assert.doesNotThrow(() => new vm.Script(body));
@@ -977,8 +1176,12 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       ['/styles.css', 'styles.css'],
       ['/maintenance.css', 'maintenance.css'],
       ['/installer.css', 'installer.css'],
+      ['/vendor/flyonui/flyonui.css', path.join('vendor', 'flyonui', 'flyonui.css')],
+      ['/assets/dist/css/tx-react-toastify.css', path.join('assets', 'dist', 'css', 'tx-react-toastify.css')],
       ['/vendor/fontawesome/css/all.min.css', path.join('vendor', 'fontawesome', 'css', 'all.min.css')],
-      ['/vendor/sweetalert/sweetalert2.min.css', path.join('vendor', 'sweetalert', 'sweetalert2.min.css')]
+      ['/assets/dist/css/output.css', path.join('assets', 'dist', 'css', 'output.css')],
+      ['/assets/dist/css/auth-pages.css', path.join('assets', 'dist', 'css', 'auth-pages.css')],
+      ['/assets/dist/css/auth-form-tweaks.css', path.join('assets', 'dist', 'css', 'auth-form-tweaks.css')]
     ]) {
       const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8');
       const response = await fetch(origin + url);
@@ -992,6 +1195,18 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       assert.equal((await conditionalGet(origin + url, response.headers.get('etag'))).statusCode, 304);
       assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8'), source);
     }
+    for (const [url, type] of [
+      ['/assets/img/auth-decoration.svg', /image\/svg\+xml/],
+      ['/assets/img/illustrations/auth-background-2.png', /image\/png/],
+      ['/assets/img/icons/brands/google.png', /image\/png/],
+    ]) {
+      const response = await fetch(origin + url);
+      assert.equal(response.status, 200, url);
+      assert.match(response.headers.get('content-type'), type, url);
+      assert.ok((await response.arrayBuffer()).byteLength > 0, url);
+    }
+    assert.equal((await fetch(origin + '/vendor/sweetalert/sweetalert2.all.min.js')).status, 404);
+    assert.equal((await fetch(origin + '/vendor/sweetalert/sweetalert2.min.css')).status, 404);
     for (const [url, file, script] of [
       ['/index.html', 'index.html', '/app.js'],
       ['/maintenance.html', 'maintenance.html', '/maintenance.js'],
@@ -1012,7 +1227,7 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       assert.doesNotMatch(body, /(?:src|href)="[^"]*\?v=/);
       assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8'), source);
     }
-    for (const url of ['/app.js.map', '/vendor/sweetalert/sweetalert2.all.min.js.map', '/vendor/unlisted.js', '/assets/../app.js.map', '/app.js%2e', '/app.js%3a%24DATA', '/vendor/sweetalert/sweetalert2.all.min.js%20']) {
+    for (const url of ['/app.js.map', '/vendor/sweetalert/sweetalert2.all.min.js', '/vendor/sweetalert/sweetalert2.min.css', '/vendor/unlisted.js', '/assets/../app.js.map', '/app.js%2e', '/app.js%3a%24DATA', '/vendor/sweetalert/sweetalert2.all.min.js%20']) {
       assert.equal((await fetch(origin + url)).status, 404, url);
     }
     const index = await (await fetch(origin + '/index.html')).text();

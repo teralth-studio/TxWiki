@@ -26,6 +26,13 @@ function registerProfileRoutes(app, deps) {
     if (!password || Buffer.byteLength(password, 'utf8') > 72 || !(await bcrypt.compare(password, account.password_hash))) throw fail('The current password is incorrect.', 403);
   };
   const ensureProfile = async id => query('INSERT IGNORE INTO user_profiles (user_id) VALUES (?)', [id]);
+  const removeManagedAvatar = async avatar => {
+    const match = /^\/media\/([A-Za-z0-9_-]{16}|[a-f0-9-]{36})\.(?:png|jpg|gif|webp)$/.exec(avatar || '');
+    if (!match) return;
+    if ((await query('SELECT user_id FROM user_profiles WHERE avatar=? LIMIT 1', [avatar])).length) return;
+    try { await fs.promises.unlink(path.join(mediaRoot, avatar.slice('/media/'.length))); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+  };
   const noStore = (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); };
   app.use('/api/profile', noStore);
   app.use('/api/admin/connections', noStore);
@@ -107,8 +114,17 @@ function registerProfileRoutes(app, deps) {
     await fs.promises.writeFile(path.join(mediaRoot, filename), buffer, { flag: 'wx', mode: 0o600 });
     await ensureProfile(req.session.user.id);
     const avatar = `/media/${filename}`;
+    const [existing] = await query('SELECT avatar FROM user_profiles WHERE user_id=?', [req.session.user.id]);
     await query('UPDATE user_profiles SET avatar=? WHERE user_id=?', [avatar, req.session.user.id]);
+    if (existing?.avatar !== avatar) await removeManagedAvatar(existing?.avatar);
     res.json({ avatar });
+  }));
+  app.delete('/api/profile/avatar', auth, limiter, wrap(async (req, res) => {
+    await ensureProfile(req.session.user.id);
+    const [profile] = await query('SELECT avatar FROM user_profiles WHERE user_id=?', [req.session.user.id]);
+    await query('UPDATE user_profiles SET avatar=? WHERE user_id=?', ['', req.session.user.id]);
+    await removeManagedAvatar(profile?.avatar);
+    res.json({ avatar: '' });
   }));
   app.post('/api/profile/email', auth, limiter, wrap(async (req, res) => {
     const account = await user(req); await passwordCheck(req, account);

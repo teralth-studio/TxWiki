@@ -678,6 +678,43 @@ test('category separators have no background in either public theme', async ({ p
   await expect(activePage).toHaveCSS('background-image', /linear-gradient/);
 });
 
+test('nested section navigation expands, supports keyboard use, and filters matching pages', async ({ page }) => {
+  const nestedPage = {
+    ...documentPage,
+    id: 2,
+    slug: 'nested-guide',
+    titles: { en: 'Getting started guide' },
+    category_id: 12,
+  };
+  await page.route('**/api/pages', route => route.fulfill({ json: {
+    pages: [documentPage, nestedPage],
+    categories: [
+      { id: 10, parent_id: null, names: { en: 'Guides' }, icon: 'fa-folder', is_open: true },
+      { id: 11, parent_id: 10, names: { en: 'Nested' }, icon: 'fa-folder', is_open: false },
+      { id: 12, parent_id: 11, names: { en: 'Advanced' }, icon: 'fa-folder', is_open: true },
+    ],
+    homePageSlug: 'home', page: documentPage, reactions: [], myReaction: '',
+  } }));
+  await page.goto(origin);
+
+  const nested = page.locator('#navTree .nav-group[data-category="11"]');
+  const nestedToggle = nested.locator(':scope > .accordion-heading > .nav-group-title');
+  const pageLink = page.locator('#navTree .nav-link[data-slug="nested-guide"]');
+  await expect(pageLink).toBeHidden();
+  await nestedToggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(nestedToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(pageLink).toBeVisible();
+  await expect(pageLink).toHaveAttribute('href', /nested-guide/);
+
+  await nestedToggle.press('Enter');
+  await expect(pageLink).toBeHidden();
+  await page.locator('#searchTrigger').click();
+  await page.locator('#searchInput').fill('Getting started guide');
+  await expect(pageLink).toBeVisible();
+  await expect(pageLink).toHaveAttribute('href', /nested-guide/);
+});
+
 test('table of contents skips the first H1 and highlights the current section with text and a dot only', async ({ page }) => {
   await page.goto(origin);
   const toc = page.locator('#tocLinks');
@@ -851,11 +888,11 @@ for (const width of [1440, 1326, 1024, 800, 390, 320, 280]) {
     await happy.click();
     await expect(happy).toHaveClass(/selected/);
     await expect(happy.locator('span')).toHaveText('1');
-    await expect(page.locator('.swal2-toast').last()).toContainText('Reaction submitted.');
+    await expect(page.locator('.Toastify__toast').last()).toContainText('Reaction submitted.');
     await happy.click();
     await expect(happy).not.toHaveClass(/selected/);
     await expect(happy.locator('span')).toHaveText('0');
-    await expect(page.locator('.swal2-toast').last()).toContainText('Reaction submitted.');
+    await expect(page.locator('.Toastify__toast').last()).toContainText('Reaction submitted.');
   });
 }
 
@@ -928,18 +965,28 @@ test('footer copyright and custom content remain visible when the language chang
   await expect(page.locator('#footerContent')).toHaveText('Custom footer');
 });
 
-test('success and error toasts stay bottom right and dismiss without a timer bar', async ({ page }) => {
+test('success toast uses React-Toastify styling at bottom right and dismisses automatically', async ({ page }) => {
   await page.route('**/api/pages/1/reactions', route => route.fulfill({ json: { reactions: [{ mood: 'happy', count: 1 }], myReaction: 'happy' } }));
   await page.goto(origin);
   await page.locator('#acceptCookies').click();
   await page.locator('[data-mood="happy"]').click();
-  const toast = page.locator('.swal2-toast');
+  const toast = page.locator('.Toastify__toast').last();
   await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Reaction submitted.');
+  const dismiss = toast.locator('.Toastify__close-button');
+  await expect(dismiss).toHaveAttribute('aria-label', 'Dismiss notification');
+  await page.evaluate(() => { document.documentElement.lang = 'es'; });
+  await expect(dismiss).toHaveAttribute('aria-label', 'Cerrar notificación');
   const box = await toast.boundingBox(), viewport = page.viewportSize();
   expect(box.x).toBeGreaterThan(viewport.width / 2);
   expect(box.y).toBeGreaterThan(viewport.height / 2);
-  await expect(page.locator('.swal2-timer-progress-bar')).not.toBeVisible();
-  await expect(toast).toHaveCount(0, { timeout: 4000 });
+  expect(box.height).toBeGreaterThanOrEqual(64);
+  await expect(toast).toHaveClass(/Toastify__toast--success/);
+  await expect(toast).toHaveClass(/Toastify__toast-theme--colored/);
+  await expect(toast).toHaveClass(/Toastify__slide-enter--bottom-right/);
+  await expect(toast).toHaveCSS('border-radius', '6px');
+  await expect(toast).toHaveCSS('background-color', 'rgb(7, 188, 12)');
+  await expect(toast).toHaveCount(0, { timeout: 5000 });
 });
 
 test('sign-in button is clickable for visitors', async ({ page }) => {

@@ -190,7 +190,7 @@ for (const mode of ['new', 'edit']) {
       await expect(page.locator('.tox-dialog')).toHaveCount(0);
       await page.locator('#saveDraft').click();
       await expect.poll(() => saves).toBe(1);
-      await expect(page.locator('.swal2-toast')).toContainText('Page saved');
+      await expect(page.locator('.Toastify__toast')).toContainText('Page saved');
       expect(payload.publicationStatus).toBe('draft');
       expect(payload.content.es).toContain('Texto conservado');
       expect(payload.content.en).toContain('Installation');

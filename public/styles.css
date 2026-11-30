@@ -1019,9 +1019,9 @@ a:hover {
   text-align: right;
 }
 .auth-panel {
-  width: min(100%, 470px);
+  width: 100%;
   margin: auto;
-  padding: 32px 0 48px;
+  padding: 0;
 }
 .auth-panel[hidden],
 .admin-panel[hidden],
@@ -1040,16 +1040,16 @@ a:hover {
   width: 32px;
   height: 32px;
 }
-.auth-panel h1,
-.password-wall h1 {
+.auth-panel:not(.flyonui-auth-shell) h1,
+.password-wall > .password-card h1 {
   margin: 0 0 7px;
   font-family: Manrope, 'DM Sans', sans-serif;
   font-size: 26px;
   line-height: 1.25;
   letter-spacing: -0.03em;
 }
-.auth-panel > p,
-.password-wall > p {
+.auth-panel:not(.flyonui-auth-shell) > p,
+.password-wall > .password-card > p {
   margin: 0 0 22px;
   color: #a4a9b5;
   font-size: 13px;
@@ -1243,12 +1243,16 @@ a:hover {
   position: fixed;
   inset: 0;
   z-index: 120;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: #101114;
+  display: block;
+  padding: 0;
+  background: var(--bg);
 }
-.password-wall > div {
+.password-wall > .flyonui-auth-page {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.password-wall > div:not(.flyonui-auth-page) {
   width: min(100%, 500px);
   padding: 28px;
   border: 1px solid var(--line);
@@ -2002,7 +2006,7 @@ body.admin-mode.editor-mode .editor-page-header {
   .auth-panel {
     padding: 25px 4px;
   }
-  .auth-panel h1 {
+  .auth-panel:not(.flyonui-auth-shell) h1 {
     font-size: 23px;
   }
 }
@@ -3778,125 +3782,247 @@ button[aria-busy='true'] {
     opacity: 0.4;
   }
 }
-.wiki-toast.swal2-popup.swal2-toast {
-  display: flex !important;
-  flex-flow: row nowrap !important;
-  align-items: center !important;
-  gap: 9px !important;
-  width: min(420px, calc(100vw - 24px)) !important;
-  min-height: 54px;
-  padding: 9px 13px !important;
-  border: 1px solid var(--line) !important;
-  border-radius: 10px !important;
-  background: var(--panel) !important;
-  color: var(--text) !important;
-  box-shadow: 0 12px 34px #0006 !important;
-  font-family: 'DM Sans', sans-serif !important;
-  text-align: left !important;
+.tx-pagination .btn-primary {
+  border-color: var(--accent) !important;
+  background-color: var(--accent) !important;
+  color: var(--bg) !important;
 }
-.wiki-toast.swal2-popup.swal2-toast .swal2-icon {
-  width: 23px !important;
-  height: 23px !important;
-  flex: 0 0 23px !important;
-  margin: 0 !important;
-  font-size: 10px !important;
+.tx-pagination .btn-primary:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 84%, var(--text)) !important;
+  background-color: color-mix(in srgb, var(--accent) 84%, var(--text)) !important;
 }
-.wiki-toast.swal2-popup.swal2-toast .swal2-title {
-  flex: 0 0 auto !important;
-  margin: 0 !important;
-  color: var(--text) !important;
-  font:
-    650 12px/1.35 'DM Sans',
-    sans-serif !important;
-  text-align: left !important;
+.tx-pagination .btn-outline.btn-primary {
+  border-color: var(--accent) !important;
+  background-color: var(--panel) !important;
+  color: var(--accent) !important;
 }
-.wiki-toast.swal2-popup.swal2-toast .swal2-html-container {
-  min-width: 0 !important;
-  flex: 1 1 auto !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  overflow-wrap: anywhere;
-  color: var(--muted) !important;
-  font:
-    400 11px/1.4 'DM Sans',
-    sans-serif !important;
-  text-align: left !important;
+.tx-pagination .btn-outline.btn-primary[aria-current="page"] {
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--panel)) !important;
 }
-.wiki-toast.swal2-popup.swal2-toast .swal2-timer-progress-bar {
-  background: var(--accent-strong) !important;
-}
-.wiki-toast.swal2-popup.swal2-toast .swal2-close {
-  flex: 0 0 auto !important;
+.tx-pagination .btn:disabled {
+  border-color: var(--line) !important;
+  background-color: var(--panel) !important;
   color: var(--muted) !important;
 }
-.light .wiki-toast.swal2-popup.swal2-toast {
-  box-shadow: 0 10px 28px #20253224 !important;
+.tx-file-upload[hidden] {
+  display: none !important;
 }
-.wiki-toast.swal2-popup.swal2-toast .swal2-title {
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tx-file-upload {
+  width: min(100%, 560px);
+  color: var(--text);
 }
-.wiki-toast.swal2-popup.swal2-toast .swal2-html-container {
-  display: -webkit-box !important;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
+.tx-file-upload-drop {
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  transition: border-color 150ms ease, background 150ms ease;
 }
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast,
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast {
-  display: grid !important;
-  grid-template-columns: 23px minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
-  column-gap: 10px !important;
-  row-gap: 2px !important;
-  background: #202c3a !important;
+.tx-file-upload-prompt {
+  display: grid;
+  min-height: 104px;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
 }
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast {
-  border-color: #3ea66b !important;
+.tx-file-upload-instruction,
+.tx-file-upload-or {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
 }
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast {
-  border-color: #d95962 !important;
-}
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-icon,
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-icon {
-  grid-area: 1 / 1 / 3 / 2 !important;
-  border: 0 !important;
-  animation: none !important;
-}
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-icon *,
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-icon * {
-  animation: none !important;
-}
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-icon-content,
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-icon-content {
-  display: flex;
+.tx-file-upload-button {
+  min-height: 30px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 23px !important;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
 }
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-icon-content {
-  color: #86d0a5;
+.tx-file-upload-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
 }
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-icon-content {
-  color: #ed9da5;
+.tx-file-upload-button:disabled,
+.tx-file-upload-browse:disabled {
+  opacity: .48;
+  cursor: not-allowed;
 }
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-title,
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-title {
-  grid-area: 1 / 2 / 2 / 3 !important;
-  max-width: none !important;
-  white-space: normal !important;
-  color: #fff !important;
+.tx-file-upload-browse {
+  min-height: 24px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
 }
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-html-container,
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-html-container {
-  grid-area: 2 / 2 / 3 / 3 !important;
-  color: #b7c1ce !important;
+.tx-file-upload-browse:hover:not(:disabled) {
+  text-decoration: underline;
 }
-.wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-close,
-.wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-close {
-  grid-area: 1 / 3 / 3 / 4 !important;
+.tx-file-upload-drop.is-drag-over {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+}
+.tx-file-upload-previews {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.tx-file-upload-previews:empty {
+  display: none;
+}
+.tx-file-upload-card {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-raised, var(--panel));
+  box-shadow: 0 5px 14px rgb(0 0 0 / 10%);
+}
+.tx-file-upload-card.is-invalid {
+  border-color: color-mix(in srgb, var(--danger, #dc3e50) 48%, var(--line));
+}
+.tx-file-upload-heading,
+.tx-file-upload-details {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.tx-file-upload-heading {
+  justify-content: space-between;
+  gap: 10px;
+}
+.tx-file-upload-details {
+  gap: 9px;
+}
+.tx-file-upload-icon-box {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+}
+.tx-file-upload-icon-box.is-invalid {
+  border-color: color-mix(in srgb, var(--danger, #dc3e50) 55%, var(--line));
+  background: color-mix(in srgb, var(--danger, #dc3e50) 10%, var(--panel));
+  color: var(--danger, #dc3e50);
+}
+.tx-file-upload-text {
+  min-width: 0;
+}
+.tx-file-upload-filename,
+.tx-file-upload-status {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tx-file-upload-filename {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.tx-file-upload-status {
+  color: var(--muted);
+  font-size: 10px;
+}
+.tx-file-upload-status.is-error {
+  color: var(--danger, #dc3e50);
+  font-weight: 600;
+}
+.tx-file-upload-remove {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+.tx-file-upload-remove:hover {
+  background: color-mix(in srgb, var(--danger, #dc3e50) 10%, var(--panel));
+  color: var(--danger, #dc3e50);
+}
+.tx-file-upload-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tx-file-upload-progress-track {
+  height: 5px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--line) 75%, var(--panel));
+}
+.tx-file-upload-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 180ms ease;
+}
+.tx-file-upload-card.is-invalid .tx-file-upload-progress-bar {
+  background: var(--danger, #dc3e50);
+}
+.tx-file-upload-progress-value {
+  min-width: 28px;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: right;
+}
+.tx-file-upload-card.is-invalid .tx-file-upload-progress-value {
+  color: var(--danger, #dc3e50);
+}
+.tx-photo-upload[hidden] {
+  display: none !important;
+}
+.tx-file-upload-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.tx-file-upload-native:focus-visible + :is(.tx-file-upload, .tx-photo-upload) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.tx-file-upload-drop.is-drag-over {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 460px) {
+  .tx-file-upload-drop {
+    padding: 10px;
+  }
+  .tx-file-upload-card {
+    padding: 8px;
+  }
+}
+.tx-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-block: 16px;
 }
 .verification-form {
   display: grid;
@@ -4186,8 +4312,8 @@ button[aria-busy='true'] {
   border-color: var(--line);
   color: #69748a;
 }
-.light .auth-panel,
-.light .password-wall > div {
+.light .auth-panel:not(.flyonui-auth-shell),
+.light .password-wall > div:not(.flyonui-auth-page) {
   border-color: var(--line);
   background: #fff;
   color: var(--text);
@@ -4196,7 +4322,7 @@ button[aria-busy='true'] {
 .light .password-wall {
   background: #eef1f7;
 }
-.light .auth-panel > p,
+.light .auth-panel:not(.flyonui-auth-shell) > p,
 .light .password-wall > p {
   color: #5d687d;
 }
@@ -4667,7 +4793,7 @@ button[aria-busy='true'] {
   .password-wall {
     padding: 12px;
   }
-  .password-wall > div {
+  .password-wall > div:not(.flyonui-auth-page) {
     padding: 19px;
   }
 }
@@ -7154,16 +7280,18 @@ body .wiki-block-handle:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 0;
 }
-.auth-fullscreen .auth-panel {
-  width: min(100%, 500px);
-  margin: auto;
-  padding: 32px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-  box-shadow: 0 24px 70px #0003;
+.auth-fullscreen .auth-panel.flyonui-auth-shell {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .password-wall {
   overflow-y: auto;
@@ -7188,7 +7316,7 @@ body .wiki-block-handle:focus-visible {
 .password-card .field:first-child {
   margin-top: 0;
 }
-.light.auth-fullscreen .auth-panel,
+.light.auth-fullscreen .auth-panel:not(.flyonui-auth-shell),
 .light .password-wall > .password-card {
   border-color: var(--line);
   background: #fff;
@@ -7196,13 +7324,10 @@ body .wiki-block-handle:focus-visible {
 }
 @media (max-width: 560px) {
   .auth-fullscreen .main-column {
-    padding: 16px;
+    padding: 0;
   }
-  .auth-fullscreen .auth-panel {
+  .auth-fullscreen .auth-panel:not(.flyonui-auth-shell) {
     padding: 24px 20px;
-  }
-  .password-wall {
-    padding: 14px;
   }
   .password-wall > .password-card {
     max-height: calc(100vh - 28px);
@@ -8586,17 +8711,20 @@ body:not(.auth-fullscreen):not(.editor-mode) .topbar,
   overflow-wrap: anywhere;
 }
 .settings-group .favicon-controls {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  display: flex;
   align-items: center;
+  flex-wrap: nowrap;
+  gap: 12px;
+  min-width: 0;
 }
-.settings-group .favicon-controls input[type='file'] {
-  order: initial;
+.settings-group .favicon-controls .tx-file-upload-native {
+  min-width: 0 !important;
+  flex: 0 0 0;
 }
-.settings-group .favicon-controls .secondary-button {
-  grid-column: 2;
-  justify-self: start;
-  margin: 0;
+.settings-group .favicon-controls .tx-photo-upload {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 .settings-group .seo-indexing {
   display: inline-flex;
@@ -10530,29 +10658,6 @@ body.light .wiki-swal-popup .swal2-styled.swal2-cancel {
 body.light .wiki-swal-popup .swal2-close {
   color: #64655e !important;
 }
-body.light .wiki-toast.wiki-toast-success.swal2-popup.swal2-toast {
-  border-color: #afd7be !important;
-  background: #f0f8f2 !important;
-  color: #263b2d !important;
-}
-body.light .wiki-toast.wiki-toast-error.swal2-popup.swal2-toast {
-  border-color: #edc3c0 !important;
-  background: #fff2f0 !important;
-  color: #492c2a !important;
-}
-body.light .wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-title {
-  color: #263b2d !important;
-}
-body.light .wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-title {
-  color: #492c2a !important;
-}
-body.light .wiki-toast.wiki-toast-success.swal2-popup.swal2-toast .swal2-html-container {
-  color: #496352 !important;
-}
-body.light .wiki-toast.wiki-toast-error.swal2-popup.swal2-toast .swal2-html-container {
-  color: #754743 !important;
-}
-
 .backup-list-section .backup-heading-actions {
   display: flex;
   flex: 0 0 auto;
@@ -10871,11 +10976,15 @@ iframe {
     min-height: 100dvh;
   }
 
-  .auth-fullscreen .auth-panel,
-  .auth-fullscreen .password-wall {
+  .auth-fullscreen .auth-panel:not(.flyonui-auth-shell) {
     width: min(100%, 470px);
     padding-top: max(24px, env(safe-area-inset-top, 0px));
     padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  }
+  .auth-fullscreen .auth-panel.flyonui-auth-shell,
+  .auth-fullscreen .password-wall {
+    width: 100%;
+    padding: 0;
   }
 
   .cookie-notice {
@@ -13226,6 +13335,80 @@ body.light .publication-badge { background: #fff7d6; color: #735400; border-colo
  #globalLoader .skeleton-screen:not([data-surface='admin']) .skeleton-sidebar, #globalLoader .skeleton-screen:not([data-surface='admin']) .skeleton-toc { display: none; }
 }
 @media(prefers-reduced-motion:reduce) { body.wiki-mode #app #sidebar, .wip-control input::before { transition: none; } }
+
+body.wiki-mode #app #navTree .nav-group {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body.wiki-mode #app #navTree .nav-group-title {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  width: 100% !important;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 8px !important;
+  border: 0 !important;
+  border-radius: 6px;
+  background: transparent !important;
+  color: var(--muted) !important;
+  box-shadow: none !important;
+  font: inherit;
+  font-size: 11px !important;
+  font-weight: 650 !important;
+  line-height: 1.4;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+body.wiki-mode #app #navTree .nav-group-title:hover {
+  background: transparent !important;
+  color: var(--muted) !important;
+}
+body.wiki-mode #app #navTree .nav-group-title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+body.wiki-mode #app #navTree .category-toggle {
+  display: grid;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  margin: 0 !important;
+  color: var(--muted);
+}
+body.wiki-mode #app #navTree .category-toggle-icon {
+  transition: transform 160ms ease;
+}
+body.wiki-mode #app #navTree .nav-group.active > .accordion-heading .category-toggle-icon {
+  transform: rotate(45deg);
+}
+body.wiki-mode #app #navTree .nav-category-icon {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+body.wiki-mode #app #navTree .nav-category-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+body.wiki-mode #app #navTree .nav-subgroups.tree-view-space {
+  border: 0;
+}
+body.wiki-mode #app #navTree .nav-subgroups.tree-view-space::before {
+  width: 1px !important;
+  margin-inline-start: 0 !important;
+  background: var(--line) !important;
+}
+@media(prefers-reduced-motion:reduce) {
+  body.wiki-mode #app #navTree .category-toggle-icon { transition: none; }
+}
 
 .dashboard-side-panels { display:grid; align-self:start; gap:16px; min-width:0; }
 .dashboard-support-panel { align-items:flex-start; }

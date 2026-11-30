@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const copy = (source, destination) => {
   const target = path.join(root, destination);
@@ -41,9 +42,32 @@ for (const file of ['fa-brands-400.woff2', 'fa-regular-400.woff2', 'fa-solid-900
   copy(`@fortawesome/fontawesome-free/webfonts/${file}`, `public/vendor/fontawesome/webfonts/${file}`);
 }
 copy('@fortawesome/fontawesome-free/LICENSE.txt', 'public/vendor/fontawesome/LICENSE.txt');
-copy('sweetalert2/dist/sweetalert2.all.min.js', 'public/vendor/sweetalert/sweetalert2.all.min.js');
-copy('sweetalert2/dist/sweetalert2.min.css', 'public/vendor/sweetalert/sweetalert2.min.css');
-copy('sweetalert2/LICENSE', 'public/vendor/sweetalert/LICENSE');
+require('esbuild').buildSync({
+  entryPoints: [path.join(root, 'scripts/assets/react-toastify-entry.js')],
+  outfile: path.join(root, 'public/vendor/react-toastify/react-toastify.min.js'),
+  bundle: true,
+  minify: true,
+  format: 'iife',
+  globalName: 'TxReactToastify',
+  footer: { js: 'window.TxReactToastify = TxReactToastify;' },
+  target: ['chrome120', 'firefox120', 'safari17'],
+  legalComments: 'inline',
+});
+copy('react-toastify/dist/ReactToastify.css', 'public/assets/dist/css/tx-react-toastify.css');
+copy('react-toastify/LICENSE', 'public/vendor/react-toastify/LICENSE-react-toastify');
+copy('react/LICENSE', 'public/vendor/react-toastify/LICENSE-react');
+copy('react-dom/LICENSE', 'public/vendor/react-toastify/LICENSE-react-dom');
+const flyonCss = path.join(root, 'public/vendor/flyonui/flyonui.css');
+fs.mkdirSync(path.dirname(flyonCss), { recursive: true });
+execFileSync(process.execPath, [
+  path.join(root, 'node_modules/@tailwindcss/cli/dist/index.mjs'),
+  '-i', path.join(root, 'scripts/assets/flyonui.css'),
+  '-o', flyonCss,
+  '--minify',
+], { cwd: root, stdio: 'inherit' });
+copy('flyonui/LICENSE', 'public/vendor/flyonui/LICENSE-flyonui');
+copy('tailwindcss/LICENSE', 'public/vendor/flyonui/LICENSE-tailwindcss');
+copy('@iconify/tailwind4/license.txt', 'public/vendor/flyonui/LICENSE-iconify');
 require('esbuild').buildSync({
   entryPoints: [path.join(root, 'node_modules/bootstrap/js/dist/dialog.js')],
   outfile: path.join(root, 'public/vendor/bootstrap/bootstrap.min.js'),

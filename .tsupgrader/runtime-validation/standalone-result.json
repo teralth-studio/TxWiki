@@ -1,111 +1,18 @@
 {
   "planHash": "9436f8400b3eb7db759d6f34e6b65f49ea411e1267dd8ff329c67f53740b8cca",
   "phase": "standalone",
-  "recordedAtUtc": "2026-11-29T21:23:59.8493513Z",
-  "retryCount": 3,
+  "recordedAtUtc": "2026-11-30T04:07:21.3498023Z",
+  "retryCount": 2,
   "resetBaseline": false,
-  "complete": true,
+  "complete": false,
+  "runningStep": "playwright-regressions-webkit",
+  "partialOutput": "\r\nRunning 164 tests using 2 workers\r\n\r\n[1/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:72:1 \u203A updates page shows an official release and supports automatic and manual updates\r\n[2/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:200:1 \u203A a manually selected package is carried to the separate update page\r\n[3/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:100:1 \u203A updates page keeps manual installation available when no newer release exists\r\n[4/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:169:1 \u203A the admin keeps its sidebar until an update is confirmed, then opens the separate progress page\r\n[5/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:227:1 \u203A update progress places phase cards left of the overall ring and tracks each phase\r\n[6/164] [webkit] \u203A tests\\administration-layout.spec.js:62:1 \u203A direct editor URLs respect permissions and the selected documentation space\r\n[7/164] [webkit] \u203A tests\\administration-layout.spec.js:338:1 \u203A admin connections render masked configuration and login lists configured providers\r\n[8/164] [webkit] \u203A tests\\administration-layout.spec.js:85:1 \u203A page editor has a reloadable URL, stable ID and protected browser history\r\n[9/164] [webkit] \u203A tests\\administration-layout.spec.js:358:1 \u203A admin home opens the Dashboard with grouped navigation and site overview\r\n[10/164] [webkit] \u203A tests\\administration-layout.spec.js:377:3 \u203A initial loading skeleton uses the light theme palette\r\n[11/164] [webkit] \u203A tests\\administration-layout.spec.js:377:3 \u203A initial loading skeleton uses the dark theme palette\r\n[12/164] [webkit] \u203A tests\\administration-layout.spec.js:392:3 \u203A users paginate in groups of 15 and controls still work on later pages\r\n[13/164] [webkit] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 390px in dark\r\n[14/164] [webkit] \u203A tests\\administration-layout.spec.js:423:3 \u203A spoiler editor creates, renames, preserves nested widgets through source mode and saves\r\n[15/164] [webkit] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 390px in light\r\n[16/164] [webkit] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 1440px in dark\r\n[17/164] [webkit] \u203A tests\\administration-layout.spec.js:427:3 \u203A spoiler deletion removes only the chosen block\r\n[18/164] [webkit] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 1440px in light\r\n[19/164] [webkit] \u203A tests\\administration-layout.spec.js:431:3 \u203A native spoiler and code-file inputs stay inside their respective dialog panels\r\n[20/164] [webkit] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor special-chars dialog binds controls on its first opening\r\n[21/164] [webkit] \u203A tests\\administration-layout.spec.js:436:3 \u203A administration navigation and separate page editor at 1440px\r\n[22/164] [webkit] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor text-color dialog binds controls on its first opening\r\n[23/164] [webkit] \u203A tests\\administration-layout.spec.js:436:3 \u203A administration navigation and separate page editor at 390px\r\n[24/164] [webkit] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor highlight dialog binds controls on its first opening\r\n[25/164] [webkit] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor image dialog binds controls on its first opening\r\n[26/164] [webkit] \u203A tests\\administration-layout.spec.js:482:1 \u203A admin section URL opens the requested tab without a main-space query\r\n[27/164] [webkit] \u203A tests\\administration-layout.spec.js:489:1 \u203A activity logs search only on click and paginate ten records at a time\r\n[28/164] [webkit] \u203A tests\\administration-layout.spec.js:526:1 \u203A Jobs is available beside Logs to roles with logs.view\r\n[29/164] [webkit] \u203A tests\\administration-layout.spec.js:101:1 \u203A editor markup keeps external-link fields inert and rejects unsafe link protocols\r\n[30/164] [webkit] \u203A tests\\administration-layout.spec.js:542:1 \u203A administration navigation respects permissions\r\n[31/164] [webkit] \u203A tests\\administration-layout.spec.js:107:5 \u203A pro\n\u2026[truncated]",
+  "cleanupCompleted": true,
   "result": {
-    "setupSucceeded": true,
+    "setupSucceeded": false,
     "setupDurationMs": 0,
     "setupFailureOutput": null,
-    "assertions": [
-      {
-        "name": "tests-pass",
-        "kind": "process",
-        "verificationMethod": "test-results",
-        "passed": true,
-        "timedOut": false,
-        "skipped": false,
-        "skippedReason": null,
-        "exitCode": 0,
-        "outputSample": "\r\n\u003E teralth-wiki@2.0.4 test\r\n\u003E node scripts/run-editor-checks.js unit\r\n\r\n\u2714 password recovery queues a single-use link without changing the existing password (59.9512ms)\r\n\u2714 reset token is consumed atomically and old sessions are invalidated only after success (7.743ms)\r\n\u2714 reset-account reveals account details only after token validity is checked (6.298ms)\r\n\u2714 pending verification sessions are restricted to verification and session endpoints (2.7776ms)\r\n\u2714 verification resend requires a pending session and queues a fresh token transactionally (6.256ms)\r\n\u2714 registration commits account, verification token and mail before creating a restricted session (9.0738ms)\r\n\u2714 password change requires a verified account and correct current password even when rotation is required (4.5163ms)\r\n\u2714 successful password change queues the account notification and keeps its result (4.7011ms)\r\n\u2714 administrator password recovery queues an English subject (5.5548ms)\r\n\u2714 audit descriptions identify admin changes without recording secret fields (5.2567ms)\r\n\u2714 audit details remove markup and control characters and stay bounded (0.67ms)\r\n\u2714 admin audit middleware writes a successful mutation before returning its response (11.6159ms)\r\n\u2714 audit middleware skips errors, reads, and paths outside the admin API (2.4345ms)\r\n\u2714 startup does not promote a registered user based only on the configured username (26.2275ms)\r\n\u2714 admin URLs use stable page IDs and reject unknown detail paths and spaces (7.3518ms)\r\n\u2714 admin session gate uses server-side state and fails closed (242.1734ms)\r\n\u2714 schema repair creates missing job history and migrates existing queue records idempotently (43.9332ms)\r\n\u2714 signed update SQL migration creates the job history table on SQLite (11.3522ms)\r\n\u2714 admin dashboard migration creates the visitor and trend tables on SQLite (10.8232ms)\r\n\u2714 background worker processes a claimed mail job and records delivery failures (12.9853ms)\r\n\u2714 backup archives are encrypted at rest and decrypt as authenticated streams (71.7851ms)\r\n\u2714 backup archive decryption rejects an incorrect key and altered ciphertext (46.0467ms)\r\n\u2714 backup archive decryption rejects malformed headers (63.5506ms)\r\n\u2714 backups endpoint reports empty and pending job lists without throwing (8.3739ms)\r\n\u2714 manual backup creation rejects an existing job and queues when none exists (6.5195ms)\r\n\u2714 backup archives include selected source files and the encrypted database (180.5292ms)\r\n\u2714 legacy backup migration skips the bundled Default theme under an archive prefix (111.3416ms)\r\n[Teralth Wiki] Backup omitted an unsupported theme file: custom/README.md\r\n\u2714 backup omits unsupported files inside a custom theme and keeps supported files (114.9504ms)\r\n\u2714 CAPTCHA verifies tokens and distinguishes rejected tokens from service errors (20.869ms)\r\n\u2714 hCaptcha verifies the token and sitekey without trusting its informational hostname (13.8514ms)\r\n\u2714 reCAPTCHA and Turnstile retain strict hostname and action checks (11.6308ms)\r\n\u2714 all selectable code languages have a local syntax grammar (166.876ms)\r\n\u2714 editor code text preserves line breaks, blank lines, indentation and literal markup (3.9138ms)\r\n\u2714 server sanitation retains code blocks without executing their contents (26.8492ms)\r\n\u2714 server sanitation preserves nested spoilers and rich content without unsafe attributes (3.2967ms)\r\n\u2714 startup fallback repairs missing dashboard tables with legacy schemas and preserves existing data (34.4557ms)\r\n\u2714 SQLite binds untrusted values and rejects unsafe identifiers (33.2841ms)\r\n\u2714 SQLite releases updater locks without an alias so a subsequent update can run (3.5397ms)\r\n\u2714 attachments validate bytes and are never published through internal notes or drafts (21.2014ms)\r\n\u2714 editor typography preserves bounded sizes and spacing while rejecting active CSS (25.3103ms)\r\n\u2714 public content removes private subtrees, including malformed wrappers and table cells (16.0703ms)\r\n\u2714 authorised saves keep notes while public and unauthorised reads omit them (4.743ms)\r\n\u2714 unauthorised editing and language removal preserve protected notes without disclosing them (14.3606ms\n\u2026[truncated]",
-        "durationMs": 9310,
-        "testResults": {
-          "testFramework": "unknown",
-          "runnerDetectedFrom": "none",
-          "testsTotal": 0,
-          "testsPassed": 0,
-          "testsFailed": 0,
-          "testsSkipped": 0,
-          "parseFailed": true
-        }
-      },
-      {
-        "name": "playwright-regressions-webkit",
-        "kind": "process",
-        "verificationMethod": "exit-code",
-        "passed": true,
-        "timedOut": false,
-        "skipped": false,
-        "skippedReason": null,
-        "exitCode": 0,
-        "outputSample": "\r\nRunning 164 tests using 2 workers\r\n\r\n[1/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:71:1 \u203A updates page shows an official release and supports automatic and manual updates\r\n[2/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:198:1 \u203A a manually selected package is carried to the separate update page\r\n[3/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:99:1 \u203A updates page keeps manual installation available when no newer release exists\r\n[4/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:167:1 \u203A the admin keeps its sidebar until an update is confirmed, then opens the separate progress page\r\n[5/164] [webkit] \u203A tests\\admin-updates-runtime.spec.js:225:1 \u203A update progress places phase cards left of the overall ring and tracks each phase\r\n[6/164] [webkit] \u203A tests\\administration-layout.spec.js:62:1 \u203A direct editor URLs respect permissions and the selected documentation space\r\n[7/164] [webkit] \u203A tests\\administration-layout.spec.js:338:1 \u203A admin connections render masked configuration and login lists configured providers\r\n[8/164] [webkit] \u203A tests\\administration-layout.spec.js:85:1 \u203A page editor has a reloadable URL, stable ID and protected browser history\r\n[9/164] [webkit] \u203A tests\\administration-layout.spec.js:358:1 \u203A admin home opens the Dashboard with grouped navigation and site overview\r\n[10/164] [webkit] \u203A tests\\administration-layout.spec.js:377:3 \u203A initial loading skeleton uses the light theme palette\r\n[11/164] [webkit] \u203A tests\\administration-layout.spec.js:377:3 \u203A initial loading skeleton uses the dark theme palette\r\n[12/164] [webkit] \u203A tests\\administration-layout.spec.js:392:3 \u203A users paginate in groups of 15 and controls still work on later pages\r\n[13/164] [webkit] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 390px in dark\r\n[14/164] [webkit] \u203A tests\\administration-layout.spec.js:425:3 \u203A spoiler editor creates, renames, preserves nested widgets through source mode and saves\r\n[15/164] [webkit] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 390px in light\r\n[16/164] [webkit] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 1440px in dark\r\n[17/164] [webkit] \u203A tests\\administration-layout.spec.js:429:3 \u203A spoiler deletion removes only the chosen block\r\n[18/164] [webkit] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 1440px in light\r\n[19/164] [webkit] \u203A tests\\administration-layout.spec.js:433:3 \u203A native spoiler and code-file inputs stay inside their respective dialog panels\r\n[20/164] [webkit] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor special-chars dialog binds controls on its first opening\r\n[21/164] [webkit] \u203A tests\\administration-layout.spec.js:438:3 \u203A administration navigation and separate page editor at 1440px\r\n[22/164] [webkit] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor text-color dialog binds controls on its first opening\r\n[23/164] [webkit] \u203A tests\\administration-layout.spec.js:438:3 \u203A administration navigation and separate page editor at 390px\r\n[24/164] [webkit] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor highlight dialog binds controls on its first opening\r\n[25/164] [webkit] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor image dialog binds controls on its first opening\r\n[26/164] [webkit] \u203A tests\\administration-layout.spec.js:484:1 \u203A admin section URL opens the requested tab without a main-space query\r\n[27/164] [webkit] \u203A tests\\administration-layout.spec.js:491:1 \u203A activity logs search only on click and paginate ten records at a time\r\n[28/164] [webkit] \u203A tests\\administration-layout.spec.js:528:1 \u203A Jobs is available beside Logs to roles with logs.view\r\n[29/164] [webkit] \u203A tests\\administration-layout.spec.js:101:1 \u203A editor markup keeps external-link fields inert and rejects unsafe link protocols\r\n[30/164] [webkit] \u203A tests\\administration-layout.spec.js:544:1 \u203A administration navigation respects permissions\r\n[31/164] [webkit] \u203A tests\\administration-layout.spec.js:107:5 \u203A prof\n\u2026[truncated]",
-        "durationMs": 176054
-      },
-      {
-        "name": "playwright-regressions-chromium",
-        "kind": "process",
-        "verificationMethod": "exit-code",
-        "passed": true,
-        "timedOut": false,
-        "skipped": false,
-        "skippedReason": null,
-        "exitCode": 0,
-        "outputSample": "\r\nRunning 164 tests using 2 workers\r\n\r\n[1/164] [chromium] \u203A tests\\admin-updates-runtime.spec.js:71:1 \u203A updates page shows an official release and supports automatic and manual updates\r\n[2/164] [chromium] \u203A tests\\admin-updates-runtime.spec.js:198:1 \u203A a manually selected package is carried to the separate update page\r\n[3/164] [chromium] \u203A tests\\admin-updates-runtime.spec.js:99:1 \u203A updates page keeps manual installation available when no newer release exists\r\n[4/164] [chromium] \u203A tests\\admin-updates-runtime.spec.js:225:1 \u203A update progress places phase cards left of the overall ring and tracks each phase\r\n[5/164] [chromium] \u203A tests\\admin-updates-runtime.spec.js:167:1 \u203A the admin keeps its sidebar until an update is confirmed, then opens the separate progress page\r\n[6/164] [chromium] \u203A tests\\administration-layout.spec.js:62:1 \u203A direct editor URLs respect permissions and the selected documentation space\r\n[7/164] [chromium] \u203A tests\\administration-layout.spec.js:85:1 \u203A page editor has a reloadable URL, stable ID and protected browser history\r\n[8/164] [chromium] \u203A tests\\administration-layout.spec.js:338:1 \u203A admin connections render masked configuration and login lists configured providers\r\n[9/164] [chromium] \u203A tests\\administration-layout.spec.js:358:1 \u203A admin home opens the Dashboard with grouped navigation and site overview\r\n[10/164] [chromium] \u203A tests\\administration-layout.spec.js:377:3 \u203A initial loading skeleton uses the light theme palette\r\n[11/164] [chromium] \u203A tests\\administration-layout.spec.js:377:3 \u203A initial loading skeleton uses the dark theme palette\r\n[12/164] [chromium] \u203A tests\\administration-layout.spec.js:392:3 \u203A users paginate in groups of 15 and controls still work on later pages\r\n[13/164] [chromium] \u203A tests\\administration-layout.spec.js:425:3 \u203A spoiler editor creates, renames, preserves nested widgets through source mode and saves\r\n[14/164] [chromium] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 390px in dark\r\n[15/164] [chromium] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 390px in light\r\n[16/164] [chromium] \u203A tests\\administration-layout.spec.js:429:3 \u203A spoiler deletion removes only the chosen block\r\n[17/164] [chromium] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 1440px in dark\r\n[18/164] [chromium] \u203A tests\\administration-layout.spec.js:90:3 \u203A table controls insert without leaking into content at 1440px in light\r\n[19/164] [chromium] \u203A tests\\administration-layout.spec.js:433:3 \u203A native spoiler and code-file inputs stay inside their respective dialog panels\r\n[20/164] [chromium] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor special-chars dialog binds controls on its first opening\r\n[21/164] [chromium] \u203A tests\\administration-layout.spec.js:438:3 \u203A administration navigation and separate page editor at 1440px\r\n[22/164] [chromium] \u203A tests\\administration-layout.spec.js:438:3 \u203A administration navigation and separate page editor at 390px\r\n[23/164] [chromium] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor text-color dialog binds controls on its first opening\r\n[24/164] [chromium] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor highlight dialog binds controls on its first opening\r\n[25/164] [chromium] \u203A tests\\administration-layout.spec.js:484:1 \u203A admin section URL opens the requested tab without a main-space query\r\n[26/164] [chromium] \u203A tests\\administration-layout.spec.js:96:3 \u203A editor image dialog binds controls on its first opening\r\n[27/164] [chromium] \u203A tests\\administration-layout.spec.js:491:1 \u203A activity logs search only on click and paginate ten records at a time\r\n[28/164] [chromium] \u203A tests\\administration-layout.spec.js:528:1 \u203A Jobs is available beside Logs to roles with logs.view\r\n[29/164] [chromium] \u203A tests\\administration-layout.spec.js:544:1 \u203A administration navigation respects permissions\r\n[30/164] [chromium] \u203A tests\\administration-layout.spec.js:556:1 \u203A general settings and languages retain their existing controls\r\n[31/164] [chromium] \u203A tests\n\u2026[truncated]",
-        "durationMs": 110804
-      }
-    ],
-    "executions": [
-      {
-        "source": "tests-pass",
-        "resolvedExecutable": "C:\\Program Files\\nodejs\\npm.CMD",
-        "args": [
-          "test"
-        ],
-        "cwd": "C:\\Users\\nzoue\\Documents\\GitHub\\TxWiki",
-        "env": {},
-        "prependPath": [],
-        "platform": "win32"
-      },
-      {
-        "source": "playwright-regressions-webkit",
-        "resolvedExecutable": "C:\\Program Files\\nodejs\\npx.CMD",
-        "args": [
-          "playwright",
-          "test",
-          "--project=webkit",
-          "--workers=2",
-          "tests/admin-updates-runtime.spec.js",
-          "tests/administration-layout.spec.js",
-          "tests/documentation-header.spec.js",
-          "tests/e2e/tinymce-base.spec.ts",
-          "tests/security/storage.spec.ts"
-        ],
-        "cwd": "C:\\Users\\nzoue\\Documents\\GitHub\\TxWiki",
-        "env": {},
-        "prependPath": [],
-        "platform": "win32"
-      },
-      {
-        "source": "playwright-regressions-chromium",
-        "resolvedExecutable": "C:\\Program Files\\nodejs\\npx.CMD",
-        "args": [
-          "playwright",
-          "test",
-          "--project=chromium",
-          "--workers=2",
-          "tests/admin-updates-runtime.spec.js",
-          "tests/administration-layout.spec.js",
-          "tests/documentation-header.spec.js",
-          "tests/e2e/tinymce-base.spec.ts",
-          "tests/security/storage.spec.ts"
-        ],
-        "cwd": "C:\\Users\\nzoue\\Documents\\GitHub\\TxWiki",
-        "env": {},
-        "prependPath": [],
-        "platform": "win32"
-      }
-    ]
+    "assertions": [],
+    "executions": []
   }
 }

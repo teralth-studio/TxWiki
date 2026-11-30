@@ -32,6 +32,7 @@ test('OAuth configuration validates callback origin and encrypts secrets with au
 
 test('profile routes isolate users, mask secrets, persist settings and reject unbound OAuth callbacks', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-profile-test-'));
+  const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-avatar-'));
   const pool = new SqlitePool(path.join(directory, 'test.sqlite')), secret = 'test-session-secret-test-session-secret';
   t.after(() => pool.end());
   await pool.query('CREATE TABLE users (id INTEGER PRIMARY KEY,username TEXT UNIQUE,email TEXT UNIQUE,password_hash TEXT,role TEXT,verified_at TEXT,must_change_password INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP,two_factor_secret TEXT)');
@@ -49,7 +50,7 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
     pool, query, auth, limiter: (req, res, next) => next(), requirePermission: () => (req, res, next) => req.session.user.id === 1 ? next() : res.sendStatus(403), sessionSecret: secret,
     baseUrl: () => 'https://wiki.test', bcrypt: { compare: async value => value === 'correct' }, token: () => (lastToken = crypto.randomBytes(32).toString('hex')),
     userView: row => ({ id: row.id, username: row.username }), publicUserView: async row => ({ id: row.id, username: row.username, email: row.email }), invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, enqueueMail: async () => {},
-    mediaRoot: fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-avatar-')), verifyCaptcha: async () => true, activeLanguages: async () => ['en', 'es'],
+    mediaRoot, verifyCaptcha: async () => true, activeLanguages: async () => ['en', 'es'],
     resolveIdentity: async () => { exchanges++; return { subject, displayName: 'Alice at Google' }; },
   });
   app.use((error, req, res, next) => res.status(error.status || 500).json({ error: error.message }));
@@ -63,6 +64,7 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
     return response;
   };
   assert.equal((await request('/api/profile')).status, 401);
+  assert.equal((await request('/api/profile/avatar', 'DELETE')).status, 401);
   await request('/test/session/1', 'POST');
   assert.equal((await request('/api/admin/connections/google', 'PUT', { clientId: 'google-id', clientSecret: 'private-secret', redirectUri: 'https://wiki.test/auth/oauth/google/callback' })).status, 200);
   const listed = await (await request('/api/admin/connections')).text();
@@ -82,7 +84,24 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   validAvatar.append('avatar', new Blob([png], { type: 'image/png' }), 'avatar.png');
   const avatar = await fetch(origin + '/api/profile/avatar', { method: 'POST', headers: { Cookie: cookie }, body: validAvatar });
   assert.equal(avatar.status, 200);
-  assert.match((await avatar.json()).avatar, /^\/media\/[a-f0-9]{16}\.png$/);
+  const firstAvatar = (await avatar.json()).avatar;
+  assert.match(firstAvatar, /^\/media\/[a-f0-9]{16}\.png$/);
+  assert.equal(fs.existsSync(path.join(mediaRoot, path.basename(firstAvatar))), true);
+  const replacement = new FormData();
+  replacement.append('avatar', new Blob([png], { type: 'image/png' }), 'avatar.png');
+  const replaced = await fetch(origin + '/api/profile/avatar', { method: 'POST', headers: { Cookie: cookie }, body: replacement });
+  assert.equal(replaced.status, 200);
+  const currentAvatar = (await replaced.json()).avatar;
+  assert.notEqual(currentAvatar, firstAvatar);
+  assert.equal(fs.existsSync(path.join(mediaRoot, path.basename(firstAvatar))), false);
+  assert.equal((await request('/api/profile/avatar', 'DELETE')).status, 200);
+  assert.equal((await query('SELECT avatar FROM user_profiles WHERE user_id=1'))[0].avatar, '');
+  assert.equal(fs.existsSync(path.join(mediaRoot, path.basename(currentAvatar))), false);
+  const outsideFile = path.join(directory, 'sentinel.png');
+  fs.writeFileSync(outsideFile, 'preserve');
+  await query('UPDATE user_profiles SET avatar=? WHERE user_id=1', ['/media/../sentinel.png']);
+  assert.equal((await request('/api/profile/avatar', 'DELETE')).status, 200);
+  assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'preserve');
   assert.equal((await request('/api/profile', 'PUT', { username: '<script>', fullName: 'Alice', preferredLanguage: 'es' })).status, 400);
   assert.equal((await request('/api/profile/email', 'POST', { email: 'new@example.test', password: 'wrong' })).status, 403);
   const start = await (await request('/api/profile/connections/google/start', 'POST', { password: 'correct' })).json();

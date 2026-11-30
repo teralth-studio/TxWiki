@@ -686,6 +686,7 @@ test('update preflight validates every JavaScript file in the install inventory'
       'scripts/assets/editor-math-entry.js',
       'scripts/assets/editor-source-entry.js',
       'scripts/assets/optional-elk-entry.js',
+      'scripts/assets/react-toastify-entry.js',
     ])
       assert.equal(javascriptPaths.includes(buildOnlySource), false);
     for (const bundle of [

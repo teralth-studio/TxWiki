@@ -13,10 +13,16 @@
     <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css" />
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/wiki-blocks.css" />
+    <link rel="stylesheet" href="/vendor/flyonui/flyonui.css" />
+    <link rel="stylesheet" href="/assets/dist/css/tx-react-toastify.css" />
     <link rel="stylesheet" href="/vendor/bootstrap/dialog.css" />
     <link rel="stylesheet" href="/switches.css" />
     <script src="/vendor/bootstrap/bootstrap.min.js" defer></script>
+    <script src="/vendor/react-toastify/react-toastify.min.js" defer></script>
     <script src="/dialog.js" defer></script>
+    <script src="/notifications.js" defer></script>
+    <script src="/file-upload.js" defer></script>
+    <script src="/pagination.js" defer></script>
     <script src="/wiki-block-schema.js" defer></script>
     <script src="/wiki-editor-config.js" defer></script>
     <script src="/wiki-editor-settings.js" defer></script>
@@ -96,7 +102,7 @@
           /><kbd>⌘ K</kbd>
             <div class="search-suggestions" id="searchSuggestions" role="listbox" aria-label="Search results" hidden></div>
         </div>
-        <nav class="nav-tree" id="navTree" aria-label="Sections"></nav>
+        <nav class="nav-tree accordion" id="navTree" aria-label="Sections"></nav>
         <nav class="admin-navigation" id="adminNavigation" aria-label="Administration" hidden></nav>
         <section class="support-card" id="supportCard" aria-label="Support">
           <div class="support-card-heading">
@@ -208,7 +214,7 @@
             </div>
           </section>
         </section>
-        <section class="auth-panel" id="authPanel" hidden></section>
+        <section class="auth-panel flyonui-auth-shell w-full max-w-none m-0 p-0 border-0 bg-transparent shadow-none" id="authPanel" hidden></section>
         <section class="admin-panel" id="adminPanel" hidden></section>
         <div class="password-wall" id="passwordWall" hidden></div>
       </main>

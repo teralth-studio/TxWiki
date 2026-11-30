@@ -2876,7 +2876,7 @@ app.post('/api/auth/password', auth, loginLimiter, async (req, res, next) => {
 });
 app.post('/api/auth/forgot', loginLimiter, async (req, res, next) => {
   const generic = {
-    message: 'Si el correo y el nombre de usuario coinciden, recibirás un enlace para restablecer tu contraseña.',
+    message: 'Si el correo coincide con una cuenta verificada, recibirás un enlace para restablecer tu contraseña.',
   };
   try {
     const captchaValid = await verifyCaptcha(req, 'forgot');
@@ -2884,15 +2884,12 @@ app.post('/api/auth/forgot', loginLimiter, async (req, res, next) => {
       return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
     if (!mailer)
       return res.status(503).json({ error: 'El restablecimiento requiere que SMTP esté configurado.' });
-    const email = String(req.body.email || '')
-        .trim()
-        .toLowerCase(),
-      username = String(req.body.username || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
     const [u] =
-      email.length <= 254 && username.length <= 60
+      email.length <= 254
         ? await query(
-            'SELECT id,email,username FROM users WHERE email=? AND username=? AND verified_at IS NOT NULL',
-            [email, username],
+            'SELECT id,email,username FROM users WHERE email=? AND verified_at IS NOT NULL',
+            [email],
           )
         : [null];
     if (u && mailer) {

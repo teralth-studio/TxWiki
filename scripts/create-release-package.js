@@ -29,6 +29,7 @@ const buildOnlyEsmFiles = new Set([
   'scripts/assets/editor-math-entry.js',
   'scripts/assets/editor-source-entry.js',
   'scripts/assets/optional-elk-entry.js',
+  'scripts/assets/react-toastify-entry.js',
 ]);
 const excludedNames = new Set([
   '.git',

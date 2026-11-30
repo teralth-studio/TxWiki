@@ -77,9 +77,12 @@ function invalidateEmail() {
 }
 function message(selector, text, good = false) {
   const box = $(selector);
-  box.textContent = text;
-  box.className = 'inline-message ' + (good ? 'good' : 'bad');
-  box.hidden = false;
+  if (box) {
+    box.textContent = '';
+    box.hidden = true;
+  }
+  if (!window.TxNotify) throw new Error('The notification system could not load.');
+  return window.TxNotify.show(text, good ? 'success' : 'error');
 }
 async function send(path, payload) {
   const response = await fetch(path, {

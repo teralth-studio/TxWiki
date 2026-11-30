@@ -14,6 +14,9 @@ const scripts = new Map([
   ['/profile-ui.js', 'profile-ui.js'],
   ['/oauth-complete.js', 'oauth-complete.js'],
   ['/theme-bootstrap.js', 'theme-bootstrap.js'],
+  ['/notifications.js', 'notifications.js'],
+  ['/file-upload.js', 'file-upload.js'],
+  ['/pagination.js', 'pagination.js'],
   ['/app.js', 'app.js'],
   ['/dialog.js', 'dialog.js'],
   ['/wiki-editor.js', 'wiki-editor.js'],
@@ -24,10 +27,10 @@ const scripts = new Map([
   ['/wiki-blocks-extra.js', 'wiki-blocks-extra.js'],
   ['/vendor/yaml/yaml.min.js', path.join('vendor','yaml','yaml.min.js')],
   ['/vendor/bootstrap/bootstrap.min.js', path.join('vendor', 'bootstrap', 'bootstrap.min.js')],
+  ['/vendor/react-toastify/react-toastify.min.js', path.join('vendor', 'react-toastify', 'react-toastify.min.js')],
   ['/admin-updates.js', 'admin-updates.js'],
   ['/maintenance.js', 'maintenance.js'],
   ['/installer.js', 'installer.js'],
-  ['/vendor/sweetalert/sweetalert2.all.min.js', path.join('vendor', 'sweetalert', 'sweetalert2.all.min.js')],
 ]);
 const documents = new Map([
   ['/index.html', 'index.html'],
@@ -45,7 +48,11 @@ const styles = new Map([
   ['/maintenance.css', 'maintenance.css'],
   ['/installer.css', 'installer.css'],
   ['/vendor/fontawesome/css/all.min.css', path.join('vendor', 'fontawesome', 'css', 'all.min.css')],
-  ['/vendor/sweetalert/sweetalert2.min.css', path.join('vendor', 'sweetalert', 'sweetalert2.min.css')],
+  ['/vendor/flyonui/flyonui.css', path.join('vendor', 'flyonui', 'flyonui.css')],
+  ['/assets/dist/css/output.css', path.join('assets', 'dist', 'css', 'output.css')],
+  ['/assets/dist/css/auth-pages.css', path.join('assets', 'dist', 'css', 'auth-pages.css')],
+  ['/assets/dist/css/auth-form-tweaks.css', path.join('assets', 'dist', 'css', 'auth-form-tweaks.css')],
+  ['/assets/dist/css/tx-react-toastify.css', path.join('assets', 'dist', 'css', 'tx-react-toastify.css')],
 ]);
 for (const file of fs.readdirSync(path.join(publicRoot,'wiki-editor','plugins'))) {
   if (/^[a-z0-9-]+\.js$/.test(file)) scripts.set('/wiki-editor/plugins/'+file,path.join('wiki-editor','plugins',file));
@@ -120,8 +127,8 @@ async function sendAsset(req, res, body) {
 
 async function preparePublicAssets({ installer = false } = {}) {
   const files = installer
-    ? [['installer.html', 'html'], ['installer.js', 'js'], ['installer.css', 'css'], ['switches.css', 'css']]
-    : [['index.html', 'html'], ['app.js', 'js'], ['dialog.js', 'js'], [scripts.get('/vendor/bootstrap/bootstrap.min.js'), 'js'], [styles.get('/vendor/bootstrap/dialog.css'), 'css'], ['styles.css', 'css'], ['switches.css', 'css'], ['error-screen.js', 'js'], ['errors.css', 'css'], [styles.get('/vendor/fontawesome/css/all.min.css'), 'css']];
+    ? [['installer.html', 'html'], ['installer.js', 'js'], ['installer.css', 'css'], ['switches.css', 'css'], ['notifications.js', 'js'], ['file-upload.js', 'js'], [scripts.get('/vendor/react-toastify/react-toastify.min.js'), 'js'], [styles.get('/assets/dist/css/tx-react-toastify.css'), 'css'], [styles.get('/vendor/flyonui/flyonui.css'), 'css']]
+    : [['index.html', 'html'], ['app.js', 'js'], ['dialog.js', 'js'], ['notifications.js', 'js'], ['file-upload.js', 'js'], ['pagination.js', 'js'], [scripts.get('/vendor/bootstrap/bootstrap.min.js'), 'js'], [scripts.get('/vendor/react-toastify/react-toastify.min.js'), 'js'], [styles.get('/vendor/bootstrap/dialog.css'), 'css'], ['styles.css', 'css'], ['switches.css', 'css'], ['error-screen.js', 'js'], ['errors.css', 'css'], [styles.get('/vendor/fontawesome/css/all.min.css'), 'css'], [styles.get('/assets/dist/css/tx-react-toastify.css'), 'css'], [styles.get('/vendor/flyonui/flyonui.css'), 'css'], [styles.get('/assets/dist/css/output.css'), 'css'], [styles.get('/assets/dist/css/auth-pages.css'), 'css'], [styles.get('/assets/dist/css/auth-form-tweaks.css'), 'css']];
   if(!installer)files.push(['wiki-blocks.css','css'],['wiki-block-schema.js','js'],['wiki-editor-config.js','js'],['wiki-editor-settings.js','js'],['wiki-blocks-extra.js','js'],['wiki-blocks.js','js']);
   await Promise.all(files.map(async ([file, type]) => {
     const body = await compiledAsset(file, type);
@@ -187,7 +194,7 @@ async function compiledAsset(file, type) {
       }
       if (type === 'css')
         return lightningcss.transform({ filename: file, code: source, minify: true }).code.toString('utf8');
-      if (file === path.join('vendor','yaml','yaml.min.js') || file.startsWith(path.join('vendor','wiki')+path.sep)) return source.toString('utf8');
+      if (file === path.join('vendor','yaml','yaml.min.js') || file === path.join('vendor','react-toastify','react-toastify.min.js') || file.startsWith(path.join('vendor','wiki')+path.sep)) return source.toString('utf8');
       return obfuscateScript(source.toString('utf8'), !file.startsWith('vendor'));
     })();
     const entry = { signature, compilation };
@@ -248,9 +255,15 @@ function sendStandaloneUpdaterHtml() {
     const assets =
       '<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">' +
       '<link rel="stylesheet" href="/styles.css">' +
+      '<link rel="stylesheet" href="/vendor/flyonui/flyonui.css">' +
+      '<link rel="stylesheet" href="/assets/dist/css/tx-react-toastify.css">' +
       '<link rel="stylesheet" href="/vendor/bootstrap/dialog.css">' +
       '<script src="/vendor/bootstrap/bootstrap.min.js" defer></script>' +
+      '<script src="/vendor/react-toastify/react-toastify.min.js" defer></script>' +
       '<script src="/dialog.js" defer></script>' +
+      '<script src="/notifications.js" defer></script>' +
+      '<script src="/file-upload.js" defer></script>' +
+      '<script src="/pagination.js" defer></script>' +
       '<script src="/admin-updates.js" defer></script>';
     const body =
       '<body class="maintenance-body standalone-updater-page">' +
