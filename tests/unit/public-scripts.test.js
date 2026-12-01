@@ -461,7 +461,9 @@ test('verification screen escapes the account email and keeps resend interactive
     setView() {},
     state: { config: { site: { name: 'Example' }, captcha: { enabled: false } } },
     t: (es, en) => en,
+    settingsLanguageName: code => code,
     esc: value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
+    document: { body: { classList: { contains: () => false } } },
     $: (selector) => selector === '#authPanel' ? panel : selector === '#verificationForm' ? form : box,
     createCaptchaController: () => ({ token() { throw new Error('CAPTCHA is disabled'); }, reset() {} }),
     api: async (...args) => { calls.push(args); },
@@ -470,7 +472,7 @@ test('verification screen escapes the account email and keeps resend interactive
   };
   vm.runInNewContext(source.slice(shellStart, shellEnd) + '\n' + source.slice(start, end), context);
   context.verificationWall('user+"test"@example.test');
-  assert.match(panel.innerHTML, /flyonui-auth-page flex h-auto min-h-screen items-center justify-center overflow-x-hidden/);
+  assert.match(panel.innerHTML, /<div class="flyonui-auth-page">/);
   assert.match(panel.innerHTML, /user\+&quot;test&quot;@example\.test/);
   assert.match(panel.innerHTML, /bg-base-100/);
   assert.match(panel.innerHTML, /Skip for now/);
@@ -891,7 +893,7 @@ test('login, registration and password change show localized errors through noti
     let captchaComplete = false;
     const context = {
       state: { config: { registrationEnabled: true, site: { name: 'Test' }, captcha: { enabled: true } }, translations: {} },
-      setView() {}, esc: value => value, t: (es, en) => en, watchPassword() {},
+      setView() {}, esc: value => value, t: (es, en) => en, settingsLanguageName: code => code, watchPassword() {},
       $: (selector, target) => {
         if (selector === '#authPanel') return panel;
         if (selector === '#authForm') return form;
@@ -901,7 +903,7 @@ test('login, registration and password change show localized errors through noti
         throw new Error('Unexpected selector: ' + selector);
       },
       $$: (selector, target) => target.fields,
-      document: { addEventListener() {}, createElement: () => ({ isConnected: false }) }, window: {},
+      document: { body: { classList: { contains: () => false } }, addEventListener() {}, createElement: () => ({ isConnected: false }) }, window: {},
       location: { search: '' }, URLSearchParams,
       createCaptchaController: () => ({
         async token() {
@@ -1032,7 +1034,9 @@ test('forgot and reset forms use the FlyonUI authentication card and configured 
       state: { config: { registrationEnabled: true, site: { name: 'Test' }, captcha: { enabled: true } } },
       setView() {},
       t: (es, en) => en,
+      settingsLanguageName: code => code,
       esc: value => String(value),
+      document: { body: { classList: { contains: () => false } } },
       $: selector => selector === '#authPanel' ? panel : form,
       $$: () => [],
       createCaptchaController: () => ({ token() {}, reset() {} }),
@@ -1043,7 +1047,8 @@ test('forgot and reset forms use the FlyonUI authentication card and configured 
     };
     vm.runInNewContext(source.slice(start, end), context);
     context.authForm(mode, 'account@example.test');
-    assert.match(panel.innerHTML, /bg-\[url\('\.\.\/\.\.\/img\/illustrations\/auth-background-2\.png'\)\]/);
+    assert.match(panel.innerHTML, /<div class="flyonui-auth-page">/);
+    assert.match(panel.innerHTML, /bg-base-100/);
     assert.match(panel.innerHTML, /btn-primary btn-gradient/);
     assert.match(panel.innerHTML, /captcha-wrap[^]*captcha-slot/);
     assert.match(panel.innerHTML, /href="\/login"/);
