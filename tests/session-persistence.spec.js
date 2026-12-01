@@ -18,6 +18,7 @@ test.beforeAll(async () => {
   pool = new SqlitePool(path.join(directory, 'session.sqlite'));
   store = new SessionStore(pool); await store.onReady();
   const app = express();
+  app.use(express.json());
   // Use the production policy, not a permissive fixture copy.
   const source = fs.readFileSync('server.js', 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf('app.use(\n  helmet({');
@@ -30,7 +31,10 @@ test.beforeAll(async () => {
   app.use(refreshAuthenticatedSession);
   app.post('/login', (req, res) => req.session.regenerate(error => {
     if (error) return res.sendStatus(500);
-    req.session.user = { id: 1 }; persistAuthenticatedSession(req.session); res.json({ ok: true });
+    req.session.user = { id: 1 };
+    req.session.rememberMe = req.body?.rememberMe === true;
+    persistAuthenticatedSession(req.session);
+    res.json({ ok: true });
   }));
   app.post('/logout', (req, res) => req.session.destroy(error => error ? res.sendStatus(500) : res.clearCookie('teralth.sid').sendStatus(204)));
   app.get('/private', (req, res) => res.status(req.session.user ? 200 : 401).json({ signedIn: !!req.session.user }));
@@ -43,13 +47,17 @@ test.afterAll(async () => {
   store?.close(); await pool?.end(); if (directory) fs.rmSync(directory, { recursive: true, force: true });
 });
 
-test('persistent authentication survives a new browser context and ends on logout or cookie deletion', async ({ browser }) => {
+test('remembered authentication survives a new browser context and ends on logout or cookie deletion', async ({ browser }) => {
   let context = await browser.newContext();
   try {
     let page = await context.newPage();
     await page.goto(origin);
     const loginResponse = page.waitForResponse(response => response.url() === origin + '/login');
-    expect(await page.evaluate(async () => (await fetch('/login', { method: 'POST' })).status)).toBe(200);
+    expect(await page.evaluate(async () => (await fetch('/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ rememberMe: true }),
+    })).status)).toBe(200);
     // Assert the wire attribute: WebKit's cookie inspection can report None on HTTP fixtures.
     expect(await (await loginResponse).headerValue('set-cookie')).toMatch(/SameSite=Strict/i);
     const cookie = (await context.cookies()).find(cookie => cookie.name === 'teralth.sid');
