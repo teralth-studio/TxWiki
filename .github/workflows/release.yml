@@ -174,7 +174,7 @@ jobs:
           NODE
 
   unit_tests:
-    name: Phase 2.1 - unit and build validation
+    name: Phase 2 - unit and build validation
     if: ${{ !cancelled() }}
     needs:
       - prepare
@@ -210,7 +210,7 @@ jobs:
         run: npm run test:unit
 
   codeql:
-    name: Phase 2.1 - CodeQL source analysis
+    name: Phase 2 - CodeQL source analysis
     if: ${{ !cancelled() }}
     needs:
       - prepare
@@ -327,7 +327,7 @@ jobs:
           PY
 
   dependency_audit:
-    name: Phase 2.1 - dependency vulnerability audit
+    name: Phase 2 - dependency vulnerability audit
     if: ${{ !cancelled() }}
     needs:
       - prepare
@@ -352,7 +352,7 @@ jobs:
         run: npm audit --audit-level=low
 
   secret_scan:
-    name: Phase 2.1 - Git history secret scan
+    name: Phase 2 - Git history secret scan
     if: ${{ !cancelled() }}
     needs:
       - prepare
@@ -381,7 +381,7 @@ jobs:
           "$(go env GOPATH)/bin/gitleaks" git --log-opts=--all --config=.gitleaks.toml --redact --exit-code 1
 
   workflow_security:
-    name: Phase 2.1 - GitHub Actions security analysis
+    name: Phase 2 - GitHub Actions security analysis
     if: ${{ !cancelled() }}
     needs:
       - prepare
@@ -408,11 +408,14 @@ jobs:
           annotations: true
 
   playwright:
-    name: Phase 2.2 - Playwright (${{ matrix.project }})
+    name: Phase 3 - Playwright (${{ matrix.project }})
     if: ${{ !cancelled() }}
     needs:
-      - prepare
-      - release_environment
+      - unit_tests
+      - codeql
+      - dependency_audit
+      - secret_scan
+      - workflow_security
     strategy:
       fail-fast: false
       matrix:
@@ -464,7 +467,7 @@ jobs:
           retention-days: 30
 
   publish:
-    name: Phase 3 - finalize and publish release
+    name: Phase 4 - finalize and publish release
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     needs:
       - prepare
