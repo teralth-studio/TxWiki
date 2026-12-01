@@ -77,14 +77,17 @@ test('password login respects Remember Me and passes the request to its success 
   }
 });
 
-test('login explains Remember Me in the active locale and sends its checked state', () => {
+test('login shows only the Remember Me label and sends its checked state', () => {
   const root = path.join(__dirname, '..', '..');
   const source = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
-  assert.match(source, /id="rememberMe"[^>]*aria-describedby="rememberMeHelp"/);
+  assert.match(source, /id="rememberMe"[^>]*name="rememberMe"/);
+  assert.match(source, /t\('Recordarme', 'Remember Me'\)/);
+  assert.doesNotMatch(source, /rememberMeHelp|Stay signed in for up to 400 days|Mantén la sesión iniciada hasta por 400 días/);
   assert.match(source, /payload\.rememberMe = form\.querySelector\('#rememberMe'\)\?\.checked === true/);
+  const removedHelpText = 'Stay signed in for up to 400 days or until you clear your cookies. If unchecked, your session expires after 30 minutes of inactivity.';
   for (const locale of ['en', 'es', 'de', 'fr', 'pt-BR']) {
     const translations = JSON.parse(fs.readFileSync(path.join(root, 'languages', `language_${locale}.json`), 'utf8'));
-    assert.ok(translations['Stay signed in for up to 400 days or until you clear your cookies. If unchecked, your session expires after 30 minutes of inactivity.']);
+    assert.equal(Object.hasOwn(translations, removedHelpText), false);
   }
 });
 

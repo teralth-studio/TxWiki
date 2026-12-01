@@ -2,7 +2,16 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { SqlitePool } = require('../../scripts/database');
+const { SqlitePool, createDatabase } = require('../../scripts/database');
+
+test('production MySQL refuses to start without TLS enabled', () => {
+  for (const DB_SSL of [undefined, 'false']) {
+    assert.throws(
+      () => createDatabase({ NODE_ENV: 'production', DB_TYPE: 'mysql', DB_SSL }),
+      { code: 'DATABASE_TLS_REQUIRED', message: 'DB_SSL=true is required for MySQL in production.' },
+    );
+  }
+});
 
 test('SQLite binds untrusted values and rejects unsafe identifiers', async () => {
   const pool = new SqlitePool(':memory:');

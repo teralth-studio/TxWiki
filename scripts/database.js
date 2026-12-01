@@ -242,10 +242,14 @@ class SqlitePool {
 }
 
 function createDatabase(env = process.env, root = process.cwd()) {
-  if (databaseType(env) === 'sqlite') {
+  const type = databaseType(env);
+  if (type === 'sqlite') {
     const { filename } = resolveSqlitePath(env, root);
     return new SqlitePool(filename);
   }
+  const production = String(env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  if (production && env.DB_SSL !== 'true')
+    throw Object.assign(new Error('DB_SSL=true is required for MySQL in production.'), { code: 'DATABASE_TLS_REQUIRED' });
   return mysql.createPool({
     timezone: 'Z',
     host: env.DB_HOST,

@@ -948,16 +948,13 @@ function setAuthLink() {
       }),
   );
 }
-function twoFactorBrand() {
-  return flyonAuthBrand('shield-halved');
-}
 async function twoFactorSetup() {
   setView('authPanel');
   const panel = $('#authPanel');
-  panel.innerHTML = flyonAuthShell(`${twoFactorBrand()}<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Activar 2FA', 'Enable 2FA')}</h1><p class="text-base-content/80">${t('Preparando la configuración...', 'Preparing setup...')}</p></div>`);
+  panel.innerHTML = flyonAuthShell(`<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Activar 2FA', 'Enable 2FA')}</h1><p class="text-base-content/80">${t('Preparando la configuración...', 'Preparing setup...')}</p></div>`);
   try {
     const setup = await api('/api/auth/two-factor/setup', { method: 'POST', body: '{}' });
-    panel.innerHTML = flyonAuthShell(`${twoFactorBrand()}<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Activar 2FA', 'Enable 2FA')}</h1><p class="text-base-content/80">${t('Escanea el código con tu aplicación de autenticación o introduce la clave manualmente.', 'Scan the code with your authenticator app or enter the key manually.')}</p></div><div class="two-factor-qr grid justify-items-center gap-2"><img src="${esc(setup.qr)}" width="240" height="240" alt="${t('Código QR de 2FA', '2FA QR code')}"><span>${t('Clave manual', 'Manual key')}</span><code>${esc(setup.secret)}</code></div><form id="twoFactorForm" class="space-y-4">${flyonAuthInput('twoFactorCode', 'code', t('Ingresa el código de tu aplicación', 'Enter the code from your app'), 'text', 'one-time-code', 'inputmode="numeric" maxlength="6" required')}<button type="submit" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Activar 2FA', 'Enable 2FA')}</button><button type="button" class="btn btn-outline btn-block auth-cancel">${t('Cancelar', 'Cancel')}</button></form>`);
+    panel.innerHTML = flyonAuthShell(`<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Activar 2FA', 'Enable 2FA')}</h1><p class="text-base-content/80">${t('Escanea el código con tu aplicación de autenticación o introduce la clave manualmente.', 'Scan the code with your authenticator app or enter the key manually.')}</p></div><div class="two-factor-qr grid justify-items-center gap-2"><img src="${esc(setup.qr)}" width="240" height="240" alt="${t('Código QR de 2FA', '2FA QR code')}"><span>${t('Clave manual', 'Manual key')}</span><code>${esc(setup.secret)}</code></div><form id="twoFactorForm" class="space-y-4">${flyonAuthInput('twoFactorCode', 'code', t('Ingresa el código de tu aplicación', 'Enter the code from your app'), 'text', 'one-time-code', 'inputmode="numeric" maxlength="6" required')}<button type="submit" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Activar 2FA', 'Enable 2FA')}</button><button type="button" class="btn btn-outline btn-block auth-cancel">${t('Cancelar', 'Cancel')}</button></form>`);
     const form = $('#twoFactorForm', panel);
     $('.auth-cancel', form).onclick = () => { location.href = '/'; };
     form.onsubmit = async event => {
@@ -974,7 +971,7 @@ async function twoFactorSetup() {
 }
 function twoFactorRecoveryCodes(codes) {
   const panel = $('#authPanel');
-  panel.innerHTML = flyonAuthShell(`${twoFactorBrand()}<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Códigos de respaldo', 'Recovery codes')}</h1><p class="text-base-content/80">${t('Guarda estos códigos en un lugar seguro. Cada código solo puede usarse una vez y no volverá a mostrarse.', 'Save these codes somewhere safe. Each code can be used once and will not be shown again.')}</p></div><ul class="two-factor-codes">${codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul><button type="button" class="btn btn-lg btn-primary btn-gradient btn-block" id="downloadRecovery">${t('Descargar códigos', 'Download codes')}</button><button type="button" class="btn btn-outline btn-block auth-cancel" id="acceptRecovery">${t('Aceptar', 'Accept')}</button>`);
+  panel.innerHTML = flyonAuthShell(`<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Códigos de respaldo', 'Recovery codes')}</h1><p class="text-base-content/80">${t('Guarda estos códigos en un lugar seguro. Cada código solo puede usarse una vez y no volverá a mostrarse.', 'Save these codes somewhere safe. Each code can be used once and will not be shown again.')}</p></div><ul class="two-factor-codes">${codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul><button type="button" class="btn btn-lg btn-primary btn-gradient btn-block" id="downloadRecovery">${t('Descargar códigos', 'Download codes')}</button><button type="button" class="btn btn-outline btn-block auth-cancel" id="acceptRecovery">${t('Aceptar', 'Accept')}</button>`);
   $('#downloadRecovery', panel).onclick = () => {
     const url = URL.createObjectURL(new Blob([codes.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }));
     const link = document.createElement('a');
@@ -994,7 +991,7 @@ function twoFactorChallenge(recovery = false) {
     ? `<div class="input"><input id="twoFactorCode" name="code" type="text" autocomplete="off" aria-label="${label}" maxlength="39" required></div>`
     : `<div class="flex justify-center gap-3 max-sm:flex-wrap sm:justify-between" data-pin-input>${Array.from({ length: 6 }, (_, index) => `<input class="pin-input sm:pin-input-lg" type="text" inputmode="numeric" pattern="[0-9]" maxlength="1" autocomplete="${index === 0 ? 'one-time-code' : 'off'}" aria-label="${t(`Dígito ${index + 1} del código`, `Code digit ${index + 1}`)}" data-two-factor-digit${index === 0 ? ' autofocus' : ''} required>`).join('')}</div><input id="twoFactorCode" name="code" type="hidden">`;
   panel.classList.add('flyonui-auth-shell');
-  panel.innerHTML = flyonAuthShell(`${twoFactorBrand()}<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${heading}</h3><p class="text-base-content/80">${recovery ? t('Usa uno de tus códigos de respaldo de un solo uso.', 'Use one of your single-use recovery codes.') : t('Confirma el acceso a tu cuenta con el código de tu aplicación de autenticación.', 'Please confirm access to your account by entering the code provided by your authenticator application')}</p></div><form id="twoFactorForm" class="mb-4 space-y-4"><div class="flex items-center justify-between"><p class="text-base-content font-medium">${label}</p><a href="#" class="link link-animated link-primary font-normal" id="useRecovery">${recovery ? t('Usar 2FA', 'Use 2FA') : t('Usar código de respaldo', 'Use a recovery code')}</a></div>${pinMarkup}<button type="submit" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Verificar', 'Verify')}</button></form>`);
+  panel.innerHTML = flyonAuthShell(`<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${heading}</h3><p class="text-base-content/80">${recovery ? t('Usa uno de tus códigos de respaldo de un solo uso.', 'Use one of your single-use recovery codes.') : t('Confirma el acceso a tu cuenta con el código de tu aplicación de autenticación.', 'Please confirm access to your account by entering the code provided by your authenticator application')}</p></div><form id="twoFactorForm" class="mb-4 space-y-4"><div class="flex items-center justify-between"><p class="text-base-content font-medium">${label}</p><a href="#" class="link link-animated link-primary font-normal" id="useRecovery">${recovery ? t('Usar 2FA', 'Use 2FA') : t('Usar código de respaldo', 'Use a recovery code')}</a></div>${pinMarkup}<button type="submit" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Verificar', 'Verify')}</button></form>`);
   const form = $('#twoFactorForm', panel);
   if (!recovery) {
     const digits = $$('[data-two-factor-digit]', form), codeField = $('#twoFactorCode', form);
@@ -1303,14 +1300,18 @@ function createCaptchaController(form, action) {
 function flyonAuthShell(content, wide = false) {
   const cardWidth = wide ? 'sm:min-w-md w-full' : 'w-full';
   const cardMaxWidth = wide ? '' : 'sm:max-w-md';
-  return `<div class="flyonui-auth-page flex h-auto min-h-screen items-center justify-center overflow-x-hidden bg-[url('../../img/illustrations/auth-background-2.png')] bg-cover bg-center bg-no-repeat py-10"><div class="relative flex items-center justify-center px-4 sm:px-6 lg:px-8"><div class="absolute" aria-hidden="true"><svg class="text-primary" width="612" height="697" viewBox="0 0 612 697" fill="none" xmlns="http://www.w3.org/2000/svg"><use href="/assets/img/auth-decoration.svg#auth-decoration"></use></svg></div><div class="bg-base-100 shadow-base-300/20 z-1 ${cardWidth} space-y-6 rounded-xl p-6 shadow-md ${cardMaxWidth} lg:p-8">${content}</div></div></div>`;
-}
-function flyonAuthBrand(icon = 'book-open') {
   const siteName = state.config?.site?.name || 'Teralth Studio';
-  const logo = state.config?.site?.logo
-    ? `<img src="${esc(state.config.site.logo)}" alt="" class="size-8 rounded-md object-cover">`
-    : `<span class="text-primary flex size-8 items-center justify-center"><i class="fa-solid fa-${icon}" aria-hidden="true"></i></span>`;
-  return `<div class="flex items-center gap-3"><a class="flex items-center gap-3 text-base-content no-underline" href="/">${logo}<h2 class="text-base-content text-xl font-bold">${esc(siteName)}</h2></a></div>`;
+  const siteLogo = String(state.config?.site?.logo || '');
+  const brandMark = /^(https:\/\/|\/(?!\/))/.test(siteLogo)
+    ? `<img class="auth-page-brand-logo" src="${esc(siteLogo)}" alt="">`
+    : '<i class="fa-solid fa-book-open"></i>';
+  const languages = state.config?.languages || ['en', 'es'];
+  const selectedLanguage = languages.includes(state.lang) ? state.lang : languages[0] || 'en';
+  const languageOptions = languages.map(code =>
+    `<option value="${esc(code)}"${code === selectedLanguage ? ' selected' : ''}>${esc(settingsLanguageName(code))}</option>`
+  ).join('');
+  const themeIcon = document.body.classList.contains('light') ? 'fa-moon' : 'fa-sun';
+  return `<div class="flyonui-auth-page"><header class="auth-page-header"><a class="auth-page-brand" href="/" aria-label="${t('Inicio', 'Home')}"><span class="auth-page-brand-mark" aria-hidden="true">${brandMark}</span><span class="auth-page-brand-name">${esc(siteName)}</span></a><div class="auth-page-actions"><button class="auth-page-theme" id="authThemeToggle" type="button" aria-label="${t('Cambiar tema', 'Change theme')}" title="${t('Cambiar tema', 'Change theme')}"><i class="fa-regular ${themeIcon}" aria-hidden="true"></i></button><select class="auth-language-select" id="authLanguage" aria-label="${t('Cambiar idioma', 'Change language')}">${languageOptions}</select></div></header><main class="auth-page-content"><div class="relative flex items-center justify-center px-4 sm:px-6 lg:px-8"><div class="bg-base-100 shadow-base-300/20 z-1 ${cardWidth} space-y-6 rounded-xl p-6 shadow-md ${cardMaxWidth} lg:p-8">${content}</div></div></main></div>`;
 }
 function flyonAuthInput(id, name, label, type, autocomplete, attributes = '', placeholder = '') {
   const placeholderAttribute = placeholder ? ` placeholder="${esc(placeholder)}"` : '';
@@ -1396,9 +1397,9 @@ function authForm(mode, resetEmail = '') {
           : mode === 'reset'
             ? t('Establecer nueva contraseña', 'Set new password')
             : t('Guardar contraseña', 'Save password');
-  const cardIntro = `${flyonAuthBrand()}<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${heading}</h3><p class="text-base-content/80">${subtitle}</p></div>`;
+  const cardIntro = `<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${heading}</h3><p class="text-base-content/80">${subtitle}</p></div>`;
   const loginTools = mode === 'login'
-    ? `<div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"><div class="flex min-w-0 flex-col gap-1"><div class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-primary checkbox-sm" id="rememberMe" name="rememberMe" aria-describedby="rememberMeHelp"><label class="label-text text-base-content/80 p-0 text-base" for="rememberMe">${t('Recordarme', 'Remember Me')}</label></div><p id="rememberMeHelp" class="text-base-content/70 text-xs">${t('Mantén la sesión iniciada hasta por 400 días o hasta que borres las cookies. Si no lo marcas, caduca tras 30 minutos de inactividad.', 'Stay signed in for up to 400 days or until you clear your cookies. If unchecked, your session expires after 30 minutes of inactivity.')}</p></div><a href="/reset" class="link link-animated link-primary font-normal">${t('¿Olvidaste tu contraseña?', 'Forgot Password?')}</a></div>`
+    ? `<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2"><div class="flex min-w-0 items-center gap-2"><input type="checkbox" class="checkbox checkbox-primary checkbox-sm" id="rememberMe" name="rememberMe"><label class="label-text text-base-content/80 p-0 text-base" for="rememberMe">${t('Recordarme', 'Remember Me')}</label></div><a href="/reset" class="link link-animated link-primary font-normal">${t('¿Olvidaste tu contraseña?', 'Forgot Password?')}</a></div>`
     : '';
   const captchaMarkup = state.config?.captcha?.enabled
     ? '<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>'
@@ -1448,7 +1449,7 @@ function authForm(mode, resetEmail = '') {
       const connections = [...result.connections].sort((a, b) =>
         (providerOrder[a.provider] ?? 3) - (providerOrder[b.provider] ?? 3));
       providers.innerHTML = connections.length
-        ? `<div class="divider">${t('o', 'or')}</div>${connections.map(item => `<button class="btn btn-text btn-block" type="button" data-oauth-login="${esc(item.provider)}" aria-label="${esc(`${t('Continuar con', 'Sign in with')} ${item.name}`)}">${item.provider === 'google'
+        ? `<div class="divider">${t('o', 'or')}</div>${connections.map(item => `<button class="btn btn-neutral btn-block" type="button" data-oauth-login="${esc(item.provider)}" aria-label="${esc(`${t('Continuar con', 'Sign in with')} ${item.name}`)}">${item.provider === 'google'
         ? '<img src="/assets/img/icons/brands/google.png" alt="" class="size-5 object-cover">'
         : `<i class="fa-brands ${providerIcons[item.provider] || 'fa-shield-halved'}" aria-hidden="true"></i>`}${t('Iniciar sesión con', 'Sign in with')} ${esc(item.name)}</button>`).join('')}`
         : '';
@@ -1583,7 +1584,7 @@ function verificationWall(email) {
     `Se envió un enlace de activación a ${esc(email)}. Revisa tu bandeja de entrada y sigue el enlace para activar tu cuenta.`,
     `An activation link has been sent to ${esc(email)}. Please check your inbox and click on the link to complete the activation process.`,
   );
-  panel.innerHTML = flyonAuthShell(`${flyonAuthBrand()}<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Verifica tu correo', 'Verify your email')}</h3><p class="text-base-content/80">${verificationCopy}</p></div><a href="/" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Omitir por ahora', 'Skip for now')}</a><form id="verificationForm" class="mb-4 space-y-4">${state.config?.captcha?.enabled ? '<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>' : ''}<p class="text-base-content/80 text-center">${t('¿No recibiste el correo?', "Didn't get the mail?")} <button class="link link-animated link-primary font-normal" type="submit">${t('Reenviar', 'Resend')}</button></p></form>`);
+  panel.innerHTML = flyonAuthShell(`<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Verifica tu correo', 'Verify your email')}</h3><p class="text-base-content/80">${verificationCopy}</p></div><a href="/" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Omitir por ahora', 'Skip for now')}</a><form id="verificationForm" class="mb-4 space-y-4">${state.config?.captcha?.enabled ? '<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>' : ''}<p class="text-base-content/80 text-center">${t('¿No recibiste el correo?', "Didn't get the mail?")} <button class="link link-animated link-primary font-normal" type="submit">${t('Reenviar', 'Resend')}</button></p></form>`);
   const form = $('#verificationForm', panel), captcha = createCaptchaController(form, 'verify');
   form.onsubmit = async (event) => {
     event.preventDefault();
@@ -2557,7 +2558,7 @@ function forcePassword(currentPassword = '') {
   if (location.pathname !== '/change-password') history.replaceState({}, '', '/change-password');
   setView('passwordWall');
   const wall = $('#passwordWall');
-  wall.innerHTML = flyonAuthShell(`${flyonAuthBrand('lock')}<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Cambia tu contraseña', 'Change your password')}</h1><p class="text-base-content/80">${t('Antes de continuar, define una contraseña nueva y confírmala.', 'Before continuing, set a new password and confirm it.')}</p></div><form id="rotateForm" class="space-y-3">${flyonAuthPassword('rotateCurrent', '', t('Contraseña anterior', 'Previous password'), 'current-password', 'required')}${flyonAuthPassword('rotatePass', 'password', t('Nueva contraseña', 'New password'), 'new-password', 'required')}${flyonAuthPassword('rotateConfirm', '', t('Repetir nueva contraseña', 'Repeat new password'), 'new-password', 'required')}<div class="checklist text-base-content/80 text-sm" aria-live="polite"><span data-check="length">${t('8 caracteres como mínimo', 'At least 8 characters')}</span><span data-check="special">${t('Un carácter especial', 'One special character')}</span><span data-check="number">${t('Un número', 'One number')}</span><span data-check="upper">${t('Una mayúscula', 'One uppercase letter')}</span><span data-check="lower">${t('Una minúscula', 'One lowercase letter')}</span><span data-check="match">${t('Las contraseñas coinciden', 'Passwords match')}</span></div>${state.config?.captcha?.enabled ? `<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>` : ''}<button class="btn btn-lg btn-primary btn-gradient btn-block" type="submit" disabled>${t('Guardar contraseña', 'Save password')}</button></form>`);
+  wall.innerHTML = flyonAuthShell(`<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Cambia tu contraseña', 'Change your password')}</h1><p class="text-base-content/80">${t('Antes de continuar, define una contraseña nueva y confírmala.', 'Before continuing, set a new password and confirm it.')}</p></div><form id="rotateForm" class="space-y-3">${flyonAuthPassword('rotateCurrent', '', t('Contraseña anterior', 'Previous password'), 'current-password', 'required')}${flyonAuthPassword('rotatePass', 'password', t('Nueva contraseña', 'New password'), 'new-password', 'required')}${flyonAuthPassword('rotateConfirm', '', t('Repetir nueva contraseña', 'Repeat new password'), 'new-password', 'required')}<div class="checklist text-base-content/80 text-sm" aria-live="polite"><span data-check="length">${t('8 caracteres como mínimo', 'At least 8 characters')}</span><span data-check="special">${t('Un carácter especial', 'One special character')}</span><span data-check="number">${t('Un número', 'One number')}</span><span data-check="upper">${t('Una mayúscula', 'One uppercase letter')}</span><span data-check="lower">${t('Una minúscula', 'One lowercase letter')}</span><span data-check="match">${t('Las contraseñas coinciden', 'Passwords match')}</span></div>${state.config?.captcha?.enabled ? `<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>` : ''}<button class="btn btn-lg btn-primary btn-gradient btn-block" type="submit" disabled>${t('Guardar contraseña', 'Save password')}</button></form>`);
   $('#rotateCurrent').value = currentPassword;
   const rotateForm = $('#rotateForm'), captcha = createCaptchaController(rotateForm, 'change');
   bindAuthPasswordToggles(rotateForm);
@@ -6365,6 +6366,16 @@ function renderFooterCopyright() {
     ? copyright
     : `${copyright} · Site loaded in ${initialLoadSeconds.toFixed(2)}s`;
 }
+function syncThemeControlLabels() {
+  const label = t('Cambiar tema', 'Change theme');
+  for (const button of [$('#themeToggle'), $('#authThemeToggle')]) {
+    if (!button) continue;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('title', label);
+  }
+  const authThemeIcon = $('#authThemeToggle i');
+  if (authThemeIcon) authThemeIcon.className = `fa-regular ${document.body.classList.contains('light') ? 'fa-moon' : 'fa-sun'}`;
+}
 function updateBrand() {
   const pageTitle = String(state.config.site.name || state.config.site.pageTitle || 'Teralth Wiki').trim(),
     isAdmin = route().page === 'admin',
@@ -6389,7 +6400,7 @@ function updateBrand() {
   $('#searchSuggestions').setAttribute('aria-label', t('Resultados de búsqueda', 'Search results'));
   $('#navTree').setAttribute('aria-label', t('Secciones', 'Sections'));
   $('#spaceDropdownMenu').setAttribute('aria-label', t('Espacios', 'Spaces'));
-  $('#themeToggle').setAttribute('aria-label', t('Cambiar tema', 'Change theme'));
+  syncThemeControlLabels();
   $('#openSidebar').setAttribute('aria-label', t('Abrir navegación', 'Open navigation'));
   $('#closeSidebar').setAttribute('aria-label', t('Cerrar navegación', 'Close navigation'));
   $('#mobileShade').setAttribute('aria-label', t('Cerrar navegación', 'Close navigation'));
@@ -6472,7 +6483,7 @@ async function render(knownMe = null) {
     const panel = $('#authPanel');
     panel.classList.add('flyonui-auth-shell');
     const verificationToken = new URLSearchParams(location.search).get('token') || '';
-    panel.innerHTML = flyonAuthShell(`${flyonAuthBrand()}<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Confirma tu correo', 'Confirm your email')}</h3><p class="text-base-content/80">${t('Activa tu cuenta para poder iniciar sesión.', 'Activate your account to sign in.')}</p></div><div class="form-message auth-error" role="alert" hidden></div><button class="btn btn-lg btn-primary btn-gradient btn-block" id="confirmEmail" type="button">${t('Confirmar correo', 'Confirm email')}</button><p class="text-center"><a class="link link-animated link-primary font-normal" href="/login">${t('Volver a iniciar sesión', 'Back to login')}</a></p>`);
+    panel.innerHTML = flyonAuthShell(`<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Confirma tu correo', 'Confirm your email')}</h3><p class="text-base-content/80">${t('Activa tu cuenta para poder iniciar sesión.', 'Activate your account to sign in.')}</p></div><div class="form-message auth-error" role="alert" hidden></div><button class="btn btn-lg btn-primary btn-gradient btn-block" id="confirmEmail" type="button">${t('Confirmar correo', 'Confirm email')}</button><p class="text-center"><a class="link link-animated link-primary font-normal" href="/login">${t('Volver a iniciar sesión', 'Back to login')}</a></p>`);
     $('#confirmEmail').onclick = async () => {
       try {
         await api('/api/auth/verify', { method: 'POST', body: JSON.stringify({ token: verificationToken }) });
@@ -6603,14 +6614,30 @@ document.addEventListener('keydown', (event) => {
   }
 });
 $('#themeToggle').innerHTML = '<svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 1.5v13a6.5 6.5 0 1 1 0-13Z"/></svg>';
-$('#themeToggle').onclick = () => {
-  document.body.classList.toggle('light');
-  document.documentElement.classList.toggle('theme-light', document.body.classList.contains('light'));
-  const theme = document.body.classList.contains('light') ? 'light' : 'dark';
+function toggleSiteTheme() {
+  const light = !document.body.classList.contains('light');
+  document.body.classList.toggle('light', light);
+  document.documentElement.classList.toggle('theme-light', light);
+  const theme = light ? 'light' : 'dark';
   document.documentElement.dataset.theme = theme;
   localStorage.setItem('wiki-theme', theme);
   syncBrowserThemeColor();
-};
+  syncThemeControlLabels();
+}
+$('#themeToggle').onclick = toggleSiteTheme;
+document.addEventListener('click', event => {
+  if (event.target.closest('#authThemeToggle')) toggleSiteTheme();
+});
+document.addEventListener('change', async event => {
+  const select = event.target.closest('#authLanguage');
+  if (!select) return;
+  const languages = state.config?.languages || [];
+  if (!languages.includes(select.value) || select.value === state.lang) return;
+  state.lang = select.value;
+  localStorage.setItem('wiki-language', state.lang);
+  await loadTranslations(state.lang);
+  render();
+});
 $('#searchInput').oninput = (e) => {
   clearTimeout(searchDebounceTimer);
   const value = e.target.value;

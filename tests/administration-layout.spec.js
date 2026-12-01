@@ -12,7 +12,7 @@ const pageData = {
   id: 1, slug: 'home', titles: { en: 'Home' },
   content: { en: '<h1>Home</h1><h2>Getting started</h2><p>Documentation.</p>' },
 };
-const authCardSelector = '#authPanel .flyonui-auth-page > .relative > .bg-base-100';
+const authCardSelector = '#authPanel .auth-page-content > .relative > .bg-base-100';
 
 async function expectAuthCardAlignment(page, expectedWidth = 'max-width') {
   const cardWidth = () => page.locator(authCardSelector).evaluate(card => card.getBoundingClientRect().width);
@@ -479,8 +479,8 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
 test('admin connections render masked configuration and login lists configured providers', async ({ page }) => {
   await delaySweetAlertDidOpen(page);
   await page.route('**/api/config', route => route.fulfill({ json: {
-    site: { name: 'Teralth Wiki' }, spaces: [{ slug: 'main', name: 'Documentation' }],
-    languages: ['en'], registrationEnabled: true,
+    site: { name: 'Teralth Wiki', logo: '/assets/favicon.svg' }, spaces: [{ slug: 'main', name: 'Documentation' }],
+    languages: ['en', 'es'], registrationEnabled: true,
     captcha: { enabled: true, provider: 'recaptcha', variant: 'v2_checkbox', siteKey: 'test-key' },
   } }));
   await page.route('https://www.google.com/recaptcha/api.js**', route => route.fulfill({
@@ -504,24 +504,40 @@ test('admin connections render masked configuration and login lists configured p
     { provider: 'google', name: 'Google' },
     { provider: 'discord', name: 'Discord' },
   ] } }));
+  await page.addInitScript(() => localStorage.setItem('wiki-theme', 'dark'));
   await page.route('**/login', route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
   await page.route('**/register', route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
   await page.goto(`${origin}/login`);
   await expect(page.locator('#authPanel.flyonui-auth-shell')).toBeVisible();
   await expect(page.locator('#authPanel')).toContainText('Sign in');
-  await expect(page.locator('#authPanel .flyonui-auth-page > .relative > .bg-base-100')).toBeVisible();
+  await expect(page.locator(authCardSelector)).toBeVisible();
   await expectAuthCardAlignment(page, 'min-width');
   await expect(page.locator('#flyonuiZipAuthStyles')).toHaveAttribute('href', '/assets/dist/css/auth-pages.css');
   await expect(page.locator('#flyonuiZipAuthStyles')).toHaveAttribute('media', 'all');
-  await expect(page.locator('#authPanel .flyonui-auth-page > .relative > .absolute svg use'))
-    .toHaveAttribute('href', '/assets/img/auth-decoration.svg#auth-decoration');
+  await expect(page.locator('#authPanel .auth-page-brand-name')).toHaveText('Teralth Wiki');
+  await expect(page.locator('#authPanel .auth-page-brand-logo')).toHaveAttribute('src', '/assets/favicon.svg');
+  await expect(page.locator('#authPanel .auth-page-brand-mark')).toHaveCSS('border-width', '0px');
+  await expect(page.getByRole('button', { name: 'Change theme' })).toBeVisible();
+  await expect(page.locator('#authThemeToggle i')).toHaveClass(/fa-sun/);
+  await expect(page.locator('#authLanguage')).toBeVisible();
+  await expect(page.locator('.auth-page-header')).toHaveCSS('position', 'static');
   await expect(page.locator('#loginId')).toHaveClass('input');
   await expect(page.locator('#loginId')).toHaveAttribute('placeholder', 'Enter your email address');
-  await expect.poll(() => page.locator('#authPanel .flyonui-auth-page > .relative > .bg-base-100').evaluate(card => getComputedStyle(card).padding)).toBe('32px');
-  await expect.poll(() => page.locator('#authPanel .flyonui-auth-page').evaluate(element => getComputedStyle(element).backgroundImage))
-    .toContain('/assets/img/illustrations/auth-background-2.png');
+  await expect.poll(() => page.locator(authCardSelector).evaluate(card => getComputedStyle(card).padding)).toBe('32px');
+  const darkAuthStyles = await page.locator('.flyonui-auth-page').evaluate(element => {
+    const pageStyle = getComputedStyle(element);
+    const providerStyle = getComputedStyle(element.querySelector('[data-oauth-login]'));
+    return {
+      background: pageStyle.backgroundColor,
+      backgroundImage: pageStyle.backgroundImage,
+      providerBackground: providerStyle.backgroundColor,
+    };
+  });
+  expect(darkAuthStyles.backgroundImage).toContain('radial-gradient');
+  expect(darkAuthStyles.backgroundImage).not.toContain('url(');
   await expect(page.getByLabel('Email address*')).toBeVisible();
   await expect(page.locator('#rememberMe')).toBeVisible();
+  await expect(page.locator('#rememberMeHelp')).toHaveCount(0);
   await expect(page.locator('#authPanel .captcha-wrap')).toBeVisible();
   await expect(page.locator('#authPanel')).not.toContainText('Login as User');
   await expect(page.locator('#authPanel')).not.toContainText('Login as Admin');
@@ -573,6 +589,29 @@ test('admin connections render masked configuration and login lists configured p
   expect(flyonStyles.primary).not.toBe('');
   const providerButtons = page.locator('#authPanel [data-oauth-login]');
   await expect(providerButtons).toHaveCount(3);
+  await expect(providerButtons.nth(0)).toHaveClass(/btn-neutral/);
+  await expect(providerButtons.nth(0)).not.toHaveClass(/btn-text/);
+  expect(darkAuthStyles.providerBackground).not.toBe('rgba(0, 0, 0, 0)');
+  await page.locator('#authThemeToggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('body')).toHaveClass(/light/);
+  await expect(page.locator('#authThemeToggle i')).toHaveClass(/fa-moon/);
+  const lightAuthStyles = await page.locator('.flyonui-auth-page').evaluate(element => {
+    const pageStyle = getComputedStyle(element);
+    const providerStyle = getComputedStyle(element.querySelector('[data-oauth-login]'));
+    return {
+      background: pageStyle.backgroundColor,
+      backgroundImage: pageStyle.backgroundImage,
+      providerBackground: providerStyle.backgroundColor,
+    };
+  });
+  expect(lightAuthStyles.backgroundImage).toContain('radial-gradient');
+  expect(lightAuthStyles.backgroundImage).not.toContain('url(');
+  expect(lightAuthStyles.background).not.toBe(darkAuthStyles.background);
+  expect(lightAuthStyles.providerBackground).not.toBe(darkAuthStyles.providerBackground);
+  await page.locator('#authThemeToggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('#authThemeToggle i')).toHaveClass(/fa-sun/);
   await expect(providerButtons.nth(0)).toContainText('Google');
   await expect(providerButtons.nth(1)).toContainText('Discord');
   await expect(providerButtons.nth(2)).toContainText('GitHub');
@@ -586,7 +625,7 @@ test('admin connections render masked configuration and login lists configured p
   await page.goto(`${origin}/register`);
   await expect(page.locator('#authPanel.flyonui-auth-shell')).toBeVisible();
   await expect(page.locator('#authPanel')).toContainText('Sign Up');
-  await expect(page.locator('#authPanel .flyonui-auth-page > .relative > .bg-base-100')).toBeVisible();
+  await expect(page.locator(authCardSelector)).toBeVisible();
   await expectAuthCardAlignment(page);
   await expect(page.getByLabel('Email address')).toBeVisible();
   await expect(page.getByLabel('Username')).toBeVisible();
@@ -596,6 +635,11 @@ test('admin connections render masked configuration and login lists configured p
   await expect(page.locator('#authPanel a[href="/login"]')).toBeVisible();
   await expectPasswordFieldAlignment(page, '#regPass', '#registerEmail');
   await expectPasswordFieldAlignment(page, '#regConfirm', '#registerEmail');
+  await page.goto(`${origin}/login`);
+  await page.locator('#authLanguage').selectOption('es');
+  await expect(page.locator('#authLanguage')).toHaveValue('es');
+  await expect(page.getByRole('button', { name: 'Cambiar tema' })).toBeVisible();
+  await expect(page.locator('label[for="rememberMe"]')).toHaveText('Recordarme');
 });
 
 test('password recovery, email verification and two-factor screens use the copied auth layouts', async ({ page }) => {
@@ -633,7 +677,7 @@ test('password recovery, email verification and two-factor screens use the copie
   await expectPasswordFieldAlignment(page, '#resetConfirm', '#resetEmail');
 
   await page.goto(`${origin}/verify?token=verify-token`);
-  await expect(page.locator('#authPanel .flyonui-auth-page > .relative > .bg-base-100')).toBeVisible();
+  await expect(page.locator(authCardSelector)).toBeVisible();
   await expect(page.locator('#confirmEmail')).toBeVisible();
   await expectAuthCardAlignment(page);
 
@@ -662,6 +706,8 @@ test('password recovery, email verification and two-factor screens use the copie
     pendingTwoFactor = route === '/two-factor';
     await page.goto(`${origin}${route}`, { waitUntil: 'domcontentloaded' });
     await expect(page.locator(authCardSelector)).toBeVisible();
+    await expect(page.locator('#authThemeToggle')).toBeVisible();
+    await expect(page.locator('#authLanguage')).toBeVisible();
     await expectAuthCardAlignment(page, null);
     const mobileLayout = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
