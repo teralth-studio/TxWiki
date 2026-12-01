@@ -273,8 +273,17 @@ test('native code-file dialog adds files and keeps per-file options',async({page
   await expect(page.locator('#editContent .wiki-code-file')).toHaveCount(2);await expect(page.locator('#editContent .wiki-code-file').first()).toHaveAttribute('data-filename','first.yaml');await expect(page.locator('#editContent .wiki-code-file').nth(1)).toHaveAttribute('data-wrap','true');
 });
 test('slash menu inserts native blocks with keyboard navigation',async({page})=>{
-  await edit(page);await setHtml(page,'<p></p>');await page.locator('#editContent').click();await page.keyboard.type('/spo');
-  await expect(page.getByRole('menuitem',{name:'Spoiler',exact:true})).toBeVisible();await page.keyboard.press('Enter');await expect(page.locator('.tox-dialog')).toContainText('Spoiler');await page.locator('.tox-dialog').getByRole('button',{name:'Cancel',exact:true}).click();await expect(page.locator('.tox-dialog')).toHaveCount(0);
+  await edit(page);await setHtml(page,'<p></p>');await page.locator('#editContent').click();await page.keyboard.type('/spoiler');
+  const spoiler=page.getByRole('menuitem',{name:'Spoiler',exact:true});
+  await expect(spoiler).toBeVisible();
+  await expect(page.getByRole('menuitem',{name:'Success',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('menuitem',{name:'Image hotspots',exact:true})).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  const dialog=page.locator('.tox-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Spoiler');
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
 });
 test('integrated page settings retain preview state and leaving a page disposes the old editor',async({page})=>{
   await edit(page);await setHtml(page,'<h2>Draft heading</h2><p>Draft text</p>');await preview(page);

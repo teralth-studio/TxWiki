@@ -67,8 +67,11 @@ test('remembered authentication survives a new browser context and ends on logou
     await context.close(); context = await browser.newContext({ storageState: state });
     page = await context.newPage();
     expect((await page.goto(origin + '/private')).status()).toBe(200);
-    const [rows] = await pool.execute('SELECT expires FROM sessions');
-    expect(rows.length).toBeGreaterThan(0); expect(rows.every(row => row.expires === null)).toBe(true);
+    const [rows] = await pool.execute('SELECT expires,data FROM sessions');
+    const persistentExpiryThreshold = Date.now() + 399 * 86400 * 1000;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every(row => row.expires > persistentExpiryThreshold)).toBe(true);
+    expect(rows.every(row => JSON.parse(row.data).rememberMe === true)).toBe(true);
     expect((await context.request.post(origin + '/logout')).status()).toBe(204);
     expect((await page.goto(origin + '/private')).status()).toBe(401);
     // A copied old cookie must also stop working after logout.
