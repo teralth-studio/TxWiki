@@ -607,9 +607,14 @@ test('password recovery, email verification and two-factor screens use the copie
   await page.route('**/api/auth/me', route => route.fulfill({ json: pendingTwoFactor
     ? { user: null, csrfToken: 'test-csrf', pendingTwoFactor: true }
     : { user: null, csrfToken: 'test-csrf' } }));
+  await page.route('**/api/auth/two-factor/verify', route => route.fulfill({
+    status: 400, json: { error: 'Invalid code' },
+  }));
   await page.route('**/api/auth/reset-account', route => route.fulfill({ json: { email: 'account@example.test' } }));
   await page.route(/\/reset(?:\?.*)?$/, route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
-  await page.route(/\/verify(?:\?.*)?$/, route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
+  await page.route(url => new URL(url).pathname === '/verify', route => route.fulfill({
+    path: path.join(process.cwd(), 'public', 'index.html'),
+  }));
   await page.route('**/two-factor', route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
 
   await page.goto(`${origin}/reset`);
@@ -645,9 +650,11 @@ test('password recovery, email verification and two-factor screens use the copie
   await expect(digits).toHaveCount(6);
   for (let index = 0; index < 6; index++) await digits.nth(index).fill(String(index + 1));
   await expect(page.locator('#twoFactorCode')).toHaveValue('123456');
-  const verificationRequest = page.waitForRequest(request => request.url().endsWith('/api/auth/two-factor/verify'));
+  const verificationResponse = page.waitForResponse(response => response.url().endsWith('/api/auth/two-factor/verify'));
   await page.locator('#twoFactorForm button[type=submit]').click();
-  expect((await verificationRequest).postDataJSON()).toEqual({ code: '123456', recovery: false });
+  const response = await verificationResponse;
+  expect(response.status()).toBe(400);
+  expect(response.request().postDataJSON()).toEqual({ code: '123456', recovery: false });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route(/\/(?:login|register)$/, route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
