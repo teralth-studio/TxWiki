@@ -1,14 +1,17 @@
-name: Publish Release
+name: TxWiki CI and release
 
 on:
   push:
+    branches: [main]
     tags:
       - '[0-9]*'
       - 'v[0-9]*'
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing numeric version tag on main to build and publish
+        description: Existing numeric version tag on the current main commit to publish
         required: true
         type: string
 
@@ -16,32 +19,49 @@ permissions:
   contents: read
 
 jobs:
-  environment:
-    name: Phase 1 - verify release environment
+  prepare:
+    name: Phase 1 - verify environment and prepare packages
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Check out source and history
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.release_tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
 
-      - name: Verify tag and SSH signing keys
+      - name: Verify repository and release environment
         env:
+          IS_RELEASE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_SIGNING_PUBLIC_KEY }}
         run: |
           set -euo pipefail
+          node --version
+          npm --version
+
+          if [[ ! -f .env.example ]] || ! git ls-files --error-unmatch .env.example >/dev/null 2>&1; then
+            echo "A tracked .env.example is required; keep real credentials in an untracked .env file." >&2
+            exit 1
+          fi
+          tracked_env_files="$(git ls-files | grep -E '(^|/)\.env([^/]*)$' | grep -Ev '(^|/)\.env\.example$' || true)"
+          if [[ -n "$tracked_env_files" ]]; then
+            echo "Environment files containing secrets must not be committed:" >&2
+            printf '%s\n' "$tracked_env_files" >&2
+            exit 1
+          fi
+
+          if [[ "$IS_RELEASE" != "true" ]]; then
+            exit 0
+          fi
+
           if [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "Release version: ${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
           else
@@ -61,10 +81,37 @@ jobs:
             exit 1
           fi
 
-          if [[ -z "$UPDATE_SIGNING_KEY" || -z "$UPDATE_PUBLIC_KEY" ]]; then
-            echo "Configure UPDATE_SIGNING_KEY and UPDATE_SIGNING_PUBLIC_KEY in GitHub Actions." >&2
-            exit 1
-          fi
+      - name: Install and verify packages
+        run: |
+          npm ci
+          npm ls --depth=0
+
+  release_environment:
+    name: Phase 1 - validate signing environment
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment: release-validation
+    permissions:
+      contents: read
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify release signing keys
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ vars.UPDATE_SIGNING_PUBLIC_KEY }}
+        run: |
           node <<'NODE'
           const crypto = require('node:crypto');
 
@@ -102,6 +149,8 @@ jobs:
           }
 
           try {
+            if (!process.env.UPDATE_SIGNING_KEY || !process.env.UPDATE_PUBLIC_KEY)
+              throw new Error('Configure UPDATE_SIGNING_KEY and UPDATE_SIGNING_PUBLIC_KEY in GitHub Actions.');
             const privateKey = crypto.createPrivateKey(
               String(process.env.UPDATE_SIGNING_KEY).replaceAll('\\n', '\n'),
             );
@@ -124,115 +173,82 @@ jobs:
           }
           NODE
 
-          node --version
-          npm --version
-
-          if [[ ! -f .env.example ]] || ! git ls-files --error-unmatch .env.example >/dev/null 2>&1; then
-            echo "A tracked .env.example is required; keep real credentials in an untracked .env file." >&2
-            exit 1
-          fi
-          tracked_env_files="$(git ls-files | grep -E '(^|/)\.env([^/]*)$' | grep -Ev '(^|/)\.env\.example$' || true)"
-          if [[ -n "$tracked_env_files" ]]; then
-            echo "Environment files containing secrets must not be committed:" >&2
-            printf '%s\n' "$tracked_env_files" >&2
-            exit 1
-          fi
-
-  package_preparation:
-    name: Phase 2 - prepare packages
-    needs: environment
+  validation_gate:
+    name: Phase 1 - release readiness gate
+    if: always()
+    needs:
+      - prepare
+      - release_environment
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install and verify packages
+      - name: Require successful preparation and release environment checks
+        env:
+          IS_RELEASE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          RELEASE_ENVIRONMENT_RESULT: ${{ needs.release_environment.result }}
         run: |
-          npm ci
-          npm ls --depth=0
+          set -euo pipefail
+          if [[ "$PREPARE_RESULT" != "success" ]]; then
+            echo "Phase 1 preparation did not succeed." >&2
+            exit 1
+          fi
+          if [[ "$IS_RELEASE" == "true" && "$RELEASE_ENVIRONMENT_RESULT" != "success" ]]; then
+            echo "Phase 1 release environment validation did not succeed." >&2
+            exit 1
+          fi
 
-  code_validation:
-    name: Phase 3 - build and run code tests
-    needs: package_preparation
+  unit_tests:
+    name: Phase 2.1 - unit and build validation
+    needs: validation_gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.release_tag || github.ref }}
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
 
-      - name: Synchronize system version with release tag
+      - name: Synchronize version for release validation
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: node scripts/sync-release-version.js "$RELEASE_TAG"
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build assets and run unit tests
+      - name: Install packages and build assets
         run: |
-          set -euo pipefail
+          npm ci
           npm run build:assets
-          node --test tests/unit/*.test.js
 
-  security:
-    name: Phase 4 - security validation
-    needs: code_validation
+      - name: Run unit tests
+        run: npm run test:unit
+
+  codeql:
+    name: Phase 2.1 - CodeQL source analysis
+    needs: validation_gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
       actions: read
     steps:
-      - name: Check out source and history
-        uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.release_tag || github.ref }}
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Audit dependencies
-        run: npm audit --audit-level=low
-
-      - name: Set up Go for secret scanning
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.24.x'
-
-      - name: Scan tracked Git history for leaked secrets
-        run: |
-          set -euo pipefail
-          go install github.com/zricethezav/gitleaks/v8@v8.24.2
-          "$(go env GOPATH)/bin/gitleaks" git --log-opts=--all --config=.gitleaks.toml --redact --exit-code 1
-
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           languages: javascript-typescript
           build-mode: none
@@ -240,12 +256,12 @@ jobs:
           config-file: ./.github/codeql/codeql-config.yml
 
       - name: Analyze with CodeQL
-        id: codeql
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
-          post-processed-sarif-path: ${{ runner.temp }}/codeql-results
+          upload: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'always' || 'never' }}
+          output: ${{ runner.temp }}/codeql-results
 
-      - name: Fail if CodeQL reports security findings
+      - name: Fail if CodeQL reports unreviewed security findings
         env:
           SARIF_DIRECTORY: ${{ runner.temp }}/codeql-results
         run: |
@@ -263,7 +279,6 @@ jobs:
           if not sarif_files:
               sys.exit("CodeQL did not produce SARIF results; refusing to publish.")
 
-          # Validate reviewed inline markers directly when SARIF omits suppression metadata.
           def has_source_annotation(artifact, line, rule_id):
               parsed = urlparse(artifact)
               if parsed.scheme and parsed.scheme != "file":
@@ -319,9 +334,7 @@ jobs:
                       if has_source_annotation(artifact, line, rule_id):
                           source_suppressions.append(f"{artifact}:{line}: {rule_id} (reviewed source annotation)")
                           continue
-                      findings.append(
-                          f"{artifact}:{line}: {rules.get(rule_id, rule_id)}"
-                      )
+                      findings.append(f"{artifact}:{line}: {rules.get(rule_id, rule_id)}")
 
           if source_suppressions:
               print("Reviewed in-source CodeQL suppressions:")
@@ -330,47 +343,120 @@ jobs:
               print("CodeQL findings must be resolved before a release:", file=sys.stderr)
               print("\n".join(findings), file=sys.stderr)
               sys.exit(1)
-          print("CodeQL produced no security findings.")
+          print("CodeQL produced no unreviewed security findings.")
           PY
 
-  playwright:
-    name: Phase 5 - Playwright (${{ matrix.browser }}${{ matrix.shard && format(' shard {0}', matrix.shard) || '' }})
-    needs: security
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - browser: chromium
-            shard: ''
-          - browser: firefox
-            shard: ''
-          - browser: webkit
-            shard: '1/2'
-            specs: tests/admin-updates-runtime.spec.js tests/administration-layout.spec.js
-          - browser: webkit
-            shard: '2/2'
-            specs: tests/documentation-header.spec.js tests/example.spec.js tests/maintenance-runtime.spec.js tests/category-editor.spec.js tests/modal-lifecycle.spec.js tests/update9.spec.js tests/session-persistence.spec.js tests/markdown-import.spec.js tests/e2e tests/security
+  dependency_audit:
+    name: Phase 2.1 - dependency vulnerability audit
+    needs: validation_gate
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.0-noble
-    env:
-      HOME: /root
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
     permissions:
       contents: read
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - name: Check out dependency manifests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.release_tag || github.ref }}
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
+
+      - name: Audit production and development dependencies
+        run: npm audit --audit-level=low
+
+  secret_scan:
+    name: Phase 2.1 - Git history secret scan
+    needs: validation_gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.x'
+          cache: false
+
+      - name: Scan tracked Git history for leaked secrets
+        run: |
+          set -euo pipefail
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$(go env GOPATH)/bin/gitleaks" git --log-opts=--all --config=.gitleaks.toml --redact --exit-code 1
+
+  workflow_security:
+    name: Phase 2.1 - GitHub Actions security analysis
+    needs: validation_gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out workflow definitions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Analyze GitHub Actions workflows with zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows
+          version: 1.33.1
+          persona: auditor
+          min-severity: medium
+          strict-collection: true
+          advanced-security: false
+          annotations: true
+
+  playwright:
+    name: Phase 2.2 - Playwright (${{ matrix.project }})
+    needs:
+      - unit_tests
+      - codeql
+      - dependency_audit
+      - secret_scan
+      - workflow_security
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - chromium
+          - firefox
+          - webkit
+          - mobile-chromium
+          - mobile-webkit
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
+    env:
+      HOME: /root
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      CI: true
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -379,50 +465,57 @@ jobs:
         run: npm run build:assets
 
       - name: Run Playwright tests
-        run: npx playwright test --project=${{ matrix.browser }} ${{ matrix.specs || '' }}
+        run: npx playwright test --project=${{ matrix.project }}
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-${{ matrix.browser }}-${{ strategy.job-index }}
+          name: playwright-report-${{ matrix.project }}
           path: playwright-report/
           if-no-files-found: ignore
           retention-days: 30
 
   publish:
-    name: Phase 6 - publish official GitHub Release
-    needs: playwright
+    name: Phase 3 - finalize and publish release
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    needs:
+      - unit_tests
+      - codeql
+      - dependency_audit
+      - secret_scan
+      - workflow_security
+      - playwright
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - name: Check out source for a clean production build
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.release_tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
 
       - name: Synchronize system version with release tag
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: node scripts/sync-release-version.js "$RELEASE_TAG"
 
-      - name: Install dependencies
+      - name: Install packages
         run: npm ci
 
       - name: Build production assets
         run: npm run build:assets
 
       - name: Create and verify signed release package
-        id: package
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -448,12 +541,8 @@ jobs:
             echo "Release tag $RELEASE_TAG must point to the current HEAD of main." >&2
             exit 1
           fi
-          if [[ -z "$UPDATE_SIGNING_KEY" ]]; then
-            echo "Configure the UPDATE_SIGNING_KEY GitHub Actions secret with the Ed25519 private signing key." >&2
-            exit 1
-          fi
-          if [[ -z "$UPDATE_PUBLIC_KEY" ]]; then
-            echo "Configure the UPDATE_SIGNING_PUBLIC_KEY GitHub Actions variable with the matching OpenSSH public key." >&2
+          if [[ -z "$UPDATE_SIGNING_KEY" || -z "$UPDATE_PUBLIC_KEY" ]]; then
+            echo "Configure UPDATE_SIGNING_KEY and UPDATE_SIGNING_PUBLIC_KEY in GitHub Actions." >&2
             exit 1
           fi
 
@@ -473,7 +562,7 @@ jobs:
           test -s "releases/${RELEASE_TAG}.zip"
 
       - name: Upload signed ZIP artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.release_tag || github.ref_name }}.zip
           path: releases/${{ inputs.release_tag || github.ref_name }}.zip

@@ -23,5 +23,5 @@ export async function startWikiEditorServer(){
   app.get('/test-image.svg',(_req,res)=>res.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240"><rect width="400" height="240" fill="#71717a"/></svg>'));
   app.use('/languages',express.static(path.join(process.cwd(),'languages')));app.use(publicScripts,publicStaticOnly);app.get(/.*/,sendPublicHtml('index.html'));
   const server:any=await new Promise(resolve=>{const listener=app.listen(0,'127.0.0.1',()=>resolve(listener));});
-  return{origin:'http://127.0.0.1:'+server.address().port,close:()=>new Promise<void>(resolve=>server.close(resolve))};
+  return{origin:'http://127.0.0.1:'+server.address().port,close:()=>new Promise<void>((resolve,reject)=>{server.close((error?:Error)=>error?reject(error):resolve());server.closeAllConnections();})};
 }
