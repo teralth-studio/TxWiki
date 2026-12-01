@@ -149,6 +149,7 @@
       const file = input.files?.[0];
       if (file?.type.startsWith('image/')) {
         previewUrl = URL.createObjectURL(file);
+        // codeql[js/xss-through-dom] Local blob is used only by <img>; SVG scripts are inert in image context.
         image.src = previewUrl;
         image.hidden = false;
         placeholder.hidden = true;
