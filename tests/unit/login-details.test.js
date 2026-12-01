@@ -4,7 +4,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { loginDetails } = require('../../scripts/login-details');
-const { credentialBinding, persistAuthenticatedSession, PERSISTENT_COOKIE_MS } = require('../../scripts/session-security');
+const {
+  ANONYMOUS_SESSION_MS,
+  credentialBinding,
+  persistAuthenticatedSession,
+  PERSISTENT_COOKIE_MS,
+} = require('../../scripts/session-security');
 
 const chromeWindows = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 const safariMac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
@@ -40,30 +45,47 @@ test('uses the requested IP fallback and labels unrecognized clients', () => {
   } finally { console.warn = originalWarn; }
 });
 
-test('ordinary password login passes the request to its success notification', async () => {
+test('password login respects Remember Me and passes the request to its success notification', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8');
   const start = source.indexOf("app.post('/api/auth/login'");
   const end = source.indexOf("\napp.post('/api/auth/logout'", start);
-  let handler, notification;
   const user = { id: 8, password_hash: 'hash', verified_at: new Date(), two_factor_secret: null };
-  vm.runInNewContext(source.slice(start, end), {
-    app: { post: (...args) => { handler = args.at(-1); } }, loginLimiter() {}, loginAccountLimiter() {},
-    verifyCaptcha: async () => true, query: async () => [user], bcrypt: { compare: async () => true },
-    Buffer, DUMMY_HASH: 'dummy', token: () => 'csrf', userView: value => ({ id: value.id }),
-    credentialBinding,
-    persistAuthenticatedSession,
-    notifySuccessfulLogin: (value, req) => { notification = { value, req }; },
-  });
-  const req = { body: { email: 'person', password: 'correct' }, session: {} };
-  req.session.regenerate = done => { req.session = { cookie: {}, save: callback => callback() }; done(); };
-  let response, failure;
-  await handler(req, { json: value => { response = value; } }, error => { failure = error; });
-  assert.equal(failure, undefined);
-  assert.equal(response.user.id, user.id);
-  assert.equal(req.session.credentialBinding, credentialBinding(user.id, user.password_hash));
-  assert.equal(req.session.cookie.maxAge, PERSISTENT_COOKIE_MS);
-  assert.equal(notification.value, user);
-  assert.equal(notification.req, req);
+  for (const [rememberMe, expectedLifetime] of [
+    [false, ANONYMOUS_SESSION_MS],
+    [true, PERSISTENT_COOKIE_MS],
+  ]) {
+    let handler, notification;
+    vm.runInNewContext(source.slice(start, end), {
+      app: { post: (...args) => { handler = args.at(-1); } }, loginLimiter() {}, loginAccountLimiter() {},
+      verifyCaptcha: async () => true, query: async () => [user], bcrypt: { compare: async () => true },
+      Buffer, DUMMY_HASH: 'dummy', token: () => 'csrf', userView: value => ({ id: value.id }),
+      credentialBinding,
+      persistAuthenticatedSession,
+      notifySuccessfulLogin: (value, req) => { notification = { value, req }; },
+    });
+    const req = { body: { email: 'person', password: 'correct', rememberMe }, session: {} };
+    req.session.regenerate = done => { req.session = { cookie: {}, save: callback => callback() }; done(); };
+    let response, failure;
+    await handler(req, { json: value => { response = value; } }, error => { failure = error; });
+    assert.equal(failure, undefined);
+    assert.equal(response.user.id, user.id);
+    assert.equal(req.session.rememberMe, rememberMe);
+    assert.equal(req.session.credentialBinding, credentialBinding(user.id, user.password_hash));
+    assert.equal(req.session.cookie.maxAge, expectedLifetime);
+    assert.equal(notification.value, user);
+    assert.equal(notification.req, req);
+  }
+});
+
+test('login explains Remember Me in the active locale and sends its checked state', () => {
+  const root = path.join(__dirname, '..', '..');
+  const source = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+  assert.match(source, /id="rememberMe"[^>]*aria-describedby="rememberMeHelp"/);
+  assert.match(source, /payload\.rememberMe = form\.querySelector\('#rememberMe'\)\?\.checked === true/);
+  for (const locale of ['en', 'es', 'de', 'fr', 'pt-BR']) {
+    const translations = JSON.parse(fs.readFileSync(path.join(root, 'languages', `language_${locale}.json`), 'utf8'));
+    assert.ok(translations['Stay signed in for up to 400 days or until you clear your cookies. If unchecked, your session expires after 30 minutes of inactivity.']);
+  }
 });
 
 test('login account limiter keys normalized identifiers without exposing them', () => {

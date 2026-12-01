@@ -178,10 +178,11 @@ function registerProfileRoutes(app, deps) {
       if (req.session.user) throw fail('Sign out before starting a new login.');
       if (!(await verifyCaptcha(req, 'login'))) throw fail('Complete the CAPTCHA verification.');
     }
+    const rememberMe = mode === 'login' && req.body?.rememberMe === true;
     const [connection] = await query('SELECT * FROM oauth_connections WHERE provider=?', [provider]);
     if (!connection) throw fail('Connection unavailable.', 404);
     const state = crypto.randomBytes(32).toString('base64url'), verifier = crypto.randomBytes(32).toString('base64url');
-    req.session.oauthPending = { provider, state, verifier, mode, userId: req.session.user?.id || null, accountBinding, fingerprint: digest(connection.client_id + connection.secret_ciphertext + connection.redirect_uri), expires: Date.now() + 600000 };
+    req.session.oauthPending = { provider, state, verifier, mode, userId: req.session.user?.id || null, accountBinding, rememberMe, fingerprint: digest(connection.client_id + connection.secret_ciphertext + connection.redirect_uri), expires: Date.now() + 600000 };
     await save(req.session);
     const url = new URL(providers[provider].authorize);
     for (const [key, value] of Object.entries({ client_id: connection.client_id, redirect_uri: connection.redirect_uri, response_type: 'code', scope: providers[provider].scope, state })) url.searchParams.set(key, value);
@@ -229,6 +230,7 @@ function registerProfileRoutes(app, deps) {
     const [account] = await query('SELECT u.* FROM users u JOIN oauth_identities i ON i.user_id=u.id WHERE i.provider=? AND i.subject=?', [pending.provider, identity.subject]);
     if (!account || !account.verified_at || account.must_change_password) return res.redirect(303, '/login?notice=oauth-unlinked');
     await regenerate(req.session);
+    req.session.rememberMe = pending.rememberMe === true;
     req.session.csrfToken = token();
     if (account.two_factor_secret) req.session.pendingTwoFactor = { id: account.id, binding: binding(account), expires: Date.now() + 600000 };
     else {

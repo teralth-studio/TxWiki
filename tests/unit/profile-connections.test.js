@@ -44,7 +44,11 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   app.post('/test/session/:id', (req, res) => { req.session.user = { id: Number(req.params.id) }; res.json({ ok: true }); });
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);
   let subject = 'google-alice', exchanges = 0, lastToken;
-  app.get('/test/state', (req, res) => res.json({ user: req.session.user || null, pending: Boolean(req.session.pendingTwoFactor) }));
+  app.get('/test/state', (req, res) => res.json({
+    user: req.session.user || null,
+    pending: Boolean(req.session.pendingTwoFactor),
+    rememberMe: req.session.rememberMe === true,
+  }));
   app.post('/test/logout', (req, res) => req.session.destroy(() => res.json({ ok: true })));
   registerProfileRoutes(app, {
     pool, query, auth, limiter: (req, res, next) => next(), requirePermission: () => (req, res, next) => req.session.user.id === 1 ? next() : res.sendStatus(403), sessionSecret: secret,
@@ -115,14 +119,24 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   assert.match((await request(callback)).headers.get('location'), /oauth-failed/);
   assert.equal(exchanges, 1);
   await request('/test/logout', 'POST'); cookie = '';
-  const loginStart = new URL((await (await request('/api/auth/oauth/google/start', 'POST', {})).json()).url);
-  assert.equal((await request(`/auth/oauth/google/finish?state=${loginStart.searchParams.get('state')}&code=login-code`)).headers.get('location'), '/');
-  assert.equal((await (await request('/test/state')).json()).user.id, 1);
+  const loginStart = new URL((await (await request('/api/auth/oauth/google/start', 'POST', { rememberMe: true })).json()).url);
+  const loginResponse = await request(`/auth/oauth/google/finish?state=${loginStart.searchParams.get('state')}&code=login-code`);
+  assert.equal(loginResponse.headers.get('location'), '/');
+  assert.ok(Date.parse(loginResponse.headers.get('set-cookie').match(/Expires=([^;]+)/i)[1]) > Date.now() + 399 * 86400000);
+  assert.deepEqual(await (await request('/test/state')).json(), {
+    user: { id: 1, username: 'alice-new' }, pending: false, rememberMe: true,
+  });
+  await request('/test/logout', 'POST'); cookie = '';
+  const shortLoginStart = new URL((await (await request('/api/auth/oauth/google/start', 'POST', {})).json()).url);
+  const shortLoginResponse = await request(`/auth/oauth/google/finish?state=${shortLoginStart.searchParams.get('state')}&code=short-login-code`);
+  assert.equal(shortLoginResponse.headers.get('location'), '/');
+  assert.ok(Date.parse(shortLoginResponse.headers.get('set-cookie').match(/Expires=([^;]+)/i)[1]) < Date.now() + 31 * 60 * 1000);
+  assert.equal((await (await request('/test/state')).json()).rememberMe, false);
   await query('UPDATE users SET two_factor_secret=? WHERE id=1', ['ciphertext']);
   await request('/test/logout', 'POST'); cookie = '';
-  const secondFactorStart = new URL((await (await request('/api/auth/oauth/google/start', 'POST', {})).json()).url);
+  const secondFactorStart = new URL((await (await request('/api/auth/oauth/google/start', 'POST', { rememberMe: true })).json()).url);
   assert.equal((await request(`/auth/oauth/google/finish?state=${secondFactorStart.searchParams.get('state')}&code=2fa-code`)).headers.get('location'), '/two-factor');
-  assert.deepEqual(await (await request('/test/state')).json(), { user: null, pending: true });
+  assert.deepEqual(await (await request('/test/state')).json(), { user: null, pending: true, rememberMe: true });
   await request('/test/logout', 'POST'); cookie = ''; subject = 'never-linked';
   const unlinkedStart = new URL((await (await request('/api/auth/oauth/google/start', 'POST', {})).json()).url);
   assert.match((await request(`/auth/oauth/google/finish?state=${unlinkedStart.searchParams.get('state')}&code=unlinked-code`)).headers.get('location'), /oauth-unlinked/);

@@ -7,7 +7,11 @@ const express = require('express');
 const session = require('express-session');
 const { rateLimit } = require('express-rate-limit');
 const { createTwoFactor, registerTwoFactorRoutes, binding, sessionBinding } = require('../../scripts/two-factor');
-const { credentialBinding } = require('../../scripts/session-security');
+const {
+  ANONYMOUS_SESSION_MS,
+  credentialBinding,
+  PERSISTENT_COOKIE_MS,
+} = require('../../scripts/session-security');
 
 test('TOTP secrets are authenticated encrypted and tokens cannot be replayed', () => {
   const crypto = createTwoFactor('a secret used exclusively for this test');
@@ -68,9 +72,16 @@ test('setup, recovery codes, challenge binding and disable are enforced server-s
   });
   app.post('/test/pending', (req, res) => {
     req.session.pendingTwoFactor = { id: user.id, binding: binding(user), expires: Date.now() + (req.body.expired ? -1 : 60000) };
+    req.session.rememberMe = req.body.rememberMe === true;
     res.json({ ok: true });
   });
-  app.get('/test/session', (req, res) => res.json({ user: req.session.user || null, pending: !!req.session.pendingTwoFactor, stamp: req.session.twoFactorBinding || null }));
+  app.get('/test/session', (req, res) => res.json({
+    user: req.session.user || null,
+    pending: !!req.session.pendingTwoFactor,
+    stamp: req.session.twoFactorBinding || null,
+    rememberMe: req.session.rememberMe === true,
+    maxAge: req.session.cookie.originalMaxAge,
+  }));
   const invalidations = [], notifications = [], logins = [];
   registerTwoFactorRoutes(app, {
     pool, query: async () => [{ ...user }],
@@ -131,9 +142,13 @@ test('setup, recovery codes, challenge binding and disable are enforced server-s
 
   user.two_factor_last_step = null;
   const otpCode = crypto.totp(setup.body.secret).generate();
-  const otpSession1 = await call('/test/pending', {});
+  const otpSession1 = await call('/test/pending', { rememberMe: true });
   const otpSession2 = await call('/test/pending', {});
-  assert.equal((await call('/api/auth/two-factor/verify', { code: otpCode }, otpSession1.cookie)).status, 200);
+  const rememberedOtpLogin = await call('/api/auth/two-factor/verify', { code: otpCode }, otpSession1.cookie);
+  assert.equal(rememberedOtpLogin.status, 200);
+  const rememberedOtp = await call('/test/session', undefined, rememberedOtpLogin.cookie);
+  assert.equal(rememberedOtp.body.rememberMe, true);
+  assert.equal(rememberedOtp.body.maxAge, PERSISTENT_COOKIE_MS);
   assert.equal((await call('/api/auth/two-factor/verify', { code: otpCode }, otpSession2.cookie)).status, 400);
   assert.deepEqual(logins, [{ id: user.id, agent: 'Test-2FA-Client', ip: '127.0.0.1' }]);
   const pending1 = await call('/test/pending', {});
@@ -154,6 +169,8 @@ test('setup, recovery codes, challenge binding and disable are enforced server-s
   assert.equal(after.body.user.id, user.id);
   assert.equal(after.body.pending, false);
   assert.equal(after.body.stamp, sessionBinding(user.id, user.two_factor_secret));
+  assert.equal(after.body.rememberMe, false);
+  assert.equal(after.body.maxAge, ANONYMOUS_SESSION_MS);
   assert.equal((await call('/api/auth/two-factor/recovery', { password: 'wrong' }, authenticated.cookie)).status, 403);
   const regenerated = await call('/api/auth/two-factor/recovery', { password: 'correct' }, authenticated.cookie);
   assert.equal(regenerated.status, 200);

@@ -132,7 +132,9 @@ function registerTwoFactorRoutes(app, { pool, query, auth, limiter, bcrypt, sess
       }
       await conn.commit(); transaction = false;
       conn.release(); conn = null;
+      const rememberMe = req.session.rememberMe === true;
       await regenerate(req.session);
+      req.session.rememberMe = rememberMe;
       req.session.user = userView(user);
       persistAuthenticatedSession(req.session);
       req.session.credentialBinding = credentialBinding(user.id, user.password_hash);

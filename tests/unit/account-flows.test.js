@@ -283,7 +283,7 @@ test('successful password change queues the account notification and keeps its r
     token: () => 'csrf',
     Buffer,
   });
-  const req = { body: { currentPassword: 'old', password: 'Valid123!' }, session: { user: { id: 8 } } };
+  const req = { body: { currentPassword: 'old', password: 'Valid123!' }, session: { user: { id: 8 }, rememberMe: true } };
   req.session.regenerate = done => { req.session = { cookie: {}, save: callback => callback() }; done(); };
   const res = response();
   let failure;
@@ -296,6 +296,7 @@ test('successful password change queues the account notification and keeps its r
   assert.equal(notifications[0][1], 'password_changed.html');
   assert.equal(notifications[0][2], 'Password updated');
   assert.deepEqual(invalidations, [8]);
+  assert.equal(req.session.rememberMe, true);
   assert.equal(req.session.credentialBinding, credentialBinding(8, 'new-hash'));
   assert.equal(req.session.cookie.maxAge, PERSISTENT_COOKIE_MS);
 });

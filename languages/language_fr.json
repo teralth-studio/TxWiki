@@ -141,6 +141,7 @@
   "Change password": "Changer le mot de passe",
   "Sign out": "Se déconnecter",
   "Sign in": "Connectez-vous",
+  "Stay signed in for up to 400 days or until you clear your cookies. If unchecked, your session expires after 30 minutes of inactivity.": "Restez connecté jusqu’à 400 jours ou jusqu’à la suppression de vos cookies. Si l’option n’est pas cochée, votre session expire après 30 minutes d’inactivité.",
   "Sign out?": "Se déconnecter ?",
   "You have unsaved changes. They will be discarded when you sign out.": "Vous avez des modifications non enregistrées. Ils seront supprimés lors de votre déconnexion.",
   "Your session will end on this device.": "Votre session se terminera sur cet appareil.",

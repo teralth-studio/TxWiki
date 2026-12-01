@@ -1398,7 +1398,7 @@ function authForm(mode, resetEmail = '') {
             : t('Guardar contraseña', 'Save password');
   const cardIntro = `${flyonAuthBrand()}<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${heading}</h3><p class="text-base-content/80">${subtitle}</p></div>`;
   const loginTools = mode === 'login'
-    ? `<div class="flex items-center justify-between gap-y-2"><div class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-primary checkbox-sm" id="rememberMe" name="rememberMe"><label class="label-text text-base-content/80 p-0 text-base" for="rememberMe">${t('Recordarme', 'Remember Me')}</label></div><a href="/reset" class="link link-animated link-primary font-normal">${t('¿Olvidaste tu contraseña?', 'Forgot Password?')}</a></div>`
+    ? `<div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2"><div class="flex min-w-0 flex-col gap-1"><div class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-primary checkbox-sm" id="rememberMe" name="rememberMe" aria-describedby="rememberMeHelp"><label class="label-text text-base-content/80 p-0 text-base" for="rememberMe">${t('Recordarme', 'Remember Me')}</label></div><p id="rememberMeHelp" class="text-base-content/70 text-xs">${t('Mantén la sesión iniciada hasta por 400 días o hasta que borres las cookies. Si no lo marcas, caduca tras 30 minutos de inactividad.', 'Stay signed in for up to 400 days or until you clear your cookies. If unchecked, your session expires after 30 minutes of inactivity.')}</p></div><a href="/reset" class="link link-animated link-primary font-normal">${t('¿Olvidaste tu contraseña?', 'Forgot Password?')}</a></div>`
     : '';
   const captchaMarkup = state.config?.captcha?.enabled
     ? '<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>'
@@ -1456,7 +1456,7 @@ function authForm(mode, resetEmail = '') {
         button.disabled = true;
         try {
           const captchaToken = state.config?.captcha?.enabled ? await captcha.token() : '';
-          const result = await api(`/api/auth/oauth/${encodeURIComponent(button.dataset.oauthLogin)}/start`, { method: 'POST', body: JSON.stringify({ captchaToken }) });
+          const result = await api(`/api/auth/oauth/${encodeURIComponent(button.dataset.oauthLogin)}/start`, { method: 'POST', body: JSON.stringify({ captchaToken, rememberMe: $('#rememberMe', panel)?.checked === true }) });
           location.assign(result.url);
         } catch (error) { captcha.reset(); showError(form, error); button.disabled = false; }
       }; });
@@ -1478,6 +1478,7 @@ function authForm(mode, resetEmail = '') {
         payload.captchaToken = await captcha.token();
       }
       if (mode === 'login') {
+        payload.rememberMe = form.querySelector('#rememberMe')?.checked === true;
         const result = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) });
         if (result.pendingVerification) {
           state.csrf = result.csrfToken;

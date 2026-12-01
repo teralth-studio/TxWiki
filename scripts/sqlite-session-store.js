@@ -1,6 +1,7 @@
 'use strict';
 
 const session = require('express-session');
+const { sessionExpiresAt } = require('./session-security');
 
 class SqliteSessionStore extends session.Store {
   constructor(pool) {
@@ -27,11 +28,7 @@ class SqliteSessionStore extends session.Store {
   }
 
   expiration(sessionData) {
-    if (sessionData?.user) return null;
-    const value = sessionData?.cookie?.expires;
-    if (!value) return null;
-    const timestamp = Date.parse(value);
-    return Number.isFinite(timestamp) ? timestamp : null;
+    return sessionExpiresAt(sessionData);
   }
 
   get(sid, callback = () => {}) {
@@ -39,13 +36,13 @@ class SqliteSessionStore extends session.Store {
       .then(([rows]) => {
         const record = rows[0];
         if (!record) return callback(null, null);
-        if (record.expires !== null && Number(record.expires) <= Date.now()) {
-          this.destroy(sid, (error) => callback(error || null, null));
-          return;
-        }
         let value;
         try { value = JSON.parse(record.data); }
         catch (error) { return callback(error); }
+        if ((record.expires !== null && Number(record.expires) <= Date.now()) || sessionExpiresAt(value) <= Date.now()) {
+          this.destroy(sid, error => callback(error || null, null));
+          return;
+        }
         callback(null, value);
       })
       .catch(callback);

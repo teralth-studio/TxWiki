@@ -198,7 +198,7 @@ test('installed updates paginate five at a time and keep the current version', a
   await expect(page.locator('.update-history-row')).toHaveCount(5);
   await page.locator('.update-history-pagination').getByRole('button',{name:'Next',exact:true}).click();
   await expect(page.locator('.update-history-row').first()).toContainText('1.7.8');
-  await page.locator('.update-history-pagination').getByRole('button',{name:'Last',exact:true}).click();
+  await page.locator('.update-history-pagination').getByRole('button',{name:'Page 3',exact:true}).click();
   await expect(page.locator('.update-history-row')).toHaveCount(2);
   await expect(page.locator('#updateVersionBadge')).toContainText('1.7.8');
   await expect(page.locator('.update-install-section')).not.toContainText('The ZIP SSH key must match');

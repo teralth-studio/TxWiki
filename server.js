@@ -2743,6 +2743,7 @@ app.post('/api/auth/login', loginLimiter, loginAccountLimiter, async (req, res, 
     const captchaValid = await verifyCaptcha(req, 'login');
     if (!captchaValid)
       return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
+    const rememberMe = req.body?.rememberMe === true || req.body?.rememberMe === 'on';
     const identifier = String(req.body.email || '')
         .trim()
         .toLowerCase(),
@@ -2773,6 +2774,7 @@ app.post('/api/auth/login', loginLimiter, loginAccountLimiter, async (req, res, 
         .status(401)
         .json({ error: 'No se pudo iniciar sesión. Comprueba tus datos y que tu correo esté confirmado.' });
     await new Promise((resolve, reject) => req.session.regenerate((e) => (e ? reject(e) : resolve())));
+    req.session.rememberMe = rememberMe;
     if (!u.verified_at) {
       req.session.pendingVerification = u.id;
       req.session.csrfToken = token();
@@ -2859,8 +2861,10 @@ app.post('/api/auth/password', auth, loginLimiter, async (req, res, next) => {
       u, 'password_changed.html', 'Password updated',
     );
     const previousTwoFactorBinding = req.session.twoFactorBinding;
+    const rememberMe = req.session.rememberMe === true;
     await invalidateUserSessions(u.id);
     await new Promise((resolve, reject) => req.session.regenerate((e) => (e ? reject(e) : resolve())));
+    req.session.rememberMe = rememberMe;
     req.session.user = { ...userView(u), mustChangePassword: false };
     req.session.credentialBinding = credentialBinding(u.id, nextPasswordHash);
     req.session.authenticatedAt = Date.now();
@@ -4497,10 +4501,12 @@ app.patch('/api/admin/users/:id/role', auth, requirePermission('users.role'), as
     if (targetId === Number(req.session.user.id)) {
       const previousTwoFactorBinding = req.session.twoFactorBinding;
       const previousCredentialBinding = req.session.credentialBinding;
+      const rememberMe = req.session.rememberMe === true;
       await invalidateUserSessions(targetId);
       await new Promise((resolve, reject) =>
         req.session.regenerate((error) => (error ? reject(error) : resolve())),
       );
+      req.session.rememberMe = rememberMe;
       const [updated] = await query(
         'SELECT id,email,username,role,is_primary_admin,must_change_password,two_factor_secret FROM users WHERE id=?',
         [targetId],

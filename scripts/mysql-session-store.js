@@ -2,9 +2,9 @@
 
 const session = require('express-session');
 const MySQLStore = require('express-mysql-session')(session);
-const { ANONYMOUS_SESSION_MS } = require('./session-security');
+const { sessionExpiresAt } = require('./session-security');
 
-// Keep the existing MySQL schema. expires=0 marks sessions with no automatic expiry.
+// Keep the existing MySQL schema while expiring sessions according to their cookie.
 class PersistentMySQLSessionStore extends MySQLStore {
   complete(promise, callback) {
     if (typeof callback === 'function') promise.then(value => callback(null, value), callback);
@@ -12,18 +12,20 @@ class PersistentMySQLSessionStore extends MySQLStore {
   }
 
   expiration(data) {
-    if (data?.user) return 0;
-    const parsed = Date.parse(data?.cookie?.expires || '');
-    return Math.ceil((Number.isFinite(parsed) ? parsed : Date.now() + ANONYMOUS_SESSION_MS) / 1000);
+    return Math.ceil(sessionExpiresAt(data) / 1000);
   }
 
   get(sid, callback) {
-    return this.complete(this.query('SELECT data,expires FROM sessions WHERE session_id=?', [sid]).then(([rows]) => {
+    return this.complete(this.query('SELECT data,expires FROM sessions WHERE session_id=?', [sid]).then(async ([rows]) => {
       const row = rows[0];
       if (!row) return null;
       const expires = Number(row.expires);
-      if (!Number.isFinite(expires) || (expires !== 0 && expires < Date.now() / 1000)) return null;
-      return typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+      const data = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+      if (!Number.isFinite(expires) || (expires !== 0 && expires <= Date.now() / 1000) || sessionExpiresAt(data) <= Date.now()) {
+        await this.query('DELETE FROM sessions WHERE session_id=?', [sid]);
+        return null;
+      }
+      return data;
     }), callback);
   }
 

@@ -120,6 +120,7 @@
   "Change password": "Cambiar contraseña",
   "Sign out": "Cerrar sesión",
   "Sign in": "Iniciar sesión",
+  "Stay signed in for up to 400 days or until you clear your cookies. If unchecked, your session expires after 30 minutes of inactivity.": "Mantén la sesión iniciada hasta por 400 días o hasta que borres las cookies. Si no lo marcas, caduca tras 30 minutos de inactividad.",
   "Sign out?": "¿Cerrar sesión?",
   "You have unsaved changes. They will be discarded when you sign out.": "Tienes cambios sin guardar. Se descartarán al cerrar sesión.",
   "Your session will end on this device.": "Tu sesión se cerrará en este dispositivo.",
