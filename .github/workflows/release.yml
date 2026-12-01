@@ -88,7 +88,7 @@ jobs:
 
   release_environment:
     name: Phase 1 - validate signing environment
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
     needs: prepare
     runs-on: ubuntu-latest
     environment: release-validation
@@ -173,35 +173,12 @@ jobs:
           }
           NODE
 
-  validation_gate:
-    name: Phase 1 - release readiness gate
-    if: always()
+  unit_tests:
+    name: Phase 2.1 - unit and build validation
+    if: ${{ !cancelled() }}
     needs:
       - prepare
       - release_environment
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Require successful preparation and release environment checks
-        env:
-          IS_RELEASE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
-          PREPARE_RESULT: ${{ needs.prepare.result }}
-          RELEASE_ENVIRONMENT_RESULT: ${{ needs.release_environment.result }}
-        run: |
-          set -euo pipefail
-          if [[ "$PREPARE_RESULT" != "success" ]]; then
-            echo "Phase 1 preparation did not succeed." >&2
-            exit 1
-          fi
-          if [[ "$IS_RELEASE" == "true" && "$RELEASE_ENVIRONMENT_RESULT" != "success" ]]; then
-            echo "Phase 1 release environment validation did not succeed." >&2
-            exit 1
-          fi
-
-  unit_tests:
-    name: Phase 2.1 - unit and build validation
-    needs: validation_gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -234,7 +211,10 @@ jobs:
 
   codeql:
     name: Phase 2.1 - CodeQL source analysis
-    needs: validation_gate
+    if: ${{ !cancelled() }}
+    needs:
+      - prepare
+      - release_environment
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -348,7 +328,10 @@ jobs:
 
   dependency_audit:
     name: Phase 2.1 - dependency vulnerability audit
-    needs: validation_gate
+    if: ${{ !cancelled() }}
+    needs:
+      - prepare
+      - release_environment
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -370,7 +353,10 @@ jobs:
 
   secret_scan:
     name: Phase 2.1 - Git history secret scan
-    needs: validation_gate
+    if: ${{ !cancelled() }}
+    needs:
+      - prepare
+      - release_environment
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -396,7 +382,10 @@ jobs:
 
   workflow_security:
     name: Phase 2.1 - GitHub Actions security analysis
-    needs: validation_gate
+    if: ${{ !cancelled() }}
+    needs:
+      - prepare
+      - release_environment
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -420,12 +409,10 @@ jobs:
 
   playwright:
     name: Phase 2.2 - Playwright (${{ matrix.project }})
+    if: ${{ !cancelled() }}
     needs:
-      - unit_tests
-      - codeql
-      - dependency_audit
-      - secret_scan
-      - workflow_security
+      - prepare
+      - release_environment
     strategy:
       fail-fast: false
       matrix:
@@ -480,6 +467,8 @@ jobs:
     name: Phase 3 - finalize and publish release
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     needs:
+      - prepare
+      - release_environment
       - unit_tests
       - codeql
       - dependency_audit
