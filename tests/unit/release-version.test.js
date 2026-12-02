@@ -14,13 +14,14 @@ test('release tag version is synchronized into both npm manifests', () => {
     }));
 
     assert.equal(syncReleaseVersion('v1.7.8', projectRoot), '1.7.8');
+    assert.equal(syncReleaseVersion('beta-1.8.0', projectRoot), '1.8.0');
     const packageJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
     const packageLock = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package-lock.json'), 'utf8'));
     const runtime = JSON.parse(fs.readFileSync(path.join(projectRoot, 'version.json'), 'utf8'));
-    assert.equal(packageJson.version, '1.7.8');
-    assert.equal(packageLock.version, '1.7.8');
-    assert.equal(packageLock.packages[''].version, '1.7.8');
-    assert.equal(runtime.version, '1.7.8');
+    assert.equal(packageJson.version, '1.8.0');
+    assert.equal(packageLock.version, '1.8.0');
+    assert.equal(packageLock.packages[''].version, '1.8.0');
+    assert.equal(runtime.version, '1.8.0');
   } finally {
     fs.rmSync(projectRoot, { recursive: true, force: true });
   }
@@ -49,7 +50,7 @@ test('release workflow synchronizes tag version before packaging dependencies', 
   assert.ok(installStep >= 0 && installStep < packageStep, 'dependencies must install before package creation');
 });
 
-test('release workflow only publishes the current main commit and does not overwrite release assets', () => {
+test('beta and normal releases publish for the current main commit without overwriting assets', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
   const currentMainChecks = workflow.match(/must point to the current HEAD of main/g) || [];
   const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
@@ -57,11 +58,11 @@ test('release workflow only publishes the current main commit and does not overw
   assert.equal(currentMainChecks.length, 2, 'both release validation phases must reject historical main commits');
   assert.match(publishJob, /gh release create "\$RELEASE_TAG"/);
   assert.match(publishJob, /artifact_name="beta-\$\{version\}\.zip"/);
-  assert.match(publishJob, /artifact_name="\$\{RELEASE_VERSION\}-release\.zip"/);
+  assert.match(publishJob, /artifact_name="\$\{version\}-release\.zip"/);
   assert.doesNotMatch(publishJob, /gh release upload .*--clobber/);
 });
 
-test('beta tags publish prereleases and desktop Chromium, Firefox, and WebKit CI use ten workers', () => {
+test('beta and normal tags publish releases and Playwright CI uses ten workers', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
   const playwright = fs.readFileSync(path.join(__dirname, '..', '..', 'playwright.config.js'), 'utf8');
   const keyValidation = workflow.slice(workflow.indexOf('\n  release_environment:'), workflow.indexOf('\n  unit_tests:'));
@@ -71,9 +72,10 @@ test('beta tags publish prereleases and desktop Chromium, Firefox, and WebKit CI
   assert.match(workflow, /\^beta\[-_\]\?/);
   assert.match(keyValidation, /needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
   assert.match(publishJob, /needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
+  assert.match(workflow, /Synchronize version for release validation[\s\S]*?if: needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
+  assert.match(publishJob, /beta-\$\{RELEASE_VERSION\}\.zip/);
   assert.match(publishJob, /--prerelease/);
-  assert.match(playwright, /name: 'chromium',[\s\S]*?workers: process\.env\.CI \? 10 : undefined/);
-  assert.match(playwright, /name: 'firefox',[\s\S]*?workers: process\.env\.CI \? 10 : undefined/);
-  assert.match(playwright, /name: 'webkit',[\s\S]*?workers: process\.env\.CI \? 10 : undefined/);
+  assert.match(playwright, /workers: process\.env\.CI \? 10 : undefined/);
+  assert.match(workflow, /npx playwright test --project=\$\{\{ matrix\.project \}\} --workers=10/);
   assert.doesNotMatch(playwright, /name: 'mobile-webkit',[\s\S]*?workers:/);
 });

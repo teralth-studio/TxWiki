@@ -212,7 +212,7 @@ jobs:
           package-manager-cache: false
 
       - name: Synchronize version for release validation
-        if: needs.prepare.outputs.release_type == 'official'
+        if: needs.prepare.outputs.release_type == 'official' || needs.prepare.outputs.release_type == 'beta'
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: node scripts/sync-release-version.js "$RELEASE_TAG"
@@ -471,7 +471,7 @@ jobs:
         run: npm run build:assets
 
       - name: Run Playwright tests
-        run: npx playwright test --project=${{ matrix.project }}
+        run: npx playwright test --project=${{ matrix.project }} --workers=10
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
