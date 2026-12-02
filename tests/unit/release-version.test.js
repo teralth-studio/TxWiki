@@ -32,6 +32,11 @@ test('release version parser rejects prerelease and malformed tags', () => {
     assert.throws(() => versionFromReleaseTag(tag), /RELEASE_TAG_INVALID/);
 });
 
+test('release version parser accepts the four official tag formats', () => {
+  for (const tag of ['v1.0.0', '1.0.0', 'v1.0.0-release', '1.0.0-release'])
+    assert.equal(versionFromReleaseTag(tag), '1.0.0');
+});
+
 test('release workflow synchronizes tag version before packaging dependencies', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
   const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
@@ -49,5 +54,20 @@ test('release workflow only publishes the current main commit and does not overw
 
   assert.equal(currentMainChecks.length, 2, 'both release validation phases must reject historical main commits');
   assert.match(publishJob, /gh release create "\$RELEASE_TAG"/);
+  assert.match(publishJob, /releases\/\$\{RELEASE_VERSION\}-release\.zip/);
   assert.doesNotMatch(publishJob, /gh release upload .*--clobber/);
+});
+
+test('beta tags run validation without publishing and WebKit CI uses ten workers', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const playwright = fs.readFileSync(path.join(__dirname, '..', '..', 'playwright.config.js'), 'utf8');
+  const keyValidation = workflow.slice(workflow.indexOf('\n  release_environment:'), workflow.indexOf('\n  unit_tests:'));
+  const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
+
+  assert.match(workflow, /- 'beta\*\*'/);
+  assert.match(workflow, /\[\[ "\$RELEASE_TAG" == beta\* \]\]/);
+  assert.match(keyValidation, /needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
+  assert.match(publishJob, /needs\.prepare\.outputs\.release_type == 'official'/);
+  assert.match(playwright, /name: 'webkit',[\s\S]*?workers: process\.env\.CI \? 10 : undefined/);
+  assert.doesNotMatch(playwright, /name: 'mobile-webkit',[\s\S]*?workers:/);
 });

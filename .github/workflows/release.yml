@@ -6,12 +6,13 @@ on:
     tags:
       - '[0-9]*'
       - 'v[0-9]*'
+      - 'beta**'
   pull_request:
     branches: [main]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing numeric version tag on the current main commit to publish
+        description: Existing release or beta tag on the current main commit to validate
         required: true
         type: string
 
@@ -24,6 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      release_type: ${{ steps.verify.outputs.release_type }}
+      release_version: ${{ steps.verify.outputs.release_version }}
     steps:
       - name: Check out source and history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,8 +43,9 @@ jobs:
           package-manager-cache: false
 
       - name: Verify repository and release environment
+        id: verify
         env:
-          IS_RELEASE: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') }}
+          IS_TAG_EVENT: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           set -euo pipefail
@@ -58,16 +63,27 @@ jobs:
             exit 1
           fi
 
-          if [[ "$IS_RELEASE" != "true" ]]; then
+          if [[ "$IS_TAG_EVENT" != "true" ]]; then
+            echo "release_type=none" >> "$GITHUB_OUTPUT"
+            echo "release_version=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          if [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "Release version: ${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          if [[ "$RELEASE_TAG" == beta* ]]; then
+            release_type=beta
+            release_version=
+            echo "Beta tag: $RELEASE_TAG; it will be validated without publishing a release."
+          elif [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-release)?$ ]]; then
+            release_type=official
+            release_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            echo "Official release version: $release_version"
           else
-            echo "Expected a version tag such as 1.3.1 or v1.3.1." >&2
+            echo "Expected beta* or a version tag such as 1.3.1, v1.3.1, 1.3.1-release, or v1.3.1-release." >&2
             exit 1
           fi
+          echo "release_type=$release_type" >> "$GITHUB_OUTPUT"
+          echo "release_version=$release_version" >> "$GITHUB_OUTPUT"
+
           if ! tag_commit="$(git rev-parse --verify "${RELEASE_TAG}^{commit}")"; then
             echo "Release tag $RELEASE_TAG does not resolve to a commit." >&2
             exit 1
@@ -88,7 +104,7 @@ jobs:
 
   release_environment:
     name: Phase 1 - validate signing environment
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) }}
+    if: ${{ !cancelled() && (needs.prepare.outputs.release_type == 'official' || needs.prepare.outputs.release_type == 'beta') }}
     needs: prepare
     runs-on: ubuntu-latest
     environment: release-validation
@@ -196,7 +212,7 @@ jobs:
           package-manager-cache: false
 
       - name: Synchronize version for release validation
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        if: needs.prepare.outputs.release_type == 'official'
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: node scripts/sync-release-version.js "$RELEASE_TAG"
@@ -468,7 +484,7 @@ jobs:
 
   publish:
     name: Phase 4 - finalize and publish release
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    if: ${{ needs.prepare.outputs.release_type == 'official' }}
     needs:
       - prepare
       - release_environment
@@ -518,8 +534,12 @@ jobs:
           if [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
           else
-            echo "Expected a version tag such as 1.3.1 or v1.3.1." >&2
-            exit 1
+            if [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-release$ ]]; then
+              version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            else
+              echo "Expected an official release tag such as 1.3.1 or v1.3.1-release." >&2
+              exit 1
+            fi
           fi
           if ! tag_commit="$(git rev-parse --verify "${RELEASE_TAG}^{commit}")"; then
             echo "Release tag $RELEASE_TAG does not resolve to a commit." >&2
@@ -549,15 +569,15 @@ jobs:
           generated_package="releases/${version}-${RELEASE_TAG}.zip"
           node scripts/verify-update-package.js "$generated_package"
 
-          mkdir -p releases
-          mv "$generated_package" "releases/${RELEASE_TAG}.zip"
-          test -s "releases/${RELEASE_TAG}.zip"
+          release_package="releases/${version}-release.zip"
+          mv "$generated_package" "$release_package"
+          test -s "$release_package"
 
       - name: Upload signed ZIP artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.release_tag || github.ref_name }}.zip
-          path: releases/${{ inputs.release_tag || github.ref_name }}.zip
+          name: ${{ needs.prepare.outputs.release_version }}-release.zip
+          path: releases/${{ needs.prepare.outputs.release_version }}-release.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -565,9 +585,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
         run: |
           set -euo pipefail
-          gh release create "$RELEASE_TAG" "releases/${RELEASE_TAG}.zip" \
+          gh release create "$RELEASE_TAG" "releases/${RELEASE_VERSION}-release.zip" \
             --verify-tag \
-            --title "$RELEASE_TAG" \
+            --title "$RELEASE_VERSION" \
             --generate-notes

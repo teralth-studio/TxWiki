@@ -133,6 +133,7 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
 
 for (const theme of ['dark', 'light']) test(`three public panes scroll independently with transient themed scrollbars in ${theme}`, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 700 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(theme => { localStorage.setItem('wiki-theme', theme); document.cookie = 'teralth_cookie_consent=accepted; path=/'; }, theme);
   const article = { ...documentPage, content: { en: '<h1>Long guide</h1>' + Array.from({ length: 70 }, (_, i) => '<h2>Section ' + (i + 1) + '</h2><p>' + 'Documentation text. '.repeat(25) + '</p>').join('') }, tags: ['Guide'], updated_at: '2026-11-28T12:00:00Z', updated_by_name: 'Editor' };
   await page.route('**/api/pages', route => route.fulfill({ json: { pages: [article], categories: [], homePageSlug: 'home', page: article, reactions: [] } }));
@@ -147,6 +148,7 @@ for (const theme of ['dark', 'light']) test(`three public panes scroll independe
   expect(sectionScrollBox.y).toBe(before.header.y + before.header.height);
   expect(contentBox.y + contentBox.height).toBe(700);
   expect(sectionScrollBox.y + sectionScrollBox.height).toBe(700);
+  await main.evaluate(element => { element.style.scrollBehavior = 'auto'; });
   await main.focus(); await main.press('PageDown');
   await expect.poll(() => main.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   await expect(main).toHaveClass(/scroll-active/);

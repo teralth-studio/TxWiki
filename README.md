@@ -1,5 +1,9 @@
 # TxWiki
 
+## Passkeys
+
+Users can manage passkeys in **My account → Security** and choose **Sign in with a passkey** at login. A verified passkey does not require an additional 2FA code; password and OAuth sign-ins still require 2FA when enabled. Set `BASE_URL` to the canonical HTTPS address. See [passkey setup and security](docs/passkeys.md).
+
 ## Rich text editing (UPDATE 10)
 
 Install dependencies with `npm ci`, then run `npm run build:assets`. This copies

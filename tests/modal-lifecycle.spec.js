@@ -65,6 +65,7 @@ test('Bootstrap Dialog keeps text inert, traps focus and settles async actions o
 for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
   test(`${resource} dialogs cancel, retry and finish without blocking the page at ${width}px in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(theme => {
       localStorage.setItem('wiki-theme', theme);
       document.cookie = 'teralth_cookie_consent=accepted; path=/';

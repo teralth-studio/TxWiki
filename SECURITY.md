@@ -41,3 +41,5 @@ backports to old releases. Experimental builds require separate validation.
 Run `npm test`, `npm run test:security`, `npm run test:a11y` and `npm audit` before
 release. See [SECURITY_AUDIT.md](SECURITY_AUDIT.md) for test boundaries and
 unverified deployment conditions.
+
+Passkey authentication requires server-verified WebAuthn signatures and user verification. It bypasses only the additional TOTP challenge for that authentication, never the account's 2FA setting. Registration requires a verified account, a completed password rotation and the current password. Challenges are short-lived, session-bound and atomically consumed; registration is bound to the account's current credentials. Password and OAuth authentication retain their existing 2FA checks. See [docs/passkeys.md](docs/passkeys.md) for deployment requirements and automated test boundaries.

@@ -1419,7 +1419,8 @@ function authForm(mode, resetEmail = '') {
   const cancelButton = mode === 'change'
     ? `<button class="btn btn-outline btn-block auth-cancel" type="button">${t('Cancelar', 'Cancel')}</button>`
     : '';
-  const formMarkup = `<form id="authForm" class="mb-4 space-y-4 auth-form">${fields}${loginTools}${captchaMarkup}<button class="btn btn-lg btn-primary btn-gradient btn-block" type="submit">${buttonText}</button>${cancelButton}</form>`;
+  const passkeyMarkup = mode === 'login' ? `<button type="button" class="btn btn-outline btn-block" id="passkeyLogin">${t('Iniciar sesión con una llave de acceso', 'Sign in with a passkey')}</button>` : '';
+  const formMarkup = `<form id="authForm" class="mb-4 space-y-4 auth-form">${fields}${loginTools}${captchaMarkup}<button class="btn btn-lg btn-primary btn-gradient btn-block" type="submit">${buttonText}</button>${passkeyMarkup}${cancelButton}</form>`;
   const authContent = simpleAuthLayout
     ? `${cardIntro}<div class="space-y-4">${formMarkup}${accountFooter}${providerMarkup}</div>`
     : `${cardIntro}${formMarkup}${backLinkMarkup}`;
@@ -1427,6 +1428,24 @@ function authForm(mode, resetEmail = '') {
   const form = $('#authForm', panel),
     captcha = createCaptchaController(form, mode);
   bindAuthPasswordToggles(form);
+  if (mode === 'login' && form.querySelector('#passkeyLogin')) {
+    const button = form.querySelector('#passkeyLogin');
+    button.disabled = !window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials;
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const module = await loadProfileModule();
+        const captchaToken = state.config?.captcha?.enabled ? await captcha.token() : '';
+        const result = await module.passkeySignIn(api, $('#rememberMe', form)?.checked === true, captchaToken);
+        state.user = result.user;
+        state.csrf = result.csrfToken;
+        setAuthLink();
+        location.href = safeLocalReturn(state.returnTo || '/');
+      } catch (error) {
+        if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') showError(form, error);
+      } finally { captcha.reset(); button.disabled = false; }
+    };
+  }
   if (mode === 'login' || mode === 'register') {
     const providers = $('.auth-provider-list', panel);
     if (mode === 'register') {

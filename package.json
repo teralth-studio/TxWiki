@@ -30,6 +30,7 @@
     "node": ">=20.9.0"
   },
   "dependencies": {
+    "@simplewebauthn/server": "13.3.3",
     "acorn": "8.15.0",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "12.11.1",

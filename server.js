@@ -277,6 +277,8 @@ const store = activeDatabaseType === 'sqlite'
   ? new SqliteSessionStore(pool)
   : new MySQLStore({ createDatabaseTable: true }, pool);
 const expectedTables = [
+  'user_passkeys',
+  'passkey_challenges',
   'user_profiles',
   'oauth_connections',
   'oauth_identities',
@@ -664,6 +666,7 @@ async function applySchema() {
   await ensureBackgroundJobHistory(pool, activeDatabaseType);
   await require('./scripts/dashboard-schema').ensureDashboardSchema(pool);
   await require('./scripts/profile-schema').ensureProfileSchema(pool);
+  await require('./scripts/auth/passkeys').ensurePasskeySchema(pool);
   await ensurePublicationSchema(pool);
   for (const statement of activeDatabaseType === 'mysql' ? schemaIndexStatements : []) {
     try {
@@ -1421,7 +1424,8 @@ app.use('/api', async (req, res, next) => {
   if (!req.session.user) return next();
   try {
     const [current] = await query('SELECT password_hash,two_factor_secret FROM users WHERE id=?', [req.session.user.id]);
-    if (current && req.session.credentialBinding &&
+    const passkeyValid = !req.session.passkeyId || (await query('SELECT id FROM user_passkeys WHERE id=? AND user_id=?', [req.session.passkeyId, req.session.user.id])).length === 1;
+    if (current && passkeyValid && req.session.credentialBinding &&
         credentialBinding(req.session.user.id, current.password_hash) === req.session.credentialBinding &&
         twoFactorSessionBinding(req.session.user.id, current.two_factor_secret) === (req.session.twoFactorBinding || null))
       return next();
@@ -2819,6 +2823,10 @@ app.post('/api/auth/logout', async (req, res, next) => {
 registerTwoFactorRoutes(app, {
   pool, query, auth, limiter: twoFactorLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
   token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange,
+});
+require('./scripts/auth/passkeys').registerPasskeyRoutes(app, {
+  pool, query, auth, limiter: twoFactorLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
+  token, userView, invalidateUserSessions, notifySuccessfulLogin, verifyCaptcha,
 });
 require('./scripts/profile-routes').registerProfileRoutes(app, {
   pool, query, auth, limiter: loginLimiter, requirePermission,
@@ -4354,6 +4362,8 @@ app.delete('/api/admin/users/:id', auth, requirePermission('users.delete'), asyn
     await conn.execute('DELETE FROM oauth_identities WHERE user_id=?', [id]);
     await conn.execute('DELETE FROM user_profiles WHERE user_id=?', [id]);
     await conn.execute('DELETE FROM profile_email_changes WHERE user_id=?', [id]);
+    await conn.execute('DELETE FROM user_passkeys WHERE user_id=?', [id]);
+    await conn.execute('DELETE FROM passkey_challenges WHERE user_id=?', [id]);
     await conn.execute('DELETE FROM users WHERE id=?', [id]);
     await conn.commit();
     await invalidateUserSessions(id);

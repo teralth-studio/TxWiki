@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function versionFromReleaseTag(tag) {
-  const match = String(tag || '').match(/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  const match = String(tag || '').match(/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-release)?$/);
   if (!match) throw new Error('RELEASE_TAG_INVALID');
   return `${match[1]}.${match[2]}.${match[3]}`;
 }

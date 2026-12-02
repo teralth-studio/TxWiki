@@ -74,6 +74,7 @@ test.beforeAll(async () => {
   app.get('/api/auth/me', (req, res) => res.json({
     user: { username: 'Admin', role: 'administrator', isPrimaryAdmin: true }, csrfToken: 'test',
   }));
+  app.get('/api/profile/passkeys', (_req, res) => res.json({ passkeys: [], available: true }));
   app.get('/api/pages', (req, res) => res.json({
     pages: [pageData], categories: [], homePageSlug: 'home', page: pageData, reactions: [],
   }));
@@ -190,8 +191,10 @@ for (const width of [390, 768, 1440]) {
       await expect(page.locator('#profilePassword')).toBeVisible();
       await expect(page.locator('#profileEnable2fa')).toBeVisible();
       const passwordBox = await page.locator('#profilePassword').boundingBox();
-      const securityBox = await page.locator('#profileContent > section').boundingBox();
+      const securityBox = await page.locator('#profileContent > section').filter({ has: page.locator('#profileEnable2fa') }).boundingBox();
       expect(securityBox.y - passwordBox.y - passwordBox.height).toBeGreaterThanOrEqual(15);
+      const passkeysBox = await page.locator('#profilePasskeys').boundingBox();
+      expect(passkeysBox.y - securityBox.y - securityBox.height).toBeGreaterThanOrEqual(15);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     });
   }

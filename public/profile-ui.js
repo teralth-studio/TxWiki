@@ -1,6 +1,34 @@
 (() => {
   const $ = (selector, root = document) => root.querySelector(selector);
   const icons = { google: 'fa-brands fa-google', discord: 'fa-brands fa-discord', github: 'fa-brands fa-github' };
+  const passkeysSupported = () => window.isSecureContext && Boolean(window.PublicKeyCredential && navigator.credentials);
+  const decodeCredentialBytes = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
+  const encodeCredentialBytes = value => btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  async function passkeyRequest(options, registration = false) {
+    const publicKey = { ...options, challenge: decodeCredentialBytes(options.challenge) };
+    if (registration) {
+      publicKey.user = { ...options.user, id: decodeCredentialBytes(options.user.id) };
+      publicKey.excludeCredentials = (options.excludeCredentials || []).map(item => ({ ...item, id: decodeCredentialBytes(item.id) }));
+    } else publicKey.allowCredentials = (options.allowCredentials || []).map(item => ({ ...item, id: decodeCredentialBytes(item.id) }));
+    const credential = await navigator.credentials[registration ? 'create' : 'get']({ publicKey });
+    if (!credential) throw new Error('The passkey request was cancelled.');
+    const response = { clientDataJSON: encodeCredentialBytes(credential.response.clientDataJSON) };
+    if (registration) {
+      response.attestationObject = encodeCredentialBytes(credential.response.attestationObject);
+      response.transports = credential.response.getTransports?.() || [];
+    } else {
+      response.authenticatorData = encodeCredentialBytes(credential.response.authenticatorData);
+      response.signature = encodeCredentialBytes(credential.response.signature);
+      response.userHandle = credential.response.userHandle ? encodeCredentialBytes(credential.response.userHandle) : null;
+    }
+    return { id: credential.id, rawId: encodeCredentialBytes(credential.rawId), type: credential.type, response, clientExtensionResults: credential.getClientExtensionResults(), authenticatorAttachment: credential.authenticatorAttachment };
+  }
+  async function passkeySignIn(api, rememberMe, captchaToken = '') {
+    if (!passkeysSupported()) throw new Error('Passkeys require a supported browser and HTTPS.');
+    const options = await api('/api/auth/passkeys/options', { method: 'POST', body: JSON.stringify({ rememberMe, captchaToken }) });
+    const response = await passkeyRequest(options);
+    return api('/api/auth/passkeys/verify', { method: 'POST', body: JSON.stringify({ response }) });
+  }
   function renderProfileIdentity(avatar, username) {
     const brand = $('.sidebar .admin-brand');
     if (!brand) return;
@@ -171,6 +199,46 @@
         try { const captchaToken = state.config.captcha?.enabled ? await captcha.token() : ''; const response = await api('/api/auth/password', { method: 'POST', body: JSON.stringify({ currentPassword: values.get('currentPassword'), password: values.get('password'), captchaToken }) }); state.csrf = response.csrfToken || state.csrf; $('#profilePassword').reset(); success(); } finally { captcha.reset(); }
       });
       const showCodes = codes => TxDialog.fire({ title: t('Códigos de respaldo', 'Recovery codes'), html: `<p>${t('Guárdalos ahora. Solo se muestran una vez. Los códigos anteriores dejan de funcionar.', 'Save them now. They are shown only once. Previous codes no longer work.')}</p><ul class="two-factor-codes">${codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul>` });
+      const passkeySection = document.createElement('section');
+      passkeySection.className = 'admin-section';
+      passkeySection.id = 'profilePasskeys';
+      root.append(passkeySection);
+      const renderPasskeys = async () => {
+        passkeySection.innerHTML = `<h2><i class="fa-solid fa-fingerprint" aria-hidden="true"></i> ${t('Llaves de acceso', 'Passkeys')}</h2><p>${t('Cargando…', 'Loading…')}</p>`;
+        try {
+          const result = await api('/api/profile/passkeys');
+          const available = result.available && passkeysSupported();
+          passkeySection.innerHTML = `<h2><i class="fa-solid fa-fingerprint" aria-hidden="true"></i> ${t('Llaves de acceso', 'Passkeys')}</h2><p>${t('Inicia sesión con tu huella, rostro o PIN sin un código 2FA adicional. El acceso con contraseña u OAuth mantiene el 2FA activado.', 'Sign in with your fingerprint, face or PIN without an extra 2FA code. Password and OAuth sign-ins still require 2FA when enabled.')}</p><div class="passkey-list">${result.passkeys.map(key => `<div class="profile-connection-row"><strong>${esc(key.name)}</strong><button type="button" class="danger-button" data-delete-passkey="${esc(key.id)}" aria-label="${esc(t('Eliminar llave de acceso', 'Delete passkey') + ': ' + key.name)}">${t('Eliminar', 'Delete')}</button></div>`).join('') || `<p>${t('No tienes llaves de acceso registradas.', 'You have no registered passkeys.')}</p>`}</div><label class="field" for="passkeyName"><span>${t('Nombre de la llave de acceso', 'Passkey name')}</span><input class="settings-input" id="passkeyName" maxlength="80" value="${t('Mi llave de acceso', 'My passkey')}"></label>${!available ? `<p role="status">${t('Las llaves de acceso requieren HTTPS, BASE_URL configurada y un navegador compatible.', 'Passkeys require HTTPS, a configured BASE_URL and a supported browser.')}</p>` : ''}<button type="button" class="primary-button" id="addPasskey" ${available ? '' : 'disabled'}>${t('Añadir llave de acceso', 'Add passkey')}</button>`;
+          $('#addPasskey', passkeySection).onclick = async event => {
+            const name = $('#passkeyName', passkeySection).value.trim();
+            if (!name) return $('#passkeyName', passkeySection).focus();
+            const button = event.currentTarget;
+            button.disabled = true;
+            try {
+              const confirmation = await passwordPrompt(t('Añadir llave de acceso', 'Add passkey'));
+              if (!confirmation.isConfirmed) return;
+              const options = await api('/api/profile/passkeys/register/options', { method: 'POST', body: JSON.stringify({ password: confirmation.value }) });
+              const response = await passkeyRequest(options, true);
+              await api('/api/profile/passkeys/register/verify', { method: 'POST', body: JSON.stringify({ response, name }) });
+              success();
+              await renderPasskeys();
+            } catch (error) { if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') notify({ icon: 'error', title: error.message }); }
+            finally { if (button.isConnected) button.disabled = false; }
+          };
+          passkeySection.querySelectorAll('[data-delete-passkey]').forEach(button => { button.onclick = async () => {
+            button.disabled = true;
+            try {
+              const confirmation = await passwordPrompt(t('Eliminar llave de acceso', 'Delete passkey'));
+              if (!confirmation.isConfirmed) return;
+              await api(`/api/profile/passkeys/${button.dataset.deletePasskey}`, { method: 'DELETE', body: JSON.stringify({ password: confirmation.value }) });
+              success();
+              await renderPasskeys();
+            } catch (error) { notify({ icon: 'error', title: error.message }); }
+            finally { if (button.isConnected) button.disabled = false; }
+          }; });
+        } catch (error) { passkeySection.innerHTML = `<h2>${t('Llaves de acceso', 'Passkeys')}</h2><p role="alert">${esc(error.message)}</p>`; }
+      };
+      await renderPasskeys();
       if (data.user.twoFactorEnabled) {
         $('#profileDisable2fa').onclick = async () => { const response = await passwordPrompt(t('¿Deshabilitar 2FA?', 'Disable 2FA?')); if (!response.isConfirmed) return; try { await api('/api/auth/two-factor/disable', { method: 'POST', body: JSON.stringify({ password: response.value }) }); state.user.twoFactorEnabled = false; await profile(section, deps); } catch (error) { notify({ icon: 'error', title: error.message }); } };
         $('#profileRecovery').onclick = async () => { const response = await passwordPrompt(t('Generar nuevos códigos', 'Generate new recovery codes'), t('Se invalidarán los códigos anteriores.', 'Previous codes will be invalidated.')); if (!response.isConfirmed) return; try { const result = await api('/api/auth/two-factor/recovery', { method: 'POST', body: JSON.stringify({ password: response.value }) }); await showCodes(result.codes); } catch (error) { notify({ icon: 'error', title: error.message }); } };
@@ -184,5 +252,5 @@
     }
     if (new URLSearchParams(location.search).get('notice') === 'oauth-failed') notify({ icon: 'error', title: t('No se pudo vincular la conexión. Vuelve a intentarlo.', 'Could not link the connection. Try again.') });
   }
-  window.TxWikiProfile = { profile, adminConnections };
+    window.TxWikiProfile = { profile, adminConnections, passkeySignIn };
 })();
