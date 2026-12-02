@@ -69,10 +69,10 @@ jobs:
             exit 0
           fi
 
-          if [[ "$RELEASE_TAG" == beta* ]]; then
+          if [[ "$RELEASE_TAG" =~ ^beta[-_]?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             release_type=beta
-            release_version=
-            echo "Beta tag: $RELEASE_TAG; it will be validated without publishing a release."
+            release_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            echo "Beta release version: $release_version"
           elif [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-release)?$ ]]; then
             release_type=official
             release_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
@@ -484,7 +484,7 @@ jobs:
 
   publish:
     name: Phase 4 - finalize and publish release
-    if: ${{ needs.prepare.outputs.release_type == 'official' }}
+    if: ${{ needs.prepare.outputs.release_type == 'official' || needs.prepare.outputs.release_type == 'beta' }}
     needs:
       - prepare
       - release_environment
@@ -531,15 +531,17 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          if [[ "$RELEASE_TAG" =~ ^beta[-_]?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            artifact_name="beta-${version}.zip"
+            prerelease_flag="--prerelease"
+          elif [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-release)?$ ]]; then
+            version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            artifact_name="${version}-release.zip"
+            prerelease_flag=""
           else
-            if [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-release$ ]]; then
-              version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
-            else
-              echo "Expected an official release tag such as 1.3.1 or v1.3.1-release." >&2
-              exit 1
-            fi
+            echo "Expected a beta tag or an official release tag." >&2
+            exit 1
           fi
           if ! tag_commit="$(git rev-parse --verify "${RELEASE_TAG}^{commit}")"; then
             echo "Release tag $RELEASE_TAG does not resolve to a commit." >&2
@@ -569,15 +571,15 @@ jobs:
           generated_package="releases/${version}-${RELEASE_TAG}.zip"
           node scripts/verify-update-package.js "$generated_package"
 
-          release_package="releases/${version}-release.zip"
+          release_package="releases/${artifact_name}"
           mv "$generated_package" "$release_package"
           test -s "$release_package"
 
       - name: Upload signed ZIP artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ needs.prepare.outputs.release_version }}-release.zip
-          path: releases/${{ needs.prepare.outputs.release_version }}-release.zip
+          name: ${{ needs.prepare.outputs.release_type == 'beta' && format('beta-{0}.zip', needs.prepare.outputs.release_version) || format('{0}-release.zip', needs.prepare.outputs.release_version) }}
+          path: ${{ needs.prepare.outputs.release_type == 'beta' && format('releases/beta-{0}.zip', needs.prepare.outputs.release_version) || format('releases/{0}-release.zip', needs.prepare.outputs.release_version) }}
           if-no-files-found: error
           retention-days: 30
 
@@ -585,10 +587,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_TYPE: ${{ needs.prepare.outputs.release_type }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.release_version }}
         run: |
           set -euo pipefail
-          gh release create "$RELEASE_TAG" "releases/${RELEASE_VERSION}-release.zip" \
+          if [[ "$RELEASE_TYPE" == "beta" ]]; then
+            artifact_name="beta-${RELEASE_VERSION}.zip"
+            prerelease_flag="--prerelease"
+            release_title="Beta $RELEASE_VERSION"
+          else
+            artifact_name="${RELEASE_VERSION}-release.zip"
+            prerelease_flag=""
+            release_title="$RELEASE_VERSION"
+          fi
+          gh release create "$RELEASE_TAG" "releases/${artifact_name}" \
             --verify-tag \
-            --title "$RELEASE_VERSION" \
-            --generate-notes
+            --title "$release_title" \
+            --generate-notes \
+            $prerelease_flag

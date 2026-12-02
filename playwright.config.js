@@ -23,7 +23,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* The desktop WebKit project overrides this count to ten in CI. */
+  /* Desktop Chromium, Firefox, and WebKit use ten workers in CI. */
   workers: process.env.CI ? 5 : undefined,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: 'html',
@@ -41,12 +41,14 @@ export default defineConfig({
     {
       name: 'chromium',
       testIgnore: '**/mobile/**',
+      workers: process.env.CI ? 10 : undefined,
       use: { ...devices['Desktop Chrome'] },
     },
 
     {
       name: 'firefox',
       testIgnore: '**/mobile/**',
+      workers: process.env.CI ? 10 : undefined,
       use: { ...devices['Desktop Firefox'] },
     },
 
