@@ -1,6 +1,11 @@
-# AGENTES
+# Local agent/editor state (not part of the application release)
 AGENTS/
+.agents/
+.impeccable/
+.tsupgrader/
 /.github/modernize/
+
+# Secrets and local runtime state
 .env
 .env.*
 !.env.example
@@ -8,15 +13,16 @@ setup.key
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
-node_modules/
 data/
 /backup/
 /update_zips/
 /updates_zip/
 /releases/
-
 /images/
 /work/
+node_modules/
+
+# Theme build artifacts
 /themes/*
 !/themes/README.md
 !/themes/default.zip
@@ -37,6 +43,9 @@ pnpm-debug.log*
 *.temp
 *.swp
 *.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
 
 # Test, coverage, and build output
 /test-results-*/
@@ -44,12 +53,3 @@ pnpm-debug.log*
 /.nyc_output/
 /.cache/
 **/.cache/
-
-# Operating-system metadata
-.DS_Store
-Thumbs.db
-Desktop.ini
-
-/releases
-.impeccable/
-.agents/

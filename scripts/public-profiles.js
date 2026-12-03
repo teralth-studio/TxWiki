@@ -50,8 +50,8 @@ async function profileAvatarAccess({ filename, viewerId, query }) {
   if (!row) return { managed: false, allowed: true, public: true };
   if (Number(viewerId) === Number(row.user_id))
     return { managed: true, allowed: true, public: false };
-  const allowed = !!row.verified_at && Number(row.is_public) && Number(row.show_avatar);
-  return { managed: true, allowed, public: allowed };
+  const allowed = !!row.verified_at && Number(row.is_public) === 1 && Number(row.show_avatar) === 1;
+  return { managed: true, allowed, public: false };
 }
 const validId = (value) => /^[1-9]\d{0,14}$/.test(String(value)) && Number.isSafeInteger(Number(value));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });

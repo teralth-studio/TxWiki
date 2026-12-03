@@ -16,7 +16,7 @@ test('profile avatars are gated at direct media delivery', async () => {
   const privateRow = { user_id: 1, is_public: 0, show_avatar: 1, verified_at: '2026-01-01' };
   const queryFor = row => async () => [row];
 
-  assert.deepEqual(await profileAvatarAccess({ filename: avatar, viewerId: undefined, query: queryFor(publicRow) }), { managed: true, allowed: true, public: true });
+  assert.deepEqual(await profileAvatarAccess({ filename: avatar, viewerId: undefined, query: queryFor(publicRow) }), { managed: true, allowed: true, public: false });
   assert.deepEqual(await profileAvatarAccess({ filename: avatar, viewerId: 2, query: queryFor(hiddenRow) }), { managed: true, allowed: false, public: false });
   assert.deepEqual(await profileAvatarAccess({ filename: avatar, viewerId: 2, query: queryFor(privateRow) }), { managed: true, allowed: false, public: false });
   assert.deepEqual(await profileAvatarAccess({ filename: avatar, viewerId: 1, query: queryFor(privateRow) }), { managed: true, allowed: true, public: false });
