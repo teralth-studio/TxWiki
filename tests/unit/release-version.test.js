@@ -13,15 +13,15 @@ test('release tag version is synchronized into both npm manifests', () => {
       name: 'txwiki', version: '1.2.0', packages: { '': { name: 'txwiki', version: '1.2.0' } },
     }));
 
+    assert.equal(syncReleaseVersion('beta-7', projectRoot), '1.2.0');
     assert.equal(syncReleaseVersion('v1.7.8', projectRoot), '1.7.8');
-    assert.equal(syncReleaseVersion('beta-1.8.0', projectRoot), '1.8.0');
     const packageJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8'));
     const packageLock = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package-lock.json'), 'utf8'));
     const runtime = JSON.parse(fs.readFileSync(path.join(projectRoot, 'version.json'), 'utf8'));
-    assert.equal(packageJson.version, '1.8.0');
-    assert.equal(packageLock.version, '1.8.0');
-    assert.equal(packageLock.packages[''].version, '1.8.0');
-    assert.equal(runtime.version, '1.8.0');
+    assert.equal(packageJson.version, '1.7.8');
+    assert.equal(packageLock.version, '1.7.8');
+    assert.equal(packageLock.packages[''].version, '1.7.8');
+    assert.equal(runtime.version, '1.7.8');
   } finally {
     fs.rmSync(projectRoot, { recursive: true, force: true });
   }
@@ -29,13 +29,14 @@ test('release tag version is synchronized into both npm manifests', () => {
 
 test('release version parser rejects malformed tags', () => {
   assert.equal(versionFromReleaseTag('1.6.5'), '1.6.5');
-  for (const tag of ['v01.7.8', 'latest', 'v1.7', 'beta-latest'])
+  for (const tag of ['v01.7.8', 'latest', 'v1.7', 'beta-latest', 'beta-1.8.0'])
     assert.throws(() => versionFromReleaseTag(tag), /RELEASE_TAG_INVALID/);
 });
 
 test('release version parser accepts beta and official tag formats', () => {
-  for (const tag of ['beta1.0.0', 'beta-1.0.0', 'beta_1.0.0'])
-    assert.equal(versionFromReleaseTag(tag), '1.0.0');
+  for (const tag of ['beta12', 'beta-12', 'beta_12'])
+    assert.equal(versionFromReleaseTag(tag), 'beta.12');
+  assert.throws(() => versionFromReleaseTag('beta-01'), /RELEASE_TAG_INVALID/);
   for (const tag of ['v1.0.0', '1.0.0', 'v1.0.0-release', '1.0.0-release'])
     assert.equal(versionFromReleaseTag(tag), '1.0.0');
 });
@@ -57,7 +58,8 @@ test('beta and normal releases publish for the current main commit without overw
 
   assert.equal(currentMainChecks.length, 2, 'both release validation phases must reject historical main commits');
   assert.match(publishJob, /gh release create "\$RELEASE_TAG"/);
-  assert.match(publishJob, /artifact_name="beta-\$\{version\}\.zip"/);
+  assert.match(publishJob, /artifact_name="beta-\$\{beta_counter\}\.zip"/);
+  assert.match(publishJob, /artifact_name="beta-\$\{RELEASE_VERSION\}\.zip"/);
   assert.match(publishJob, /artifact_name="\$\{version\}-release\.zip"/);
   assert.doesNotMatch(publishJob, /gh release upload .*--clobber/);
 });

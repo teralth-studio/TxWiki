@@ -6,6 +6,9 @@ on:
     tags:
       - '[0-9]*'
       - 'v[0-9]*'
+      - 'beta-*'
+      - 'beta_*'
+      - 'beta[0-9]*'
       - 'beta**'
   pull_request:
     branches: [main]
@@ -69,16 +72,16 @@ jobs:
             exit 0
           fi
 
-          if [[ "$RELEASE_TAG" =~ ^beta[-_]?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          if [[ "$RELEASE_TAG" =~ ^beta[-_]?(0|[1-9][0-9]*)$ ]]; then
             release_type=beta
-            release_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+            release_version="${BASH_REMATCH[1]}"
             echo "Beta release version: $release_version"
           elif [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-release)?$ ]]; then
             release_type=official
             release_version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
             echo "Official release version: $release_version"
           else
-            echo "Expected beta* or a version tag such as 1.3.1, v1.3.1, 1.3.1-release, or v1.3.1-release." >&2
+            echo "Expected beta-(n), beta(n), beta_(n), or a version tag such as 1.3.1, v1.3.1, 1.3.1-release, or v1.3.1-release." >&2
             exit 1
           fi
           echo "release_type=$release_type" >> "$GITHUB_OUTPUT"
@@ -531,9 +534,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ "$RELEASE_TAG" =~ ^beta[-_]?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
-            artifact_name="beta-${version}.zip"
+          if [[ "$RELEASE_TAG" =~ ^beta[-_]?(0|[1-9][0-9]*)$ ]]; then
+            beta_counter="${BASH_REMATCH[1]}"
+            version="$(node -p "require('./package.json').version")"
+            artifact_name="beta-${beta_counter}.zip"
             prerelease_flag="--prerelease"
           elif [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-release)?$ ]]; then
             version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
