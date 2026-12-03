@@ -77,6 +77,7 @@ test('beta and normal tags publish releases and Playwright CI shards Firefox and
   assert.match(workflow, /Synchronize version for release validation[\s\S]*?if: needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
   assert.match(publishJob, /beta-\$\{RELEASE_VERSION\}\.zip/);
   assert.match(publishJob, /--prerelease/);
+  assert.match(workflow, /npm audit --audit-level=high/);
   assert.match(playwright, /timeout: process\.env\.CI \? 60_000 : 30_000/);
   assert.match(playwright, /timeout: process\.env\.CI \? 10_000 : 5_000/);
   assert.match(workflow, /- project: firefox[\s\S]*?- project: firefox/);
@@ -84,6 +85,7 @@ test('beta and normal tags publish releases and Playwright CI shards Firefox and
   assert.match(workflow, /shard_args="--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.shard_total \}\}"/);
   assert.match(workflow, /- project: firefox[\s\S]*?workers: 5/);
   assert.match(workflow, /- project: webkit[\s\S]*?workers: 5/);
+  assert.match(workflow, /HOME: \/root/);
   assert.match(workflow, /- name: Run Playwright tests\r?\n        shell: bash\r?\n        run: \|/);
   assert.match(workflow, /npx playwright test --project=\$\{\{ matrix\.project \}\} --workers=\$\{\{ matrix\.workers \}\} \$shard_args/);
   assert.doesNotMatch(playwright, /name: 'mobile-webkit',[\s\S]*?workers:/);

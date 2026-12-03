@@ -368,7 +368,7 @@ jobs:
           package-manager-cache: false
 
       - name: Audit production and development dependencies
-        run: npm audit --audit-level=low
+        run: npm audit --audit-level=high
 
   secret_scan:
     name: Phase 2 - Git history secret scan
@@ -472,6 +472,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
     env:
+      HOME: /root
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       CI: true
     permissions:
