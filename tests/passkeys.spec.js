@@ -18,6 +18,7 @@ async function request(page, url, method = 'GET', body) {
 test('profile passkey controls adapt to themes/mobile and cancel without creating or deleting keys', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(fixture.origin + '/login');
+  await expect(page.locator('#passkeyLogin')).toBeVisible();
   await request(page, '/fixture/session/1', 'POST');
   await page.goto(fixture.origin + '/profile/security');
   const section = page.locator('#profilePasskeys');
@@ -56,6 +57,7 @@ test('login exposes passkey sign-in and rejects a forged assertion', async ({ pa
 
 test('real signed WebAuthn enrollment and login bypass only the extra TOTP step', async ({ page, browserName }) => {
   await page.goto(fixture.origin + '/login');
+  await expect(page.locator('#passkeyLogin')).toBeVisible();
   if (browserName !== 'chromium') {
     // Chromium exposes a virtual authenticator. Other engines still exercise the real verifier's rejection path.
     await request(page, '/fixture/session/1', 'POST');

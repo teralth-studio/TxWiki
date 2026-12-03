@@ -69,6 +69,8 @@ function registerProfileRoutes(app, deps) {
     const account = await user(req);
     await ensureProfile(account.id);
     const [profile] = await query('SELECT full_name AS fullName,avatar,preferred_language AS preferredLanguage,login_notifications AS loginNotifications FROM user_profiles WHERE user_id=?', [account.id]);
+    const [usernameChange]=await query('SELECT changed_at FROM profile_username_changes WHERE user_id=?',[account.id]);
+    profile.usernameChangeAvailableAt=usernameChange?Number(usernameChange.changed_at)+30*86400000:null;
     const linked = await query('SELECT provider,display_name AS displayName FROM oauth_identities WHERE user_id=?', [account.id]);
     const configured = await query('SELECT provider FROM oauth_connections ORDER BY provider');
     res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile: { ...profile, loginNotifications: Boolean(profile.loginNotifications) }, connections: configured.filter(row => Object.hasOwn(providers, row.provider)).map(row => ({ provider: row.provider, name: providers[row.provider].name, linked: linked.find(item => item.provider === row.provider) || null })) });
@@ -79,16 +81,25 @@ function registerProfileRoutes(app, deps) {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+      const [currentUsers]=await conn.execute('SELECT username FROM users WHERE id=? FOR UPDATE',[req.session.user.id]);
+      if(!currentUsers[0])throw fail('Account not found.',404);
+      const usernameChanged=currentUsers[0].username!==username;
+      if(usernameChanged){
+        const [changes]=await conn.execute('SELECT changed_at FROM profile_username_changes WHERE user_id=?',[req.session.user.id]);
+        if(changes[0]&&Number(changes[0].changed_at)+30*86400000>Date.now())throw fail('You can change your username once every 30 days.',409);
+      }
       const [taken] = await conn.execute('SELECT id FROM users WHERE LOWER(username)=LOWER(?) AND id<>? LIMIT 1', [username, req.session.user.id]);
       if (taken.length) throw fail('That username is already in use.');
       await conn.execute('UPDATE users SET username=? WHERE id=?', [username, req.session.user.id]);
+      if(usernameChanged)await conn.execute('INSERT INTO profile_username_changes (user_id,changed_at) VALUES (?,?) ON DUPLICATE KEY UPDATE changed_at=VALUES(changed_at)',[req.session.user.id,Date.now()]);
       await conn.execute('INSERT INTO user_profiles (user_id,full_name,preferred_language) VALUES (?,?,?) ON DUPLICATE KEY UPDATE full_name=VALUES(full_name),preferred_language=VALUES(preferred_language)', [req.session.user.id, fullName, language]);
       await conn.commit();
     } catch (error) { await conn.rollback(); throw error; }
     finally { conn.release(); }
     req.session.user.username = username;
     await save(req.session);
-    res.json({ ok: true });
+    const [change]=await query('SELECT changed_at FROM profile_username_changes WHERE user_id=?',[req.session.user.id]);
+    res.json({ ok: true, usernameChangeAvailableAt:change?Number(change.changed_at)+30*86400000:null });
   }));
   app.put('/api/profile/notifications', auth, limiter, wrap(async (req, res) => {
     if (typeof req.body.loginNotifications !== 'boolean') throw fail('Choose a notification preference.');

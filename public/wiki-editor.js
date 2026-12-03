@@ -288,5 +288,11 @@
   new MutationObserver(() => {
     for (const editor of instances) if (!editor.getBody()?.isConnected) editor.remove();
   }).observe(document.body, { childList: true, subtree: true });
-  window.TxWikiEditor = { mount, safeUrl };
+  async function mountSimple(content, options) {
+    await load();
+    const dock=document.createElement('div');dock.className='wiki-tinymce-toolbar';dock.id='wiki-toolbar-'+content.id;content.before(dock);
+    const [editor]=await tinymce.init({target:content,inline:true,license_key:'gpl',base_url:'/vendor/tinymce/8.11.0',suffix:'.min',plugins:'link image table lists',menubar:false,toolbar:'undo redo | bold italic underline | forecolor backcolor | link image table | bullist numlist',toolbar_mode:'floating',fixed_toolbar_container:'#'+dock.id,toolbar_persist:true,promotion:false,branding:true,convert_urls:false,relative_urls:false,paste_data_images:false,automatic_uploads:true,images_upload_handler:options.upload,link_default_target:'_blank',link_rel_list:[{title:'noopener noreferrer',value:'noopener noreferrer'}],contextmenu:'link image table',valid_elements:'p[style],div[style],br,h2[style],h3[style],strong,b,em,i,u,s,span[style],a[href|title|target|rel],img[src|alt|width|height],ul,ol,li,table[style],thead,tbody,tfoot,tr,td[colspan|rowspan|style],th[colspan|rowspan|style],caption,hr',setup:editor=>{editor.on('init',()=>pinToolbar(editor,dock));editor.on('input change undo redo',()=>options.onChange?.(editor));editor.on('remove',()=>instances.delete(editor));}});
+    if(!editor){dock.remove();throw Error('The editor could not initialize.');}instances.add(editor);return editor;
+  }
+  window.TxWikiEditor = { mount, mountSimple, safeUrl };
 })();

@@ -277,6 +277,8 @@ const store = activeDatabaseType === 'sqlite'
   ? new SqliteSessionStore(pool)
   : new MySQLStore({ createDatabaseTable: true }, pool);
 const expectedTables = [
+  'profile_username_changes',
+  'public_profiles', 'profile_follows', 'profile_feed', 'profile_activity', 'profile_images',
   'user_passkeys',
   'passkey_challenges',
   'user_profiles',
@@ -666,6 +668,7 @@ async function applySchema() {
   await ensureBackgroundJobHistory(pool, activeDatabaseType);
   await require('./scripts/dashboard-schema').ensureDashboardSchema(pool);
   await require('./scripts/profile-schema').ensureProfileSchema(pool);
+  await require('./scripts/public-profiles').ensurePublicProfileSchema(pool);
   await require('./scripts/auth/passkeys').ensurePasskeySchema(pool);
   await ensurePublicationSchema(pool);
   for (const statement of activeDatabaseType === 'mysql' ? schemaIndexStatements : []) {
@@ -2828,6 +2831,7 @@ require('./scripts/auth/passkeys').registerPasskeyRoutes(app, {
   pool, query, auth, limiter: twoFactorLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
   token, userView, invalidateUserSessions, notifySuccessfulLogin, verifyCaptcha,
 });
+require('./scripts/public-profiles').registerPublicProfileRoutes(app, { pool, query, auth, limiter: loginLimiter });
 require('./scripts/profile-routes').registerProfileRoutes(app, {
   pool, query, auth, limiter: loginLimiter, requirePermission,
   sessionSecret: process.env.SESSION_SECRET, baseUrl, bcrypt, token, userView, publicUserView,
@@ -4362,6 +4366,9 @@ app.delete('/api/admin/users/:id', auth, requirePermission('users.delete'), asyn
     await conn.execute('DELETE FROM oauth_identities WHERE user_id=?', [id]);
     await conn.execute('DELETE FROM user_profiles WHERE user_id=?', [id]);
     await conn.execute('DELETE FROM profile_email_changes WHERE user_id=?', [id]);
+    await conn.execute('DELETE FROM profile_feed WHERE user_id=? OR author_id=?', [id,id]);
+    await conn.execute('DELETE FROM profile_follows WHERE follower_id=? OR followed_id=?', [id,id]);
+    for (const table of ['profile_activity','profile_images','public_profiles','profile_username_changes']) await conn.execute('DELETE FROM ' + table + ' WHERE user_id=?', [id]);
     await conn.execute('DELETE FROM user_passkeys WHERE user_id=?', [id]);
     await conn.execute('DELETE FROM passkey_challenges WHERE user_id=?', [id]);
     await conn.execute('DELETE FROM users WHERE id=?', [id]);
@@ -4780,7 +4787,7 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
         .status(400)
         .json({ error: 'Revisa los nombres del sitio, el título de página y la lista de espacios.' });
     const preUsedSlugs = new Set(),
-      preReserved = new Set(['api', 'login', 'register', 'reset', 'admin', 'verify', 'media', 'profile', 'auth', 'two-factor', 'two-factor-setup']);
+      preReserved = new Set(['api', 'login', 'register', 'reset', 'admin', 'verify', 'media', 'profile', 'user', 'auth', 'two-factor', 'two-factor-setup']);
     for (const sp of spaces || []) {
       if (!sp || typeof sp !== 'object' || Array.isArray(sp))
         return res.status(400).json({ error: 'Uno de los espacios no es válido o está duplicado.' });
@@ -4901,7 +4908,7 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
     }
     if (spaces !== undefined) {
       const usedSlugs = new Set();
-      const reserved = new Set(['api', 'login', 'register', 'reset', 'admin', 'verify', 'media', 'profile', 'auth', 'two-factor', 'two-factor-setup']);
+      const reserved = new Set(['api', 'login', 'register', 'reset', 'admin', 'verify', 'media', 'profile', 'user', 'auth', 'two-factor', 'two-factor-setup']);
       for (let i = 0; i < spaces.length; i++) {
         const sp = spaces[i],
           slug = spaceSlugify(sp.slug || sp.name);
@@ -5563,6 +5570,12 @@ app.post(
 app.get('/media/:filename', async (req, res, next) => {
   try {
     const filename = String(req.params.filename);
+    const avatarAccess = await require('./scripts/public-profiles').profileAvatarAccess({
+      filename: `/media/${filename}`,
+      viewerId: req.session.user?.id,
+      query,
+    });
+    if (!avatarAccess.allowed) return res.sendStatus(404);
     let file;
     if (/^[A-Za-z0-9_-]{16}\.(png|jpg|gif|webp)$/.test(filename)) {
       file = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'), 'uploads', filename);
@@ -5597,13 +5610,19 @@ app.get('/media/:filename', async (req, res, next) => {
       file = cacheFile;
       type = 'image/webp';
     }
+    const cacheControl = avatarAccess.managed
+      ? avatarAccess.public
+        ? 'public, max-age=31536000, immutable'
+        : 'private, no-store'
+      : 'public, max-age=31536000, immutable';
     res.set({
       'Content-Type': type,
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",
       'Content-Disposition': 'inline',
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': cacheControl,
     });
+    if (avatarAccess.managed) res.vary('Cookie');
     res.sendFile(file, (err) => {
       if (err && !res.headersSent) next(err);
     });
@@ -5660,6 +5679,12 @@ async function publicPageMetadata(req) {
     return { notFound: true };
   }
   if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return { notFound: true };
+  if (segments[0] === 'user') {
+    if (!/^[1-9]\d{0,14}$/.test(segments[1] || '') || segments.length>3 || (segments[2]&&!['profile','feed','activity','followers','following'].includes(segments[2]))) return {notFound:true};
+    const [profile] = await query('SELECT u.username,p.is_public,p.show_activity,p.show_followers FROM public_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND u.verified_at IS NOT NULL',[Number(segments[1])]);
+    if(!profile || (!Number(profile.is_public)&&Number(req.session?.user?.id)!==Number(segments[1])) || (segments[2]==='activity'&&!Number(profile.show_activity)) || (['followers','following'].includes(segments[2])&&!Number(profile.show_followers)&&Number(req.session?.user?.id)!==Number(segments[1])))return {notFound:true};
+    return {title:Number(profile.is_public)?profile.username:'Profile',description:'Public user profile',canonicalPath:'/user/'+Number(segments[1])+(segments[2]?'/'+segments[2]:''),noindex:!Number(profile.is_public)};
+  }
   const spaces = await query('SELECT slug,home_page_slug FROM spaces');
   const requestedSpace = spaces.find((space) => space.slug.toLowerCase() === String(segments[0] || '').toLowerCase());
   const mainSpace = spaces.find((space) => space.slug === 'main');
@@ -5706,7 +5731,7 @@ const sendAppIndex = sendPublicHtml('index.html', async (html, req) => {
     canonicalBase = !privatePage ? canonicalSeoBase(site) : '';
   let head = meta(
     'robots',
-    privatePage || seo.indexable === false || pageMetadata?.notFound ? 'noindex, nofollow' : 'index, follow',
+    privatePage || seo.indexable === false || pageMetadata?.notFound || pageMetadata?.noindex ? 'noindex, nofollow' : 'index, follow',
   );
   if (pageDescription) head += meta('description', pageDescription);
   if (seo.socialDescription || pageDescription)

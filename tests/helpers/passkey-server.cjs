@@ -14,7 +14,7 @@ const { credentialBinding, persistAuthenticatedSession } = require('../../script
 const { binding, sessionBinding, LIFETIME } = require('../../scripts/two-factor');
 const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../../scripts/public-scripts');
 
-async function startPasskeyServer(verification) {
+async function startPasskeyServer(verification, registerExtra) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-passkeys-'));
   const pool = new SqlitePool(path.join(directory, 'test.sqlite'));
   const query = async (sql, args = []) => (await pool.execute(sql, args))[0];
@@ -38,6 +38,7 @@ async function startPasskeyServer(verification) {
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);
   const deps = { pool, query, auth, limiter: noop, bcrypt, sessionSecret: 'fixture secret for passkey handles', token, userView, invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, origin: () => origin, ...(verification ? { verification } : {}) };
   registerPasskeyRoutes(app, deps);
+  registerExtra?.(app,deps);
   const loginStart = source.indexOf("app.post('/api/auth/login',");
   const loginEnd = source.indexOf("app.post('/api/auth/logout',", loginStart);
   vm.runInNewContext(source.slice(loginStart, loginEnd), { app, loginLimiter: noop, loginAccountLimiter: noop, verifyCaptcha: async () => true, query, bcrypt, DUMMY_HASH: passwordHash, restoreExpiredTemporaryPassword: async () => {}, token, userView, credentialBinding, persistAuthenticatedSession, twoFactorBinding: binding, TWO_FACTOR_LIFETIME: LIFETIME, notifySuccessfulLogin: () => {}, Buffer });

@@ -971,6 +971,27 @@ test('success toast uses React-Toastify styling at bottom right and dismisses au
   await page.route('**/api/pages/1/reactions', route => route.fulfill({ json: { reactions: [{ mood: 'happy', count: 1 }], myReaction: 'happy' } }));
   await page.goto(origin);
   await page.locator('#acceptCookies').click();
+  await page.evaluate(() => {
+    window.__toastEnterObserved = false;
+    const record = value => {
+      if (String(value || '').includes('Toastify__slide-enter--bottom-right'))
+        window.__toastEnterObserved = true;
+    };
+    window.__toastAnimationObserver = new MutationObserver(records => {
+      for (const mutation of records) {
+        record(mutation.oldValue);
+        if (mutation.target instanceof Element) record(mutation.target.className);
+        for (const node of mutation.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          record(node.className);
+          node.querySelectorAll('.Toastify__toast').forEach(toast => record(toast.className));
+        }
+      }
+    });
+    window.__toastAnimationObserver.observe(document.body, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true,
+    });
+  });
   await page.locator('[data-mood="happy"]').click();
   const toast = page.locator('.Toastify__toast').last();
   await expect(toast).toBeVisible();
@@ -985,10 +1006,11 @@ test('success toast uses React-Toastify styling at bottom right and dismisses au
   expect(box.height).toBeGreaterThanOrEqual(64);
   await expect(toast).toHaveClass(/Toastify__toast--success/);
   await expect(toast).toHaveClass(/Toastify__toast-theme--colored/);
-  await expect(toast).toHaveClass(/Toastify__slide-enter--bottom-right/);
+  await expect.poll(() => page.evaluate(() => window.__toastEnterObserved)).toBe(true);
   await expect(toast).toHaveCSS('border-radius', '6px');
   await expect(toast).toHaveCSS('background-color', 'rgb(7, 188, 12)');
   await expect(toast).toHaveCount(0, { timeout: 5000 });
+  await page.evaluate(() => window.__toastAnimationObserver.disconnect());
 });
 
 test('sign-in button is clickable for visitors', async ({ page }) => {

@@ -513,6 +513,7 @@ function route() {
   const p = pathParts(),
     spaces = state.config?.spaces || [];
   if (!p.length) return { page: 'home', space: 'main', slug: null };
+  if (p[0] === 'user') return { page: 'public-profile', space:'main', id:p[1] || '', section:p[2] || 'profile', invalid:p.length>3 };
   if (p[0] === 'profile' && p.length <= 2) return { page: 'profile', space: 'main', section: p[1] || 'summary' };
   if (p[0] === 'admin') {
     const requested = new URLSearchParams(location.search).get('space') || 'main',
@@ -2110,7 +2111,9 @@ function renderLastEdited() {
       : 'en-US',
     { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: state.config?.site?.timeZone || 'America/Guayaquil' },
   ).format(date);
-  panel.innerHTML = `<span class="last-edited-label"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${t('Última edición por', 'Last edited by')}</span><span class="editor-chip">${userAvatarMarkup(page.updated_by_avatar, page.updated_by_name || t('Sistema', 'System'))}<strong>${esc(page.updated_by_name || t('Sistema', 'System'))}</strong></span><time datetime="${date.toISOString()}">${esc(formatted)}</time>`;
+  const authorId=Number(page.updated_by),linkedAuthor=Number.isSafeInteger(authorId)&&authorId>0;
+  const authorMarkup=`${userAvatarMarkup(page.updated_by_avatar, page.updated_by_name || t('Sistema', 'System'))}<strong>${esc(page.updated_by_name || t('Sistema', 'System'))}</strong>`;
+  panel.innerHTML = `<span class="last-edited-label"><i class="fa-regular fa-clock" aria-hidden="true"></i> ${t('Última edición por', 'Last edited by')}</span>${linkedAuthor?`<a class="editor-chip" href="/user/${authorId}">${authorMarkup}</a>`:`<span class="editor-chip">${authorMarkup}</span>`}<time datetime="${date.toISOString()}">${esc(formatted)}</time>`;
   panel.querySelector('img')?.addEventListener('error', event => event.target.remove(), { once: true });
   panel.hidden = false;
 }
@@ -2431,7 +2434,7 @@ function setView(view) {
     if(adminEditor){window.tinymce?.get('editContent')?.remove();adminEditor.closest('.admin-page-editor-layout')?.remove();}
   }
   if(view!=='articleWrap')window.TxWikiBlocks?.dispose($('#article'));
-  document.body.classList.remove('profile-mode', 'wiki-editing');
+  document.body.classList.remove('profile-mode', 'public-profile-mode', 'wiki-editing');
   window.TxWikiErrors?.unmount(document.getElementById('pageErrorScreen'));
   document.getElementById('pageErrorScreen')?.remove();
   document.body.classList.remove('page-error-mode');
@@ -2653,13 +2656,17 @@ function loadProfileModule() {
   });
   return profileModulePromise;
 }
+let publicProfileModulePromise;
+function loadPublicProfileModule() {
+  return publicProfileModulePromise ||= new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=localAssetUrl('/public-profile.js');script.onload=()=>window.TxPublicProfile?resolve(window.TxPublicProfile):reject(Error('Profile could not be loaded.'));script.onerror=()=>{script.remove();publicProfileModulePromise=null;reject(Error('Profile could not be loaded.'));};document.head.append(script);});
+}
 function profileDependencies() {
   const dialogs = {
     fire: settings => settledDialog(settings),
     getPopup: () => window.TxDialog.getPopup(),
     showValidationMessage: message => window.TxDialog.showValidationMessage(message),
   };
-  return { api, t, esc, TxDialog: dialogs, notify, state, setView, setAuthLink, createCaptchaController, checkPassword, closeMobileNav };
+  return { api, t, esc, TxDialog: dialogs, notify, state, setView, setAuthLink, createCaptchaController, checkPassword, closeMobileNav, loadPublicProfileModule };
 }
 async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null } = {}) {
   showLoading();
@@ -6466,6 +6473,11 @@ async function render(knownMe = null) {
   if (state.user?.mustChangePassword) {
     history.replaceState({}, '', '/change-password');
     forcePassword();
+    return;
+  }
+  if (info.page === 'public-profile') {
+    showLoading();
+    try { await (await loadPublicProfileModule()).view(info,profileDependencies()); } finally { hideLoading(); }
     return;
   }
   if (info.page === 'profile') {

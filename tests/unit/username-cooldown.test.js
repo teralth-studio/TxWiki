@@ -1,0 +1,20 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {startPublicProfileServer}=require('../helpers/public-profile-server.cjs');
+test('username cooldown is atomic, survives reload and does not block other profile fields',async t=>{
+  const fixture=await startPublicProfileServer();t.after(fixture.close);let cookie='',csrf='';
+  const request=async(url,method='GET',body)=>{const res=await fetch(fixture.origin+url,{method,headers:{cookie,origin:fixture.origin,'content-type':'application/json','x-csrf-token':csrf},body:body===undefined?undefined:JSON.stringify(body)});if(res.headers.get('set-cookie'))cookie=res.headers.get('set-cookie').split(';')[0];return res;};
+  await request('/fixture/session/1','POST');csrf=(await(await request('/api/auth/me')).json()).csrfToken;
+  const payload=username=>({username,fullName:'Display Name',preferredLanguage:'en',changed_at:0});
+  let res=await request('/api/profile','PUT',payload('user1'));assert.equal(res.status,200);assert.equal((await res.json()).usernameChangeAvailableAt,null);
+  assert.equal((await request('/api/profile','PUT',payload('user2'))).status,400);assert.equal((await fixture.query('SELECT * FROM profile_username_changes')).length,0);
+  const results=await Promise.all(['first-name','second-name'].map(username=>request('/api/profile','PUT',payload(username))));assert.deepEqual(results.map(res=>res.status).sort(),[200,409]);
+  const [user]=await fixture.query('SELECT username FROM users WHERE id=1');const [change]=await fixture.query('SELECT changed_at FROM profile_username_changes WHERE user_id=1');
+  const now=Date.now();assert.ok(Number(change.changed_at)<=now&&Number(change.changed_at)>now-10000);
+  res=await request('/api/profile');assert.equal((await res.json()).profile.usernameChangeAvailableAt,Number(change.changed_at)+30*86400000);
+  res=await request('/api/profile','PUT',{...payload(user.username),fullName:'Another Name'});assert.equal(res.status,200);assert.equal((await res.json()).usernameChangeAvailableAt,Number(change.changed_at)+30*86400000);
+  assert.equal((await request('/api/profile','PUT',payload('too-soon'))).status,409);
+  await fixture.query('UPDATE profile_username_changes SET changed_at=? WHERE user_id=1',[Date.now()-30*86400000]);
+  assert.equal((await request('/api/profile','PUT',payload('allowed-again'))).status,200);
+  assert.equal((await fixture.query('SELECT username FROM users WHERE id=1'))[0].username,'allowed-again');
+});

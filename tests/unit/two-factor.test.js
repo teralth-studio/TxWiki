@@ -30,6 +30,8 @@ test('TOTP secrets are authenticated encrypted and tokens cannot be replayed', (
 });
 
 test('setup, recovery codes, challenge binding and disable are enforced server-side', async t => {
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now);
   const user = { id: 8, email: 'person@example.test', username: 'person', verified_at: new Date(), password_hash: 'stored', role: 'user', is_primary_admin: 0, must_change_password: 0, two_factor_secret: null, two_factor_recovery_codes: null, two_factor_last_step: null };
   let locked = false;
   const waiters = [];

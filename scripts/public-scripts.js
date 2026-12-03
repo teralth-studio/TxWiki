@@ -12,6 +12,7 @@ const publicRoot = path.join(__dirname, '..', 'public');
 const scripts = new Map([
   ['/error-screen.js', 'error-screen.js'],
   ['/profile-ui.js', 'profile-ui.js'],
+  ['/public-profile.js', 'public-profile.js'],
   ['/oauth-complete.js', 'oauth-complete.js'],
   ['/theme-bootstrap.js', 'theme-bootstrap.js'],
   ['/notifications.js', 'notifications.js'],

@@ -79,7 +79,7 @@
   }
   async function profile(section, deps) {
     const { api, t, esc, TxDialog, notify, state, setView, setAuthLink, createCaptchaController, checkPassword } = deps;
-    const sections = [['summary', t('Resumen', 'Summary'), 'user'], ['notifications', t('Notificaciones', 'Notifications'), 'bell'], ['connections', t('Conexiones', 'Connections'), 'plug'], ['settings', t('Ajustes de perfil', 'Profile settings'), 'cog'], ['security', t('Seguridad', 'Security'), 'shield']];
+    const sections = [['summary', t('Resumen', 'Summary'), 'user'], ['notifications', t('Notificaciones', 'Notifications'), 'bell'], ['connections', t('Conexiones', 'Connections'), 'plug'], ['settings', t('Ajustes de perfil', 'Profile settings'), 'cog'], ['public', t('Perfil público', 'Public profile'), 'address-card'], ['security', t('Seguridad', 'Security'), 'shield']];
     if (!sections.some(([key]) => key === section)) section = 'summary';
     setView('adminPanel');
     document.body.classList.add('profile-mode');
@@ -93,7 +93,9 @@
     $('#breadcrumbs').innerHTML = `<span>${t('Mi cuenta', 'My account')}</span><i class="fa-solid fa-chevron-right"></i><span>${esc(title)}</span>`;
     $('#adminPanel').innerHTML = `<div class="admin-heading"><h1>${esc(title)}</h1></div><div id="profileContent"></div>`;
     const root = $('#profileContent'), data = await api('/api/profile');
+    root.dataset.profileSection = section;
     renderProfileIdentity(data.profile.avatar || data.user.avatar, data.user.username);
+    if(section==='public') { await (await deps.loadPublicProfileModule()).settings(root,deps);return; }
     const success = () => notify({ icon: 'success', title: t('Cambios guardados', 'Changes saved') });
     const field = (label, name, type = 'text', value = '') => `<label class="field"><span>${label}</span><input class="settings-input" name="${name}" type="${type}" value="${esc(value)}" ${type === 'password' ? 'autocomplete="current-password"' : ''}></label>`;
     const preferredLanguageName = code => {
@@ -161,9 +163,19 @@
       }; });
     }
     if (section === 'settings') {
-      root.innerHTML = `<form id="profileSettings" class="admin-section"><h2><i class="fa-solid fa-user-gear"></i> ${t('Ajustes generales', 'General settings')}</h2><label class="field">${t('Avatar (JPEG o PNG, máximo 2 MB)', 'Avatar (JPEG or PNG, up to 2 MB)')}<input type="file" name="avatar" accept="image/jpeg,image/png" data-current-src="${esc(data.profile.avatar || '')}"></label>${field(t('Nombre de usuario', 'Username'), 'username', 'text', data.user.username)}${field(t('Nombre completo', 'Full name'), 'fullName', 'text', data.profile.fullName)}<label class="field">${t('Idioma preferido', 'Preferred language')}<select name="preferredLanguage" class="settings-input">${state.config.languages.map(language => `<option value="${esc(language)}" ${language === data.profile.preferredLanguage ? 'selected' : ''}>${esc(language)}</option>`).join('')}</select></label><button type="submit" class="primary-button">${t('Guardar cambios', 'Save changes')}</button></form><form id="profileEmail" class="admin-section"><h2><i class="fa-solid fa-envelope"></i> ${t('Cambiar correo', 'Change email')}</h2>${field(t('Correo electrónico', 'Email address'), 'email', 'email', data.user.email)}${field(t('Contraseña actual', 'Current password'), 'password', 'password')}<p>${t('Debes confirmar el nuevo correo antes de aplicar el cambio.', 'Confirm the new email address before the change is applied.')}</p><button type="submit" class="primary-button">${t('Cambiar correo', 'Change email')}</button></form>`;
+      root.innerHTML = `<form id="profileSettings" class="admin-section"><h2><i class="fa-solid fa-user-gear"></i> ${t('Ajustes generales', 'General settings')}</h2><label class="field">${t('Avatar (JPEG o PNG, máximo 2 MB)', 'Avatar (JPEG or PNG, up to 2 MB)')}<input type="file" name="avatar" accept="image/jpeg,image/png" data-current-src="${esc(data.profile.avatar || '')}"></label>${field(t('Nombre de usuario', 'Username'), 'username', 'text', data.user.username)}${field(t('Nombre completo', 'Full name'), 'fullName', 'text', data.profile.fullName)}<label class="field"><span>${t('Idioma preferido', 'Preferred language')}</span><select name="preferredLanguage" class="settings-input">${state.config.languages.map(language => `<option value="${esc(language)}" ${language === data.profile.preferredLanguage ? 'selected' : ''}>${esc(language)}</option>`).join('')}</select></label><button type="submit" class="primary-button">${t('Guardar cambios', 'Save changes')}</button></form><form id="profileEmail" class="admin-section"><h2><i class="fa-solid fa-envelope"></i> ${t('Cambiar correo', 'Change email')}</h2>${field(t('Correo electrónico', 'Email address'), 'email', 'email', data.user.email)}${field(t('Contraseña actual', 'Current password'), 'password', 'password')}<p>${t('Debes confirmar el nuevo correo antes de aplicar el cambio.', 'Confirm the new email address before the change is applied.')}</p><button type="submit" class="primary-button">${t('Cambiar correo', 'Change email')}</button></form>`;
       for (const option of $('#profileSettings [name="preferredLanguage"]', root).options)
         option.textContent = preferredLanguageName(option.value);
+      const usernameInput=$('#profileSettings [name="username"]',root);
+      const fields = document.createElement('div');
+      fields.className = 'profile-form-fields';
+      const settingsForm = $('#profileSettings', root);
+      settingsForm.insertBefore(fields, usernameInput.parentElement);
+      for (const name of ['username', 'fullName', 'preferredLanguage'])
+        fields.append(settingsForm.querySelector(`[name="${name}"]`).parentElement);
+      const cooldownHelp=document.createElement('p');cooldownHelp.id='usernameChangeHelp';cooldownHelp.className='field-help';usernameInput.parentElement.after(cooldownHelp);usernameInput.setAttribute('aria-describedby',cooldownHelp.id);
+      const updateUsernameCooldown=value=>{const next=Number(value),blocked=Number.isFinite(next)&&next>Date.now();usernameInput.readOnly=blocked;cooldownHelp.textContent=t('Puedes cambiar tu nombre de usuario una vez cada 30 días.','You can change your username once every 30 days.')+(blocked?' '+t('Disponible a partir de:','Available from:')+' '+new Intl.DateTimeFormat(state.lang||'en',{dateStyle:'long',timeStyle:'short',timeZone:state.config.site.timeZone||'UTC'}).format(new Date(next)):'');};
+      updateUsernameCooldown(data.profile.usernameChangeAvailableAt);
       let avatarRemoved = false;
       const avatarInput = $('#profileSettings [name="avatar"]', root);
       avatarInput.addEventListener('tx-file-upload-clear', () => { avatarRemoved = true; });
@@ -174,7 +186,8 @@
         const avatar = values.get('avatar');
         if (avatar?.size) { if (avatar.size > 2097152 || !['image/jpeg', 'image/png'].includes(avatar.type)) throw new Error(t('Selecciona un JPEG o PNG de hasta 2 MB.', 'Choose a JPEG or PNG up to 2 MB.')); const form = new FormData(); form.append('avatar', avatar); const result = await api('/api/profile/avatar', { method: 'POST', body: form }); data.profile.avatar = result.avatar; data.user.avatar = result.avatar; state.user.avatar = result.avatar; avatarInput.dataset.currentSrc = result.avatar; avatarInput.value = ''; avatarInput._txFileUploadSync?.(); renderProfileIdentity(result.avatar, state.user.username); }
         else if (avatarRemoved) { await api('/api/profile/avatar', { method: 'DELETE' }); data.profile.avatar = ''; data.user.avatar = ''; state.user.avatar = ''; avatarRemoved = false; avatarInput.dataset.currentSrc = ''; avatarInput._txFileUploadSync?.(); renderProfileIdentity('', state.user.username); }
-        await api('/api/profile', { method: 'PUT', body: JSON.stringify({ username: values.get('username'), fullName: values.get('fullName'), preferredLanguage: values.get('preferredLanguage') }) });
+        const result=await api('/api/profile', { method: 'PUT', body: JSON.stringify({ username: values.get('username'), fullName: values.get('fullName'), preferredLanguage: values.get('preferredLanguage') }) });
+        updateUsernameCooldown(result.usernameChangeAvailableAt);
         const languageChanged = state.lang !== values.get('preferredLanguage');
         state.user.username = values.get('username'); state.lang = values.get('preferredLanguage'); localStorage.setItem('wiki-language', state.lang); setAuthLink();
         renderProfileIdentity(data.profile.avatar || data.user.avatar, state.user.username);
