@@ -78,6 +78,9 @@ test('beta and normal tags publish releases and Playwright CI uses ten workers',
   assert.match(publishJob, /beta-\$\{RELEASE_VERSION\}\.zip/);
   assert.match(publishJob, /--prerelease/);
   assert.match(playwright, /workers: process\.env\.CI \? 10 : undefined/);
-  assert.match(workflow, /npx playwright test --project=\$\{\{ matrix\.project \}\} --workers=10/);
+  assert.match(workflow, /- project: firefox[\s\S]*?- project: firefox/);
+  assert.match(workflow, /- project: webkit[\s\S]*?- project: webkit/);
+  assert.match(workflow, /shard_args="--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.shard_total \}\}"/);
+  assert.match(workflow, /npx playwright test --project=\$\{\{ matrix\.project \}\} --workers=10 \$shard_args/);
   assert.doesNotMatch(playwright, /name: 'mobile-webkit',[\s\S]*?workers:/);
 });
