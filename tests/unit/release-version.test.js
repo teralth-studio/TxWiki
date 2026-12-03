@@ -84,6 +84,7 @@ test('beta and normal tags publish releases and Playwright CI shards Firefox and
   assert.match(workflow, /shard_args="--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.shard_total \}\}"/);
   assert.match(workflow, /- project: firefox[\s\S]*?workers: 5/);
   assert.match(workflow, /- project: webkit[\s\S]*?workers: 5/);
+  assert.match(workflow, /- name: Run Playwright tests\r?\n        shell: bash\r?\n        run: \|/);
   assert.match(workflow, /npx playwright test --project=\$\{\{ matrix\.project \}\} --workers=\$\{\{ matrix\.workers \}\} \$shard_args/);
   assert.doesNotMatch(playwright, /name: 'mobile-webkit',[\s\S]*?workers:/);
 });

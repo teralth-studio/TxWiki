@@ -472,7 +472,6 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
     env:
-      HOME: /root
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
       CI: true
     permissions:
@@ -497,6 +496,7 @@ jobs:
         run: npm run build:assets
 
       - name: Run Playwright tests
+        shell: bash
         run: |
           set -euo pipefail
           shard_args=""
