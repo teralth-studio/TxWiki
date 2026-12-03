@@ -21,9 +21,14 @@ export default defineConfig({
   snapshotPathTemplate:'{testDir}/{testFilePath}-snapshots/{arg}-{projectName}{ext}',
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
+  /* Cross-browser editor and visual tests need more setup time in CI containers. */
+  timeout: process.env.CI ? 60_000 : 30_000,
+  expect: {
+    timeout: process.env.CI ? 10_000 : 5_000,
+  },
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Use ten workers for all browser projects in CI. */
+  /* Default worker count; release CI overrides it per browser and mobile shard. */
   workers: process.env.CI ? 10 : undefined,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: 'html',

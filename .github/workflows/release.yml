@@ -442,24 +442,31 @@ jobs:
           - project: chromium
             shard: 1
             shard_total: 1
+            workers: 10
           - project: firefox
             shard: 1
             shard_total: 2
+            workers: 5
           - project: firefox
             shard: 2
             shard_total: 2
+            workers: 5
           - project: webkit
             shard: 1
             shard_total: 2
+            workers: 5
           - project: webkit
             shard: 2
             shard_total: 2
+            workers: 5
           - project: mobile-chromium
             shard: 1
             shard_total: 1
+            workers: 4
           - project: mobile-webkit
             shard: 1
             shard_total: 1
+            workers: 4
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
@@ -496,7 +503,7 @@ jobs:
           if [[ "${{ matrix.shard_total }}" != "1" ]]; then
             shard_args="--shard=${{ matrix.shard }}/${{ matrix.shard_total }}"
           fi
-          npx playwright test --project=${{ matrix.project }} --workers=10 $shard_args
+          npx playwright test --project=${{ matrix.project }} --workers=${{ matrix.workers }} $shard_args
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}
@@ -504,6 +511,15 @@ jobs:
         with:
           name: ${{ matrix.shard_total == 1 && format('playwright-report-{0}', matrix.project) || format('playwright-report-{0}-{1}-of-{2}', matrix.project, matrix.shard, matrix.shard_total) }}
           path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Upload Playwright test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.shard_total == 1 && format('test-results-{0}', matrix.project) || format('test-results-{0}-{1}-of-{2}', matrix.project, matrix.shard, matrix.shard_total) }}
+          path: test-results/
           if-no-files-found: ignore
           retention-days: 30
 
