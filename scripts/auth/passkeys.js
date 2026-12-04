@@ -45,6 +45,7 @@ function registerPasskeyRoutes(
     query,
     auth,
     limiter,
+    authLimiter = limiter,
     bcrypt,
     sessionSecret,
     token,
@@ -262,7 +263,7 @@ function registerPasskeyRoutes(
   );
   app.post(
     '/api/auth/passkeys/options',
-    limiter,
+    authLimiter,
     wrap(async (req, res) => {
       if (verifyCaptcha && !(await verifyCaptcha(req, 'login')))
         throw fail('Complete the CAPTCHA verification.');
@@ -278,7 +279,7 @@ function registerPasskeyRoutes(
   );
   app.post(
     '/api/auth/passkeys/verify',
-    limiter,
+    authLimiter,
     wrap(async (req, res) => {
       const pending = await consume(req, 'authenticate'),
         value = response(req);

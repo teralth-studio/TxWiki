@@ -578,17 +578,13 @@ async function applyUpdatePackage({
   createBackup,
   restart,
   installedVersion,
+  allowVersionReset = false,
   onProgress = () => {},
 }) {
   await ensureUpdateTables(pool);
   const [priorUpdate] = await pool.execute('SELECT update_id FROM wiki_updates WHERE update_id=?', [pkg.id]);
   if (priorUpdate.length) throw new UpdateError('Este paquete ya se instaló.', 409);
-  const [priorHistory] = await pool.query('SELECT release_version FROM wiki_updates');
-  const priorVersion = priorHistory.reduce(
-    (latest, row) => (compareVersions(row.release_version, latest) > 0 ? row.release_version : latest),
-    installedVersion,
-  );
-  if (compareVersions(pkg.version, priorVersion) <= 0)
+  if (!allowVersionReset && compareVersions(pkg.version, installedVersion) <= 0)
     throw new UpdateError('La versión debe ser superior a la ya instalada.', 409);
   const lockConnection = await pool.getConnection();
   let lockAcquired = false;
@@ -604,12 +600,7 @@ async function applyUpdatePackage({
       [pkg.id],
     );
     if (existingUpdate.length) throw new UpdateError('Este paquete ya se instaló.', 409);
-    const [history] = await lockConnection.query('SELECT release_version FROM wiki_updates');
-    const currentVersion = history.reduce(
-      (latest, row) => (compareVersions(row.release_version, latest) > 0 ? row.release_version : latest),
-      installedVersion,
-    );
-    if (compareVersions(pkg.version, currentVersion) <= 0)
+    if (!allowVersionReset && compareVersions(pkg.version, installedVersion) <= 0)
       throw new UpdateError('La versión debe ser superior a la ya instalada.', 409);
 
     onProgress('backup', 30);

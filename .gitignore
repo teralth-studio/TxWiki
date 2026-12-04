@@ -53,3 +53,6 @@ Desktop.ini
 /.nyc_output/
 /.cache/
 **/.cache/
+
+# Markdowns
+*.md

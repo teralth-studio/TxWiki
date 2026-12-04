@@ -205,7 +205,7 @@ test('updates install new signed scripts, styles and binary assets from the shar
   });
 });
 
-test('updates admin status handles an empty update history and populated history', async () => {
+test('updates admin status reports the installed version regardless of update history', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8');
   const start = source.indexOf("app.get('/api/admin/updates'");
   const end = source.indexOf("\napp.get('/api/updates/progress'", start);
@@ -238,7 +238,7 @@ test('updates admin status handles an empty update history and populated history
   const updates = [{ update_id: 'release-1-2-4', release_version: '1.2.4', applied_at: '2026-11-08' }];
   context.pool.query = async sql => sql.includes('COUNT(*)') ? [[{ total: 1 }]] : [updates];
   await handler({ query: {} }, response, error => { throw error; });
-  assert.equal(response.payload.currentVersion, '1.2.4');
+  assert.equal(response.payload.currentVersion, '1.2.3');
   assert.deepEqual(Array.from(response.payload.updates), updates);
 });
 
@@ -736,6 +736,35 @@ test('applying an update creates a backup, installs files, and releases its data
     assert.equal(restarted, true);
     assert.ok(pool.calls.some(([owner, sql]) => owner === 'connection' && sql.includes('RELEASE_LOCK')));
     assert.ok(pool.calls.some(([owner]) => owner === 'release'));
+  });
+});
+
+test('a verified release reset can replace an older installation with a higher semantic version', async () => {
+  await temporaryDirectory(async (directory) => {
+    await fs.promises.mkdir(path.join(directory, 'public'));
+    const pkg = {
+      id: 'v0.1.1',
+      version: '0.1.1',
+      files: [{ path: 'public/app.js', content: Buffer.from('window.updateReady = true;') }],
+      migrations: [],
+    };
+    const options = {
+      pkg,
+      root: directory,
+      pool: makePool(),
+      createBackup: async () => ({ name: 'backup-reset' }),
+      restart: async () => {},
+      installedVersion: '2.2.7',
+    };
+
+    await assert.rejects(applyUpdatePackage(options), /La versión debe ser superior/);
+    const result = await applyUpdatePackage({ ...options, allowVersionReset: true });
+
+    assert.equal(result.version, '0.1.1');
+    assert.equal(
+      await fs.promises.readFile(path.join(directory, 'public', 'app.js'), 'utf8'),
+      'window.updateReady = true;',
+    );
   });
 });
 

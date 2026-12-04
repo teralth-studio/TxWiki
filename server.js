@@ -68,6 +68,7 @@ const {
   countVersionsBehind,
   downloadReleasePackage,
   getLatestRelease,
+  isReleaseNewerThan,
 } = require('./scripts/updates/github-releases');
 const {
   UpdateError,
@@ -2828,7 +2829,7 @@ registerTwoFactorRoutes(app, {
   token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange,
 });
 require('./scripts/auth/passkeys').registerPasskeyRoutes(app, {
-  pool, query, auth, limiter: twoFactorLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
+  pool, query, auth, limiter: twoFactorLimiter, authLimiter: loginLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
   token, userView, invalidateUserSessions, notifySuccessfulLogin, verifyCaptcha,
 });
 require('./scripts/public-profiles').registerPublicProfileRoutes(app, { pool, query, auth, limiter: loginLimiter });
@@ -3349,10 +3350,9 @@ app.get('/api/admin/updates', auth, requirePermission('updates.install'), async 
       'SELECT update_id,release_version,applied_at FROM wiki_updates ORDER BY applied_at DESC,update_id DESC LIMIT 5 OFFSET ?',
       [(page - 1) * 5],
     );
-    const [latest] = page === 1 ? [rows] : await pool.query('SELECT release_version FROM wiki_updates ORDER BY applied_at DESC,update_id DESC LIMIT 1');
     res.set('Cache-Control', 'private, no-store').json({
       configured: Boolean(updatePublicKey),
-      currentVersion: latest[0]?.release_version || systemVersion(),
+      currentVersion: systemVersion(),
       page, totalPages,
       updates: rows,
     });
@@ -3379,18 +3379,13 @@ app.get('/api/updates/progress', (req, res) => {
 app.get('/api/admin/updates/latest', auth, requirePermission('updates.install'), async (req, res, next) => {
   try {
     await ensureUpdateTables(pool);
-    const [history] = await pool.query('SELECT release_version FROM wiki_updates');
-    const currentVersion = history.reduce(
-      (latest, row) => (compareVersions(row.release_version, latest) > 0 ? row.release_version : latest),
-      systemVersion(),
-    );
+    const currentVersion = systemVersion();
     const release = await getOfficialRelease();
-    const comparison = compareVersions(release.version, currentVersion);
     res.set('Cache-Control', 'private, no-store').json({
       currentVersion,
       latestVersion: release.version,
       releaseTag: release.tag,
-      available: comparison > 0,
+      available: isReleaseNewerThan(release, release.tag, currentVersion),
       versionsBehind: countVersionsBehind(release, currentVersion),
       assetAvailable: Boolean(release.asset),
       publishedAt: release.publishedAt,
@@ -3428,16 +3423,16 @@ async function validateUpdatePackage(req, res, next, file, expectedRelease = nul
       (pkg.version !== expectedRelease.version || pkg.id !== expectedRelease.tag)
     )
       throw new UpdateError('El paquete firmado no coincide con la release oficial consultada.', 400);
+    const currentVersion = systemVersion();
+    const release = expectedRelease || await getOfficialRelease();
+    const matchingRelease = release.releases?.find(
+      (entry) => entry.tag === pkg.id && entry.version === pkg.version,
+    );
+    if (!matchingRelease || !isReleaseNewerThan(release, pkg.id, currentVersion))
+      throw new UpdateError('El paquete no pertenece a una release oficial más reciente.', 409);
     await ensureUpdateTables(pool);
     const [priorUpdate] = await pool.execute('SELECT update_id FROM wiki_updates WHERE update_id=?', [pkg.id]);
     if (priorUpdate.length) throw new UpdateError('Este paquete ya se instaló.', 409);
-    const [history] = await pool.query('SELECT release_version FROM wiki_updates');
-    const priorVersion = history.reduce(
-      (latest, row) => (compareVersions(row.release_version, latest) > 0 ? latest : row.release_version),
-      systemVersion(),
-    );
-    if (compareVersions(pkg.version, priorVersion) <= 0)
-      throw new UpdateError('La versión debe ser superior a la ya instalada.', 409);
 
     setUpdateValidation('preflight', 32, 0);
     connection = await pool.getConnection();
@@ -3460,6 +3455,7 @@ async function validateUpdatePackage(req, res, next, file, expectedRelease = nul
       token: validationToken,
       userId: req.session.user.id,
       pkg,
+      allowVersionReset: compareVersions(pkg.version, currentVersion) <= 0,
       expiresAt: Date.now() + 5 * 60 * 1000,
       expiry,
     };
@@ -3513,13 +3509,8 @@ app.post(
     try {
       setUpdateValidation('preparing', 1, 0);
       const release = await getOfficialRelease();
-      await ensureUpdateTables(pool);
-      const [history] = await pool.query('SELECT release_version FROM wiki_updates');
-      const currentVersion = history.reduce(
-        (latest, row) => (compareVersions(row.release_version, latest) > 0 ? latest : row.release_version),
-        systemVersion(),
-      );
-      if (compareVersions(release.version, currentVersion) <= 0)
+      const currentVersion = systemVersion();
+      if (!isReleaseNewerThan(release, release.tag, currentVersion))
         throw new UpdateError('El sistema ya está en la versión más reciente.', 409);
       if (!release.asset)
         throw new UpdateError('La release más reciente no contiene el paquete ZIP oficial esperado.', 503);
@@ -3581,6 +3572,7 @@ app.post(
         pool,
         createBackup,
         installedVersion: systemVersion(),
+        allowVersionReset: validated.allowVersionReset,
         onProgress: (stage, progress) =>
           setUpdateMaintenance(stage, stage === 'preflight' ? 28 + Math.floor(((progress - 18) / 10) * 2) : progress),
         restart: async () => {

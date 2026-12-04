@@ -34,6 +34,7 @@ test('a session authenticated with a deleted passkey is rejected on its next API
 
 test('passkey ceremonies enforce reauthentication, ownership, UV, binding, one use and preserve password/OAuth 2FA', async t => {
   let verified = true, userVerified = true;
+  let userLimiterCalls = 0, authLimiterCalls = 0;
   const verification = {
     ...require('@simplewebauthn/server'),
     verifyRegistrationResponse: async options => {
@@ -45,7 +46,21 @@ test('passkey ceremonies enforce reauthentication, ownership, UV, binding, one u
       return { verified, authenticationInfo: { userVerified, newCounter: 1 } };
     },
   };
-  const fixture = await startPasskeyServer(verification); t.after(fixture.close);
+  const fixture = await startPasskeyServer(verification, undefined, {
+    limiter: (req, res, next) => {
+      userLimiterCalls++;
+      try {
+        `user:${req.session.pendingTwoFactor?.id || req.session.user.id}`;
+        next();
+      } catch (error) {
+        next(error);
+      }
+    },
+    authLimiter: (req, res, next) => {
+      authLimiterCalls++;
+      next();
+    },
+  }); t.after(fixture.close);
   let cookie = '', csrf = '';
   const request = async (url, method = 'GET', body, headers = {}) => {
     const result = await fetch(fixture.origin + url, { method, redirect: 'manual', headers: { cookie, origin: fixture.origin, 'x-csrf-token': csrf, 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -103,10 +118,14 @@ test('passkey ceremonies enforce reauthentication, ownership, UV, binding, one u
   assert.equal((await (await request('/fixture/state')).json()).user, null);
   await request('/fixture/logout', 'POST'); cookie = ''; await refresh();
   const authentication = () => request('/api/auth/passkeys/options', 'POST', { rememberMe: true });
-  await authentication();
+  const userLimiterCallsBeforeLogin = userLimiterCalls;
+  assert.equal((await authentication()).status, 200);
+  assert.equal(authLimiterCalls, 1);
+  assert.equal(userLimiterCalls, userLimiterCallsBeforeLogin);
   const assertion = { type: 'public-key', id: key.credential_id, response: { userHandle: 'wrong' } };
   const authenticate = () => request('/api/auth/passkeys/verify', 'POST', { response: assertion });
   assert.equal((await authenticate()).status, 400);
+  assert.equal(authLimiterCalls, 2);
   assertion.response.userHandle = key.user_handle;
   await authentication(); userVerified = false; assert.equal((await authenticate()).status, 400);
   await authentication(); userVerified = true; verified = false; assert.equal((await authenticate()).status, 400);

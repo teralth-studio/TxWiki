@@ -16,10 +16,14 @@ const allowedDownloadHosts = new Set([
 
 function parseVersion(value) {
   if (typeof value !== 'string' || value.length > 64) return null;
-  const match = /^(?:v)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(value || '');
+  const match = /^(?:v)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-release)?$/.exec(value || '');
   return match && match.slice(1).every((part) => part.length <= 18)
     ? match.slice(1).map(BigInt)
     : null;
+}
+
+function releaseVersion(tag) {
+  return String(tag).replace(/^v/, '').replace(/-release$/, '');
 }
 
 function compareReleaseVersions(left, right) {
@@ -79,7 +83,7 @@ async function fetchReleaseList(fetchImpl) {
 function releaseAsset(release) {
   const tag = release.tag_name;
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const matching = assets.filter((asset) => asset?.name === `${tag}.zip`);
+  const matching = assets.filter((asset) => asset?.name === `${releaseVersion(tag)}-release.zip`);
   if (matching.length !== 1) return null;
   const [asset] = matching;
   if (
@@ -106,17 +110,33 @@ async function getLatestRelease(fetchImpl = globalThis.fetch) {
         parseVersion(release.tag_name)
       );
     })
-    .sort((left, right) => compareReleaseVersions(right.tag_name, left.tag_name));
+    .sort((left, right) => {
+      const leftPublished = Date.parse(left.published_at || left.created_at || '') || 0;
+      const rightPublished = Date.parse(right.published_at || right.created_at || '') || 0;
+      return rightPublished - leftPublished;
+    });
   if (!stable.length) throw new Error('No stable versioned releases were found on GitHub.');
 
+  const releaseHistory = [];
+  const seenVersions = new Set();
+  for (const release of stable) {
+    const version = releaseVersion(release.tag_name);
+    if (seenVersions.has(version)) continue;
+    seenVersions.add(version);
+    releaseHistory.push({
+      tag: release.tag_name,
+      version,
+      publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
+    });
+  }
   const latest = stable[0];
-  const versions = [...new Set(stable.map((release) => release.tag_name.replace(/^v/, '')))];
   return {
     tag: latest.tag_name,
-    version: latest.tag_name.replace(/^v/, ''),
+    version: releaseVersion(latest.tag_name),
     publishedAt: typeof latest.published_at === 'string' ? latest.published_at : null,
     asset: releaseAsset(latest),
-    versions,
+    versions: releaseHistory.map((release) => release.version),
+    releases: releaseHistory,
   };
 }
 
@@ -125,8 +145,9 @@ function releaseDownloadUrl(release) {
     !release ||
     typeof release.tag !== 'string' ||
     !parseVersion(release.tag) ||
+    release.version !== releaseVersion(release.tag) ||
     !release.asset ||
-    release.asset.name !== `${release.tag}.zip` ||
+    release.asset.name !== `${release.version}-release.zip` ||
     !Number.isSafeInteger(release.asset.size) ||
     release.asset.size < 1 ||
     release.asset.size > maxPackageBytes
@@ -217,7 +238,18 @@ async function downloadReleasePackage(
 
 function countVersionsBehind(release, currentVersion) {
   if (!parseVersion(currentVersion)) return null;
-  return release.versions.filter((version) => compareReleaseVersions(version, currentVersion) > 0).length;
+  const currentIndex = release.versions.findIndex((version) => compareReleaseVersions(version, currentVersion) === 0);
+  return currentIndex < 0 ? release.versions.length : currentIndex;
+}
+
+function isReleaseNewerThan(release, targetTag, currentVersion) {
+  if (!parseVersion(currentVersion)) return false;
+  const targetIndex = release.releases?.findIndex((entry) => entry.tag === targetTag) ?? -1;
+  if (targetIndex < 0) return false;
+  const currentIndex = release.releases.findIndex(
+    (entry) => compareReleaseVersions(entry.version, currentVersion) === 0,
+  );
+  return currentIndex < 0 ? targetIndex === 0 : targetIndex < currentIndex;
 }
 
 module.exports = {
@@ -225,6 +257,7 @@ module.exports = {
   countVersionsBehind,
   downloadReleasePackage,
   getLatestRelease,
+  isReleaseNewerThan,
   maxPackageBytes,
   parseVersion,
 };
