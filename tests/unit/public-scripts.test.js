@@ -24,7 +24,7 @@ function conditionalGet(url, etag) {
 }
 
 test('mobile documentation search opens navigation and focuses the search input', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf("$('#mobileDocsSearch').onclick =");
   const end = source.indexOf("\n$('#closeSidebar').onclick", start);
   assert.ok(start >= 0 && end > start);
@@ -39,7 +39,7 @@ test('mobile documentation search opens navigation and focuses the search input'
 });
 
 test('application bundle initializes the updates module before the app code', () => {
-  const updatesSource = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'admin-updates.js'), 'utf8');
+  const updatesSource = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('admin-updates.js')), 'utf8');
   const bundle = composeAppScript('window.appSawUpdates = typeof window.TeralthAdminUpdates.render;', updatesSource);
   const context = { window: {} };
   vm.runInNewContext(bundle, context);
@@ -48,8 +48,8 @@ test('application bundle initializes the updates module before the app code', ()
 
 test('theme bootstrap is external and applies the saved light theme', () => {
   const root = path.join(__dirname, '..', '..');
-  const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
-  const source = fs.readFileSync(path.join(root, 'public', 'theme-bootstrap.js'), 'utf8');
+  const html = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('index.html')), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('theme-bootstrap.js')), 'utf8');
   assert.match(html, /<script src="\/theme-bootstrap\.js"><\/script>/);
   assert.doesNotMatch(html, /<script\b(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i);
 
@@ -98,7 +98,7 @@ test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded
     }
   });
   try {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}/app.js`);
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/legacy-app.js`);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /javascript/);
     const context = {
@@ -132,7 +132,7 @@ test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded
 });
 
 test('support card visibility follows the persisted site setting', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function renderSupportCard()');
   const end = source.indexOf('\nfunction ', start + 1);
   assert.ok(start >= 0 && end > start);
@@ -159,7 +159,7 @@ test('support card visibility follows the persisted site setting', () => {
 });
 
 test('fatal error message includes a sanitized code in brackets', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function showCouldNotStart(');
   const end = source.indexOf('\nfunction isUserError(', start);
   assert.ok(start >= 0 && end > start);
@@ -187,7 +187,7 @@ test('fatal error message includes a sanitized code in brackets', () => {
 });
 
 test('form errors use localized notifications while internal errors use the fatal screen', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function isUserError(');
   const end = source.indexOf('\nasync function confirmUnsaved(', start);
   assert.ok(start >= 0 && end > start);
@@ -209,7 +209,7 @@ test('form errors use localized notifications while internal errors use the fata
 });
 
 test('image uploads handle JSON, proxy errors and malformed successful responses', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function responseError(');
   const end = source.indexOf('\nfunction userErrorText(', start);
   assert.ok(start >= 0 && end > start);
@@ -247,7 +247,7 @@ test('image uploads handle JSON, proxy errors and malformed successful responses
 });
 
 test('registration confirmation translates as a success message in every supported language', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function localizedMessage(');
   const end = source.indexOf('\nfunction showCouldNotStart(', start);
   assert.ok(start >= 0 && end > start);
@@ -263,7 +263,7 @@ test('registration confirmation translates as a success message in every support
 });
 
 test('admin upload requests leave multipart content type to the browser', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('async function api(path, options = {})');
   const end = source.indexOf('\nfunction localizedMessage(', start);
   assert.ok(start >= 0 && end > start);
@@ -289,7 +289,7 @@ test('admin upload requests leave multipart content type to the browser', async 
 });
 
 test('update admin page validates the selected package before opening maintenance', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'admin-updates.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('admin-updates.js')), 'utf8');
   let submit;
   const file = new File(['zip'], 'release.zip');
   const button = { disabled: false };
@@ -431,7 +431,7 @@ test('update admin page validates the selected package before opening maintenanc
 });
 
 test('password change messages describe the outcome without internal delivery details', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function passwordChangeNotificationText(');
   const end = source.indexOf('\nconst captchaScriptLoads', start);
   assert.ok(start >= 0 && end > start);
@@ -449,7 +449,7 @@ test('password change messages describe the outcome without internal delivery de
 });
 
 test('verification screen escapes the account email and keeps resend interactive', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function verificationWall(');
   const end = source.indexOf('\nfunction checkPassword(', start);
   const shellStart = source.indexOf('function flyonAuthShell(');
@@ -484,7 +484,7 @@ test('verification screen escapes the account email and keeps resend interactive
 });
 
 test('notification adapter sends one localized title and status to the toast bridge', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function notify(');
   const end = source.indexOf('\nfunction setNotice(', start);
   assert.ok(start >= 0 && end > start);
@@ -502,7 +502,7 @@ test('notification adapter sends one localized title and status to the toast bri
 });
 
 test('React-Toastify notification bridge uses its runtime and validates messages', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'notifications.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('notifications.js')), 'utf8');
   const calls = [], rendered = [], closeButtons = [{ setAttribute(name, value) { this[name] = value; } }];
   const rootElement = { id: '', querySelectorAll: () => closeButtons };
   const toast = Object.fromEntries(['success', 'error', 'info', 'warning'].map(type => [
@@ -551,7 +551,7 @@ test('React-Toastify notification bridge uses its runtime and validates messages
 });
 
 test('shared pagination centers accessible previous/next controls and escapes labels', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'pagination.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('pagination.js')), 'utf8');
   class MockElement {
     constructor() { this.classList = { add: name => this.classes.add(name) }; this.classes = new Set(); }
   }
@@ -574,7 +574,7 @@ test('shared pagination centers accessible previous/next controls and escapes la
 });
 
 test('return URLs cannot redirect outside the current origin', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function safeLocalReturn(');
   const end = source.indexOf('\nfunction renderSpaces(', start);
   assert.ok(start >= 0 && end > start);
@@ -589,7 +589,7 @@ test('return URLs cannot redirect outside the current origin', () => {
 });
 
 test('external page redirects require a visible link while same-origin redirects stay automatic', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function renderExternalRedirect(');
   const end = source.indexOf('\nasync function loadWiki()', start);
   assert.ok(start >= 0 && end > start);
@@ -635,7 +635,7 @@ test('external page redirects require a visible link while same-origin redirects
 });
 
 test('table of contents renders nested headings as visible links without dropdown controls', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function buildTocTree(');
   const end = source.indexOf('\nlet tocActiveCleanup', start);
   assert.ok(start >= 0 && end > start);
@@ -662,7 +662,7 @@ test('table of contents renders nested headings as visible links without dropdow
 });
 
 test('browser title follows the active page and its available translation', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const pageStart = source.indexOf('function renderPage(');
   const pageEnd = source.indexOf('\nfunction paintReactions(', pageStart);
   const titleStart = source.indexOf('function updateBrowserTitle(');
@@ -705,7 +705,7 @@ test('browser title follows the active page and its available translation', () =
 });
 
 test('browser title stays Loading... until all loaders finish and restores the latest title', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const loadingStart = source.indexOf('function showLoading()');
   const loadingEnd = source.indexOf('\nconst esc =', loadingStart);
   const titleStart = source.indexOf('function updateBrowserTitle(');
@@ -738,7 +738,7 @@ test('browser title stays Loading... until all loaders finish and restores the l
 
 test('initial application HTML exposes the configured site title to crawlers', async () => {
   const root = path.join(__dirname, '..', '..');
-  const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+  const html = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('index.html')), 'utf8');
   const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   const start = source.indexOf('const escapeHeadValue =');
   const end = source.indexOf("\napp.get('/robots.txt'", start);
@@ -757,7 +757,7 @@ test('initial application HTML exposes the configured site title to crawlers', a
 
 test('SEO metadata is escaped and canonical URLs follow the requested page', async () => {
     const root = path.join(__dirname, '..', '..');
-    const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+    const html = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('index.html')), 'utf8');
     const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
     const start = source.indexOf('const escapeHeadValue =');
     const end = source.indexOf("\napp.get('/robots.txt'", start);
@@ -796,7 +796,7 @@ test('SEO metadata is escaped and canonical URLs follow the requested page', asy
 });
 
 test('registered user rows show role by name and localized verification badges', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function registeredUserRow(');
   const end = source.indexOf('\nasync function usersTab(', start);
   assert.ok(start >= 0 && end > start);
@@ -826,7 +826,7 @@ test('registered user rows show role by name and localized verification badges',
 });
 
 test('authentication forms validate required fields and password rules before sending', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function checkPassword(');
   const end = source.indexOf('\nfunction navUrl(', start);
   assert.ok(start >= 0 && end > start);
@@ -863,7 +863,7 @@ test('authentication forms validate required fields and password rules before se
 });
 
 test('login, registration and password change show localized errors through notifications', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const authStart = source.indexOf('function flyonAuthShell(');
   const authEnd = source.indexOf('\nfunction navUrl(', authStart);
   const errorStart = source.indexOf('function isUserError(');
@@ -965,7 +965,7 @@ test('login, registration and password change show localized errors through noti
 });
 
 test('two-factor PIN fields fill and submit one six-digit code', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function twoFactorChallenge(');
   const end = source.indexOf('\nasync function disableTwoFactor(', start);
   assert.ok(start >= 0 && end > start);
@@ -1023,7 +1023,7 @@ test('two-factor PIN fields fill and submit one six-digit code', async () => {
 });
 
 test('forgot and reset forms use the FlyonUI authentication card and configured CAPTCHA', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function flyonAuthShell(');
   const end = source.indexOf('\nfunction navUrl(', start);
   assert.ok(start >= 0 && end > start);
@@ -1065,7 +1065,7 @@ test('forgot and reset forms use the FlyonUI authentication card and configured 
 });
 
 test('reCAPTCHA v2 waits for readiness before rendering and v3 before executing', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   const start = source.indexOf('function createCaptchaController(');
   const end = source.indexOf('\nfunction authForm(', start);
   assert.ok(start >= 0 && end > start);
@@ -1120,7 +1120,7 @@ test('reCAPTCHA v2 waits for readiness before rendering and v3 before executing'
   }
 });
 
-test('all public JavaScript is obfuscated and source files and maps are not served', async () => {
+test('public JavaScript uses production builds and source files and maps are not served', async () => {
   const app = express();
   app.use(publicScripts, publicStaticOnly);
   app.get('/verify', sendPublicHtml('index.html'));
@@ -1146,6 +1146,7 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
     assert.equal((await conditionalGet(origin + '/vendor/prism/prism.js', prism.headers.get('etag'))).statusCode, 304);
     for (const [url, file] of [
       ['/app.js', 'app.js'],
+      ['/public/shared/frontend.js', path.join('public', 'shared', 'frontend.js')],
       ['/admin-updates.js', 'admin-updates.js'],
       ['/maintenance.js', 'maintenance.js'],
       ['/installer.js', 'installer.js'],
@@ -1153,9 +1154,11 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       ['/notifications.js', 'notifications.js'],
       ['/file-upload.js', 'file-upload.js'],
       ['/pagination.js', 'pagination.js'],
+      ['/public/user_settings/profile-ui.js', path.join('public', 'user_settings', 'profile-ui.js')],
+      ['/public/profile/public-profile.js', path.join('public', 'profile', 'public-profile.js')],
       ['/vendor/react-toastify/react-toastify.min.js', path.join('vendor', 'react-toastify', 'react-toastify.min.js')]
     ]) {
-      const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8');
+      const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8');
       const response = await fetch(origin + url);
       assert.equal(response.status, 200);
       assert.match(response.headers.get('content-type'), /javascript/);
@@ -1163,6 +1166,7 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       const body = await response.text();
       if (url === '/vendor/react-toastify/react-toastify.min.js') assert.equal(body, source, url);
       else assert.notEqual(body, source, url);
+      if (url === '/public/shared/frontend.js') assert.match(body, /@license React/);
       assert.ok(!body.includes('sourceMappingURL'));
       if (url === '/app.js') {
         for (const key of ['icon', 'title', 'text', 'login', 'register', 'forgot', 'reset', 'change']) {
@@ -1175,10 +1179,15 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       const validated = await conditionalGet(origin + url, response.headers.get('etag'));
       assert.equal(validated.statusCode, 304);
       assert.equal(validated.headers['cache-control'], 'no-cache');
-      assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8'), source);
+      assert.equal(fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8'), source);
     }
     for (const [url, file] of [
       ['/styles.css', 'styles.css'],
+      ['/public/shared/public-ui.css', path.join('public', 'shared', 'public-ui.css')],
+      ['/public/shared/migration-ui.css', path.join('public', 'shared', 'migration-ui.css')],
+      ['/public/view/view.css', path.join('public', 'view', 'view.css')],
+      ['/public/profile/profile.css', path.join('public', 'profile', 'profile.css')],
+      ['/public/user_settings/user-settings.css', path.join('public', 'user_settings', 'user-settings.css')],
       ['/maintenance.css', 'maintenance.css'],
       ['/installer.css', 'installer.css'],
       ['/vendor/flyonui/flyonui.css', path.join('vendor', 'flyonui', 'flyonui.css')],
@@ -1188,7 +1197,7 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       ['/assets/dist/css/auth-pages.css', path.join('assets', 'dist', 'css', 'auth-pages.css')],
       ['/assets/dist/css/auth-form-tweaks.css', path.join('assets', 'dist', 'css', 'auth-form-tweaks.css')]
     ]) {
-      const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8');
+      const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8');
       const response = await fetch(origin + url);
       const body = await response.text();
       assert.equal(response.status, 200);
@@ -1196,9 +1205,19 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       assert.equal(response.headers.get('cache-control'), 'no-cache');
       assert.ok(body.length > 0, url);
       if (url === '/styles.css') assert.ok(Buffer.byteLength(body) < Buffer.byteLength(source), url);
-      if (url === '/installer.css') assert.match(body, /\.installer-shell\s*\{/);
+      if (url === '/public/shared/migration-ui.css') {
+        assert.match(body, /body\[data-tx-frontend\]/);
+        assert.match(body, /\.wiki-grid/);
+        assert.match(body, /\.settings-shell/);
+        assert.doesNotMatch(body, /\.wiki-mode|\.public-profile-mode|\.profile-mode/);
+      }
+      if (url === '/installer.css') {
+        assert.match(body, /IBM Plex Sans/);
+        assert.match(body, /--color-background/);
+        assert.doesNotMatch(body, /\.installer-shell\s*\{/);
+      }
       assert.equal((await conditionalGet(origin + url, response.headers.get('etag'))).statusCode, 304);
-      assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8'), source);
+      assert.equal(fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8'), source);
     }
     for (const [url, type] of [
       ['/assets/img/auth-decoration.svg', /image\/svg\+xml/],
@@ -1219,33 +1238,51 @@ test('all public JavaScript is obfuscated and source files and maps are not serv
       ['/installer.html', 'installer.html', '/installer.js'],
       ['/setup', 'installer.html', '/installer.js']
     ]) {
-      const source = fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8');
+      const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8');
       const response = await fetch(origin + url);
       const body = await response.text();
       assert.equal(response.status, 200);
       assert.match(response.headers.get('content-type'), /text\/html/);
       assert.match(response.headers.get('cache-control'), /no-store/);
-      assert.ok(Buffer.byteLength(body) < Buffer.byteLength(source), url);
+      if (file === 'index.html' || file === 'installer.html') assert.doesNotMatch(body, /\n\s+</, url);
+      else assert.ok(Buffer.byteLength(body) < Buffer.byteLength(source), url);
       if (script === '/app.js') assert.match(body, /src="\/app-[a-f0-9]{16}\.js"/, url);
       else assert.match(body, new RegExp('src="' + script.replace('.js', '-[a-f0-9]{16}\\.js') + '"'), url);
       if (file === 'installer.html') assert.match(body, /href="\/installer-[a-f0-9]{16}\.css"/);
       assert.doesNotMatch(body, /(?:src|href)="[^"]*\?v=/);
-      assert.equal(fs.readFileSync(path.join(__dirname, '..', '..', 'public', file), 'utf8'), source);
+      assert.equal(fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8'), source);
     }
     for (const url of ['/app.js.map', '/vendor/sweetalert/sweetalert2.all.min.js', '/vendor/sweetalert/sweetalert2.min.css', '/vendor/unlisted.js', '/assets/../app.js.map', '/app.js%2e', '/app.js%3a%24DATA', '/vendor/sweetalert/sweetalert2.all.min.js%20']) {
       assert.equal((await fetch(origin + url)).status, 404, url);
     }
     const index = await (await fetch(origin + '/index.html')).text();
+    const sourceIndex = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('index.html')), 'utf8');
+    const loader = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('app.js')), 'utf8');
+    const revision = index.match(/data-asset-revision="([a-f0-9]{16})"/)?.[1];
+    assert.ok(revision);
+    for (const style of [
+      '/public/shared/public-ui.css',
+      '/public/shared/migration-ui.css',
+      '/public/view/view.css',
+      '/public/profile/profile.css',
+      '/public/user_settings/user-settings.css',
+    ]) {
+      assert.ok(loader.includes(style), `The public frontend loader must load ${style}`);
+      assert.ok(!sourceIndex.includes('href="/styles.css"'));
+      const response = await fetch(origin + style.replace('.css', `-${revision}.css`));
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('cache-control'), /immutable/);
+    }
     const versionedAppPath = index.match(/src="(\/app-[a-f0-9]{16}\.js)"/)?.[1];
     assert.ok(versionedAppPath);
     const versionedAppResponse = await fetch(origin + versionedAppPath);
     assert.equal(versionedAppResponse.status, 200);
     assert.equal(versionedAppResponse.headers.get('cache-control'), 'public, max-age=31536000, immutable');
-    const appSource = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'app.js'));
-    const errorSource = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'error-screen.js'));
+    const appSource = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('app.js')));
+    const errorSource = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('error-screen.js')));
     assert.equal(
       versionedAppPath,
-      `/app-${crypto.createHash('sha256').update(appSource).update('\0').update(errorSource).update('\0').digest('hex').slice(0, 16)}.js`,
+      `/app-${crypto.createHash('sha256').update('first-party-js-obfuscation-v1').update('\0').update(appSource).update('\0').update(errorSource).update('\0').digest('hex').slice(0, 16)}.js`,
     );
     assert.doesNotMatch(index, /src="\/admin-updates\.js"/);
     assert.equal((await fetch(origin + '/app.js', { method: 'POST' })).status, 404);

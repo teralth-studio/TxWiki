@@ -1,0 +1,16 @@
+body[data-tx-frontend] .profile-bio { overflow-wrap: anywhere; min-width: 0; }
+body[data-tx-frontend] .profile-bio img { max-width: 100%; height: auto; }
+body[data-tx-frontend] .profile-bio table { width: max-content; max-width: 100%; border-collapse: collapse; }
+body[data-tx-frontend] .profile-bio :is(th,td) { border: 1px solid var(--border); padding: 10px; }
+body[data-tx-frontend] .profile-identity .profile-name h1 { overflow-wrap: anywhere; }
+body[data-tx-frontend] .profile-about dd { overflow-wrap: anywhere; }
+body[data-tx-frontend] .feed-compose textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 220px; resize: vertical; background: transparent; color: var(--foreground); border: 0; padding: 8px 0; font: inherit; font-size: 12px; }
+body[data-tx-frontend] .feed-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+body[data-tx-frontend] :is(.feed-compose,.feed-author) > .avatar { flex: 0 0 28px; width: 28px; height: 28px; }
+body[data-tx-frontend] .feed-author a { text-decoration: none; }
+body[data-tx-frontend] .feed-reply { margin: 18px 0 0 24px; padding-left: 20px; border-left: 1px solid var(--border); border-bottom: 0; }
+body[data-tx-frontend] .person-copy { overflow-wrap: anywhere; }
+body[data-tx-frontend] .person-copy a { text-decoration: none; }
+@media(max-width:480px){body[data-tx-frontend] .feed-compose { flex-wrap: wrap; }body[data-tx-frontend] .feed-compose textarea{ flex-basis: calc(100% - 50px); }body[data-tx-frontend] .feed-compose button{ margin-left:auto; }body[data-tx-frontend] .feed-reply{ margin-left:8px; padding-left:12px; }}
+body[data-tx-frontend] .profile-name { min-width: 0; }
+body[data-tx-frontend] .profile-name h1 { overflow-wrap: anywhere; flex-wrap: wrap; }

@@ -21,7 +21,7 @@ const next = error => { throw error; };
 test('system role names and colors save to SQLite while submitted permissions stay immutable', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-role-test-'));
   const pool = new SqlitePool(path.join(directory, 'test.sqlite'));
-  pool.db.exec(fs.readFileSync(path.join(__dirname, '../../schema.sqlite.sql'), 'utf8'));
+  pool.db.exec(fs.readFileSync(path.join(__dirname, '../../databases/schemas/schema.sqlite.sql'), 'utf8'));
   t.after(async () => { await pool.end(); fs.rmSync(directory, { recursive: true, force: true }); });
   const query = async (...args) => (await pool.query(...args))[0];
   await query("INSERT INTO roles(role_key,name,color,permissions,is_system) VALUES ('administrator','Administrator','#112233','[\"admin.view\"]',1),('user','User','#445566','[]',1)");

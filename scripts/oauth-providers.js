@@ -48,6 +48,7 @@ async function providerIdentity(provider, connection, code, verifier, secret, fe
   const identity = await request(config.user, { headers: { Authorization: `Bearer ${tokens.access_token}`, Accept: 'application/json', 'User-Agent': 'TxWiki' } });
   const subject = String(provider === 'google' ? identity.sub || '' : identity.id || '');
   if (!/^[a-zA-Z0-9_-]{1,255}$/.test(subject)) throw new Error('OAUTH_IDENTITY_INVALID');
-  return { subject, displayName: String(identity.name || identity.global_name || identity.login || identity.username || subject).slice(0, 255) };
+  const account = provider === 'google' ? identity.email : provider === 'discord' ? identity.username : identity.login;
+  return { subject, displayName: String(account || identity.name || identity.global_name || subject).slice(0, 255) };
 }
 module.exports = { providers, createSecretStore, validateConnection, providerIdentity };

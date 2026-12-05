@@ -1,5 +1,82 @@
 # TxWiki
 
+## Repository structure and runtime files
+
+This section describes the project files tracked by Git, rather than every
+folder that may exist in a developer's local checkout.
+
+### Application files tracked by Git
+
+- `server.js`, `launcher.js`, and `pterodactyl-start.js`: application startup
+  and server entry points.
+- `public/`: production web shell, browser code, styles, vendor assets, wiki
+  editor resources, and checked-in frontend assets. `public/public/` is
+  generated during the theme build and is intentionally not tracked.
+- `scripts/`: server-side modules, API route registration, asset serving,
+  builds, and maintenance utilities.
+- `emails/`: email templates used for account and security messages.
+- `languages/`: translation dictionaries loaded by the application.
+- `migrations/`, `schema.sql`, and `schema.sqlite.sql`: database migrations
+  and initial schemas.
+- `themes/`: the tracked default theme source and theme archive. The visual
+  prototype sources are under `themes/default/global/`.
+- `tests/`: unit, browser, security, and other automated tests.
+- `.github/`: repository automation and GitHub workflows.
+- `.tsupgrader/`: tracked TypeScript upgrade tooling state; not required to run
+  the wiki.
+
+The root `package.json` declares dependencies and scripts. npm generates and
+updates `package-lock.json` from that manifest and records the exact resolved
+dependency tree for reproducible installs; keep both files in the repository.
+`npm ci` installs from the lockfile and fails if it is out of sync with
+`package.json`. `.env.example` documents environment variable names; the actual
+`.env` file and secrets must remain local.
+
+### Theme sources and runtime asset paths
+
+The prototype at `themes/default/global/index.html` is a Vite/React showcase.
+Production uses `public/index.html` and `public/app.js`; the showcase is not a
+drop-in replacement for the API-backed application.
+
+| Theme source | Purpose | Generated runtime path |
+| --- | --- | --- |
+| `themes/default/global/public/` | Wiki design and styles | `/public/view/view.css` |
+| `themes/default/global/public_profile/` | Public profile design, styles, and client module | `/public/profile/profile.css`, `/public/profile/public-profile.js` |
+| `themes/default/global/profile_settings/` | User settings design, styles, and client module | `/public/user_settings/user-settings.css`, `/public/user_settings/profile-ui.js` |
+| `themes/default/global/shared/` | Shared components, styles, fonts, and utilities | `/public/shared/` and `/assets/fonts/` |
+
+`profile_settings/` is the source folder name; its generated public URL uses
+`user_settings/`. Run `npm run build:default-theme` to generate these assets.
+Run `npm run build:assets` when rebuilding all frontend/vendor assets. Do not
+edit generated files in `public/public/` directly.
+
+### Browser routes
+
+- `/`: public wiki.
+- `/profile/:id`: public profile (`:id` is a numeric user ID).
+- `/settings/:page`: user settings.
+- `/admin` and `/admin/...`: administration.
+- `/login`, `/register`, `/reset`, `/verify`, and related paths: authentication.
+
+The former `/user/:id` profile route and `/profile/:page` settings route are
+invalid. Browser page routes are distinct from backend endpoints such as
+`/api/profile/...`.
+
+### Local or generated folders not uploaded by Git
+
+The following are excluded by `.gitignore`; they are not source files to copy
+into a GitHub checkout:
+
+- `data/` (including runtime uploads, caches, and update data), `backup/`,
+  `images/`, and local work directories.
+- `node_modules/`, Playwright reports/results, and other test/build output.
+- `public_page_migration/`, which is a local design reference; the tracked
+  theme source used by the build is under `themes/default/global/`.
+- `AGENTS/`, `.agents/`, `.impeccable/`, and `docs/` are local guidance or
+  working documentation excluded by the current ignore rules.
+- `.env` and local database files. Preserve production data separately and
+  configure secrets through the deployment environment.
+
 ## Passkeys
 
 Users can manage passkeys in **My account → Security** and choose **Sign in with a passkey** at login. A verified passkey does not require an additional 2FA code; password and OAuth sign-ins still require 2FA when enabled. Set `BASE_URL` to the canonical HTTPS address. See [passkey setup and security](docs/passkeys.md).

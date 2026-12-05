@@ -39,11 +39,33 @@ test('schema repair creates missing job history and migrates existing queue reco
   }
 });
 
+test('fresh installations register incorporated migrations using their published IDs and hashes', async () => {
+  const { recordInitialSchemaMigrations } = require('../../scripts/schema-history');
+  const { collectReleaseMigrations } = require('../../scripts/create-release-package');
+  const crypto = require('node:crypto');
+  const root = path.join(__dirname, '../..');
+  const pool = new SqlitePool(':memory:');
+  try {
+    pool.db.exec(fs.readFileSync(path.join(root, 'databases/schemas/schema.sqlite.sql'), 'utf8'));
+    await recordInitialSchemaMigrations(pool, root);
+    await recordInitialSchemaMigrations(pool, root);
+    const [rows] = await pool.query('SELECT migration_id,sha256 FROM wiki_update_migrations ORDER BY migration_id');
+    const expected = await collectReleaseMigrations(root);
+    assert.equal(rows.length, expected.length);
+    for (const migration of expected) {
+      assert.equal(rows.find(row => row.migration_id === migration.id)?.sha256,
+        crypto.createHash('sha256').update(fs.readFileSync(path.join(root, migration.source))).digest('hex'));
+    }
+    assert.ok(rows.some(row => row.migration_id === '20261127-dashboard-visitors'));
+    assert.ok(!rows.some(row => row.migration_id.includes('reference_bundle')));
+  } finally { await pool.end(); }
+});
+
 test('signed update SQL migration creates the job history table on SQLite', async () => {
   const pool = new SqlitePool(':memory:');
   try {
     const migration = fs.readFileSync(
-      path.join(__dirname, '..', '..', 'migrations', '20261123-background-job-history.sql'),
+      path.join(__dirname, '..', '..', 'databases', 'migrations', '0001_create_background_job_history.sql'),
       'utf8',
     );
     await pool.query(migration);
@@ -58,14 +80,14 @@ test('admin dashboard migration creates the visitor and trend tables on SQLite',
   const pool = new SqlitePool(':memory:');
   try {
     for (const schemaFile of ['schema.sql', 'schema.sqlite.sql']) {
-      const schema = fs.readFileSync(path.join(__dirname, '..', '..', schemaFile), 'utf8');
+      const schema = fs.readFileSync(path.join(__dirname, '..', '..', 'databases', 'schemas', schemaFile), 'utf8');
       assert.match(schema, /CREATE TABLE IF NOT EXISTS dashboard_visitors/);
       assert.match(schema, /CREATE TABLE IF NOT EXISTS dashboard_stats/);
       assert.match(schema, /visitor_hash/);
       assert.match(schema, /happy_count/);
     }
     const migration = fs.readFileSync(
-      path.join(__dirname, '..', '..', 'migrations', '20261127-admin-dashboard.sql'),
+      path.join(__dirname, '..', '..', 'databases', 'migrations', '0002_dashboard_reference_bundle.sql'),
       'utf8',
     );
     for (const statement of migration.split(';').map((part) => part.trim()).filter(Boolean))

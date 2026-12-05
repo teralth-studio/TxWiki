@@ -1,5 +1,5 @@
 'use strict';
-const blockSchema = require('../public/wiki-block-schema');
+const blockSchema = require(require('./project-layout').publicFile('wiki-block-schema.js'));
 const policy = {
   nestingLimit: 50,
   allowedTags: [

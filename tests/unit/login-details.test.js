@@ -79,7 +79,7 @@ test('password login respects Remember Me and passes the request to its success 
 
 test('login shows only the Remember Me label and sends its checked state', () => {
   const root = path.join(__dirname, '..', '..');
-  const source = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
   assert.match(source, /id="rememberMe"[^>]*name="rememberMe"/);
   assert.match(source, /t\('Recordarme', 'Remember Me'\)/);
   assert.doesNotMatch(source, /rememberMeHelp|Stay signed in for up to 400 days|Mantén la sesión iniciada hasta por 400 días/);
@@ -126,8 +126,9 @@ test('successful login notification renders and queues the request details', asy
   assert.equal(messages.length, 1);
   assert.equal(messages[0][0], 'person@example.test');
   assert.equal(messages[0][1], 'New sign-in');
-  assert.match(messages[0][2], /192\.0\.2\.9/);
-  assert.match(messages[0][2], /Chrome/);
-  assert.match(messages[0][2], /Windows/);
-  assert.doesNotMatch(messages[0][2], /\{\{[a-z_]+\}\}/);
+  assert.match(messages[0][2].text, /192\.0\.2\.9/);
+  assert.match(messages[0][2].text, /Chrome/);
+  assert.match(messages[0][2].text, /Windows/);
+  assert.equal(messages[0][2].html, undefined);
+  assert.doesNotMatch(messages[0][2].text, /\{\{[a-z_]+\}\}/);
 });

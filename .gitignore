@@ -4,6 +4,7 @@ AGENTS/
 .impeccable/
 .tsupgrader/
 /.github/modernize/
+docs/
 
 # Secrets and local runtime state
 .env
@@ -19,6 +20,7 @@ data/
 /updates_zip/
 /releases/
 /images/
+/uploads/
 /work/
 node_modules/
 
@@ -26,6 +28,16 @@ node_modules/
 /themes/*
 !/themes/README.md
 !/themes/default.zip
+!/themes/default/
+!/themes/default/**
+/public/public/
+/custom/templates/*
+!/custom/templates/default/
+!/custom/templates/default/**
+!/custom/templates/default.zip
+/custom/panel_templates/*
+!/custom/panel_templates/default/
+!/custom/panel_templates/default/**
 
 # Playwright
 /test-results/
@@ -48,11 +60,20 @@ Thumbs.db
 Desktop.ini
 
 # Test, coverage, and build output
+/scripts/default-theme/runtime/
 /test-results-*/
 /coverage/
 /.nyc_output/
 /.cache/
 **/.cache/
 
-# Markdowns
+# Local design references and untracked documentation.
+# Ignore rules do not remove files that are already tracked by Git.
 *.md
+ADMIN_PANEL.md
+public_page_migration/
+installer_page_migration/
+!/custom/README.md
+!/custom/templates/default/README.md
+!/custom/panel_templates/default/README.md
+!/installer/README.md

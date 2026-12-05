@@ -22,12 +22,24 @@ test('OAuth configuration validates callback origin and encrypts secrets with au
   const calls = [];
   const identity = await providerIdentity('github', { client_id: 'id', redirect_uri: 'https://wiki.test/auth/oauth/github/callback' }, 'code', 'verifier', 'secret', async (url, options) => {
     calls.push([url, options]);
-    return { ok: true, json: async () => calls.length === 1 ? { access_token: 'token' } : { id: 42, login: 'linked-user' } };
+    return { ok: true, json: async () => calls.length === 1 ? { access_token: 'token' } : { id: 42, login: 'linked-user', name: 'Display name is not a username' } };
   });
   assert.deepEqual(identity, { subject: '42', displayName: 'linked-user' });
   assert.equal(calls[0][1].body.get('code_verifier'), 'verifier');
   assert.equal(calls[1][0], 'https://api.github.com/user');
   assert.ok(calls.every(([, options]) => options.redirect === 'error'));
+});
+
+test('OAuth account labels use Google email and Discord username without retaining tokens', async()=>{
+  for(const [provider,source,expected]of [
+    ['google',{sub:'google-id',email:'actual@gmail.test',name:'Display Name'},'actual@gmail.test'],
+    ['discord',{id:'123',username:'discord_user',global_name:'Display Name'},'discord_user'],
+  ]){
+    let calls=0;
+    const identity=await providerIdentity(provider,{client_id:'id',redirect_uri:'https://wiki.test/callback'},'code','verifier','secret',async()=>({ok:true,json:async()=>++calls===1?{access_token:'private-token'}:source}));
+    assert.equal(identity.displayName,expected);assert.equal(identity.subject,source.sub||source.id);
+    assert.ok(!JSON.stringify(identity).includes('private-token'));
+  }
 });
 
 test('profile routes isolate users, mask secrets, persist settings and reject unbound OAuth callbacks', async t => {
@@ -44,6 +56,7 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   app.post('/test/session/:id', (req, res) => { req.session.user = { id: Number(req.params.id) }; res.json({ ok: true }); });
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);
   let subject = 'google-alice', exchanges = 0, lastToken;
+  const queuedMails = [];
   app.get('/test/state', (req, res) => res.json({
     user: req.session.user || null,
     pending: Boolean(req.session.pendingTwoFactor),
@@ -53,7 +66,8 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   registerProfileRoutes(app, {
     pool, query, auth, limiter: (req, res, next) => next(), requirePermission: () => (req, res, next) => req.session.user.id === 1 ? next() : res.sendStatus(403), sessionSecret: secret,
     baseUrl: () => 'https://wiki.test', bcrypt: { compare: async value => value === 'correct' }, token: () => (lastToken = crypto.randomBytes(32).toString('hex')),
-    userView: row => ({ id: row.id, username: row.username }), publicUserView: async row => ({ id: row.id, username: row.username, email: row.email }), invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, enqueueMail: async () => {},
+    userView: row => ({ id: row.id, username: row.username }), publicUserView: async row => ({ id: row.id, username: row.username, email: row.email }), invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, enqueueMail: async (...mail) => { queuedMails.push(mail); },
+    emailTemplate: (name, values) => ({ template: name, values, text: Object.values(values).join('\n') }),
     mediaRoot, verifyCaptcha: async () => true, activeLanguages: async () => ['en', 'es'],
     resolveIdentity: async () => { exchanges++; return { subject, displayName: 'Alice at Google' }; },
   });
@@ -89,15 +103,15 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   const avatar = await fetch(origin + '/api/profile/avatar', { method: 'POST', headers: { Cookie: cookie }, body: validAvatar });
   assert.equal(avatar.status, 200);
   const firstAvatar = (await avatar.json()).avatar;
-  assert.match(firstAvatar, /^\/media\/[a-f0-9]{16}\.png$/);
+  assert.equal(firstAvatar, '/media/avatar_1.png');
   assert.equal(fs.existsSync(path.join(mediaRoot, path.basename(firstAvatar))), true);
   const replacement = new FormData();
   replacement.append('avatar', new Blob([png], { type: 'image/png' }), 'avatar.png');
   const replaced = await fetch(origin + '/api/profile/avatar', { method: 'POST', headers: { Cookie: cookie }, body: replacement });
   assert.equal(replaced.status, 200);
   const currentAvatar = (await replaced.json()).avatar;
-  assert.notEqual(currentAvatar, firstAvatar);
-  assert.equal(fs.existsSync(path.join(mediaRoot, path.basename(firstAvatar))), false);
+  assert.equal(currentAvatar, firstAvatar);
+  assert.equal(fs.existsSync(path.join(mediaRoot, path.basename(firstAvatar))), true);
   assert.equal((await request('/api/profile/avatar', 'DELETE')).status, 200);
   assert.equal((await query('SELECT avatar FROM user_profiles WHERE user_id=1'))[0].avatar, '');
   assert.equal(fs.existsSync(path.join(mediaRoot, path.basename(currentAvatar))), false);
@@ -114,7 +128,7 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   assert.equal(exchanges, 0);
   const linkStart = new URL((await (await request('/api/profile/connections/google/start', 'POST', { password: 'correct' })).json()).url);
   const callback = `/auth/oauth/google/finish?state=${linkStart.searchParams.get('state')}&code=valid-code`;
-  assert.equal((await request(callback)).headers.get('location'), '/profile/connections');
+  assert.equal((await request(callback)).headers.get('location'), '/settings/connections');
   assert.equal((await query('SELECT user_id FROM oauth_identities'))[0].user_id, 1);
   assert.match((await request(callback)).headers.get('location'), /oauth-failed/);
   assert.equal(exchanges, 1);
@@ -144,6 +158,13 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   assert.equal((await request('/api/admin/connections')).status, 403);
   assert.equal((await request('/api/profile/connections/google', 'DELETE', { password: 'wrong' })).status, 403);
   assert.equal((await request('/api/profile/email', 'POST', { email: 'new-bob@example.test', password: 'correct' })).status, 200);
+  assert.equal(queuedMails.length, 2);
+  assert.equal(queuedMails[0][1], 'Confirm your new email address');
+  assert.equal(queuedMails[0][2].template, 'email_change_confirmation.html');
+  assert.match(queuedMails[0][2].values.confirmation_link, /https:\/\/wiki\.test\/settings\/settings\?email-token=/);
+  assert.equal(queuedMails[1][1], 'Email change requested');
+  assert.equal(queuedMails[1][2].template, 'email_change_requested.html');
+  assert.ok(queuedMails.every(([, , content]) => !content.html));
   const emailToken = lastToken;
   assert.equal((await query('SELECT email FROM users WHERE id=2'))[0].email, 'bob@example.test');
   assert.equal((await request('/api/profile/email/confirm', 'POST', { token: 'wrong-token' })).status, 400);

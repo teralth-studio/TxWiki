@@ -61,7 +61,7 @@ test('editor endpoints enforce current roles, production CSRF, note privacy, spa
   let server;
   try {
     for (const sql of fs
-      .readFileSync('schema.sqlite.sql', 'utf8')
+      .readFileSync('databases/schemas/schema.sqlite.sql', 'utf8')
       .split(';')
       .map((sql) => sql.trim())
       .filter(Boolean))

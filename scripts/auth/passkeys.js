@@ -52,6 +52,7 @@ function registerPasskeyRoutes(
     userView,
     invalidateUserSessions,
     notifySuccessfulLogin,
+    notifySecurityChange = async () => false,
     verifyCaptcha,
     origin = () => process.env.BASE_URL,
     verification = webauthn,
@@ -239,6 +240,9 @@ function registerPasskeyRoutes(
       } finally {
         conn.release();
       }
+      await notifySecurityChange(user, 'passkey_created.html', 'Passkey added', req, {
+        passkey_name: name.trim(),
+      });
       res.json({ ok: true });
     }),
   );
@@ -250,6 +254,11 @@ function registerPasskeyRoutes(
       const user = await currentUser(req);
       await passwordCheck(req, user);
       if (!/^[a-f0-9]{64}$/.test(req.params.id)) throw fail();
+      const [passkey] = await query('SELECT name FROM user_passkeys WHERE id=? AND user_id=?', [
+        req.params.id,
+        user.id,
+      ]);
+      if (!passkey) throw fail('Passkey not found.', 404);
       const result = await query('DELETE FROM user_passkeys WHERE id=? AND user_id=?', [
         req.params.id,
         user.id,
@@ -258,6 +267,9 @@ function registerPasskeyRoutes(
       await invalidateUserSessions(user.id, req.sessionID);
       if (req.session.passkeyId === req.params.id) delete req.session.passkeyId;
       await save(req.session);
+      await notifySecurityChange(user, 'passkey_deleted.html', 'Passkey removed', req, {
+        passkey_name: passkey.name,
+      });
       res.json({ ok: true });
     }),
   );

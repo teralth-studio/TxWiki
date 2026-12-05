@@ -32,11 +32,11 @@ function safeSourcePath(value) {
         part === '.' ||
         part === '..' ||
         /[. ]$/.test(part) ||
-        /^(?:update_zips|updates_zip|releases|node_modules|data)$/i.test(part) ||
+        /^(?:update_zips|updates_zip|releases|node_modules|data|uploads)$/i.test(part) ||
         (index === 0 && /^backup$/i.test(part)) ||
         (/^\.env(?:$|[.-])/i.test(part) && !/^\.env\.example$/i.test(part)) ||
         (/\.(?:pem|key|sqlite)(?:$|[-.])/i.test(part) &&
-          !(index === 0 && part === 'schema.sqlite.sql')),
+          !(part === 'schema.sqlite.sql' && (index === 0 || /^(?:databases|scripts\/database-resources)\/schemas\/schema\.sqlite\.sql$/.test(value)))),
     )
   );
 }

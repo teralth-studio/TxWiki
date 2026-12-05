@@ -79,7 +79,8 @@ const {
   verifyUpdatePackage,
 } = require('./scripts/site-updater');
 const updatePublicKey = process.env.UPDATE_PUBLIC_KEY || require('./scripts/update-public-key');
-const themesRoot = path.join(__dirname, 'themes');
+require('./scripts/layout-fallback').ensureDatabaseLayout(__dirname);
+const themesRoot = path.join(__dirname, 'custom', 'templates');
 const yazl = require('yazl');
 const yauzl = require('yauzl');
 const {
@@ -124,7 +125,7 @@ if (process.env.NODE_ENV === 'production') {
 const app = express();
 let httpServer = null;
 const maintenance = createUpdateMaintenance({
-  page: fs.readFileSync(path.join(__dirname, 'public', 'maintenance.html')),
+  page: fs.readFileSync(require('./scripts/project-layout').publicFile('maintenance.html')),
 });
 const updateMaintenance = maintenance.state;
 const failUpdateMaintenance = maintenance.fail;
@@ -338,7 +339,7 @@ const validFontAwesomeIcon = (value) =>
   /^(?:(?:fa-solid|fa-regular|fa-brands)\s+)?fa-[a-z0-9-]+$/.test(value);
 const validStoredIcon = (value) =>
   value === 'none' || validFontAwesomeIcon(value) ||
-  (typeof value === 'string' && /^\/media\/[A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp)$/.test(value));
+  (typeof value === 'string' && /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(value));
 
 const htmlPolicy = require('./scripts/page-html-policy');
 const editorContent = require('./scripts/editor-content');
@@ -423,6 +424,8 @@ app.use((req, res, next) => {
   next();
 });
 app.use(maintenance.middleware);
+app.get('/api/setup/status', (_req, res) => res.set('Cache-Control', 'no-store').json({ setupRequired: false }));
+app.get(/^\/installer(?:\.html|\/[0-9]+)?\/?$/, sendPublicHtml('already_installed.html'));
 app.use(publicScripts);
 app.use('/theme-assets', async (req, res, next) => {
   if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(405);
@@ -626,7 +629,8 @@ async function ensureReactionUserForeignKey() {
       'ALTER TABLE reactions ADD FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL',
   });
 }
-async function applySchema() {
+async function applySchema(existingTables = new Set()) {
+  const existingSite = ['users', 'pages', 'settings'].some(table => existingTables.has(table));
   if (activeDatabaseType === 'sqlite') {
     const columns = await query('SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS');
     const present = new Map();
@@ -654,11 +658,17 @@ async function applySchema() {
     }
   }
   const schemaFile = activeDatabaseType === 'sqlite' ? 'schema.sqlite.sql' : 'schema.sql';
-  const schema = fs.readFileSync(path.join(__dirname, schemaFile), 'utf8');
+  const schema = fs.readFileSync(path.join(__dirname, 'databases', 'schemas', schemaFile), 'utf8');
   for (const statement of schema
     .split(';')
     .map((value) => value.trim())
     .filter(Boolean)) {
+    if (existingSite) {
+      const table = statement.match(/^CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+([A-Za-z_][A-Za-z0-9_]*)\b/i);
+      // Existing sites receive only missing-table repair here. Signed migrations
+      // and the dedicated column repair helpers handle incremental changes.
+      if (!table || existingTables.has(table[1])) continue;
+    }
     try {
       await pool.query(statement);
     } catch (error) {
@@ -726,7 +736,9 @@ async function repairMissingTables(force = false) {
       missingUserColumns.length ||
       missingReactionColumns.length
     ) {
-      await applySchema();
+      await applySchema(existing);
+      if (!existing.has('users') && !existing.has('pages') && !existing.has('settings'))
+        await require('./scripts/schema-history').recordInitialSchemaMigrations(pool, __dirname);
       if (missing.length) console.warn(`Restored missing database tables: ${missing.join(', ')}`);
       if (missingPageColumns.length)
         console.warn(`Restored missing page columns: ${missingPageColumns.join(', ')}`);
@@ -1309,9 +1321,9 @@ const backupCreateLimiter = rateLimit({
   handler: (req, res) =>
     res.status(429).json({ error: 'Se alcanzó el límite de creación de backups. Inténtalo más tarde.' }),
 });
-const mail = async (to, subject, html) => {
+const mail = async (to, subject, content) => {
   if (!mailer) throw new Error('SMTP no está configurado.');
-  await mailer.sendMail({ from: smtpConfig.from, to, subject, html });
+  await mailer.sendMail({ from: smtpConfig.from, to, subject, ...content });
 };
 const jobEncryptionKey = () =>
   crypto
@@ -1376,22 +1388,52 @@ async function enqueueJob(type, payload = null, dedupeKey = null, executor = poo
   }
   return Number(result.affectedRows) > 0;
 }
-async function enqueueMail(to, subject, html, executor = pool) {
+async function enqueueMail(to, subject, body, executor = pool) {
   if (!mailer) throw new Error('SMTP no está configurado.');
-  return enqueueJob('mail', { to: String(to), subject: String(subject), html: String(html) }, null, executor);
+  const content = typeof body === 'string' ? { text: body } : body;
+  if (
+    !content ||
+    typeof content.text !== 'string' ||
+    (content.html !== undefined && typeof content.html !== 'string')
+  )
+    throw new Error('MAIL_BODY_INVALID');
+  const payload = { to: String(to), subject: String(subject), text: content.text };
+  if (content.html !== undefined) payload.html = content.html;
+  return enqueueJob('mail', payload, null, executor);
 }
+function htmlToPlainText(html) {
+  const document = require('htmlparser2').parseDocument(String(html), { decodeEntities: true });
+  const blocks = new Set(['address','article','blockquote','div','dl','dt','dd','fieldset','figcaption','figure','footer','form','h1','h2','h3','h4','h5','h6','header','hr','li','main','nav','ol','p','pre','section','table','tr','ul']);
+  const render = node => {
+    if (node.type === 'text') return node.data;
+    if (['script','style','head'].includes(node.name)) return '';
+    if (node.name === 'br') return '\n';
+    const content = (node.children || []).map(render).join('');
+    if (node.name === 'a' && node.attribs?.href) return content + ' (' + node.attribs.href + ')';
+    return content + (blocks.has(node.name) ? '\n' : '');
+  };
+  return render(document).replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n')
+    .split('\n').map(line => line.trim()).join('\n').trim();
+}
+
 const emailTemplate = (name, values) => {
-  const html = fs.readFileSync(path.join(__dirname, 'emails', name), 'utf8');
-  return html.replace(/\{\{([a-z_]+)\}\}/g, (placeholder, key) =>
-    Object.prototype.hasOwnProperty.call(values, key)
-      ? String(values[key]).replace(
-        /[&<>"']/g,
-        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
-      )
-      : placeholder,
-  );
+  if (!/^[a-z0-9_-]+\.html$/i.test(name)) throw new Error('EMAIL_TEMPLATE_INVALID');
+  const template = fs.readFileSync(path.join(__dirname, 'emails', name), 'utf8');
+  const containsHtml = /<\/?[a-z][^>]*>/i.test(template);
+  const rendered = template.replace(/\{\{([a-z_]+)\}\}/g, (placeholder, key) => {
+    if (!Object.prototype.hasOwnProperty.call(values, key)) return placeholder;
+    const value = String(values[key]);
+    return containsHtml
+      ? value.replace(/[&<>"']/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      })[character])
+      : value;
+  });
+  return containsHtml
+    ? { html: rendered, text: htmlToPlainText(rendered) }
+    : { text: rendered };
 };
-async function notifySecurityChange(user, template, subject, req) {
+async function notifySecurityChange(user, template, subject, req, extraValues = {}) {
   if (!mailer) {
     console.warn('[Teralth Wiki] Security notification not queued: SMTP is not configured.');
     return false;
@@ -1401,7 +1443,7 @@ async function notifySecurityChange(user, template, subject, req) {
     const date = new Intl.DateTimeFormat('es-EC', { dateStyle: 'long', timeZone: backupTimeZone }).format(now);
     const hour = new Intl.DateTimeFormat('es-EC', { timeStyle: 'short', timeZone: backupTimeZone }).format(now);
     await enqueueMail(user.email, subject, emailTemplate(template, {
-      username: user.username, email: user.email, date, hour, ...(req ? loginDetails(req) : {}),
+      ...extraValues, username: user.username, email: user.email, date, hour, ...(req ? loginDetails(req) : {}),
     }));
     return true;
   } catch (error) {
@@ -1493,6 +1535,9 @@ app.use(
 app.use(createAdminAuditMiddleware(pool));
 
 async function initialize() {
+  require('./scripts/email-defaults').ensureEmailTemplates(__dirname);
+  await require('./scripts/media/upload-storage').ensureUploads(__dirname);
+  await require('./scripts/media/upload-storage').migrateLegacyUploads(__dirname, path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data')));
   await store.onReady();
   await repairMissingTables(true);
   const [proxySetting] = await query("SELECT setting_value FROM settings WHERE setting_key='reverse_proxy'");
@@ -1549,19 +1594,19 @@ async function initialize() {
   if (!existing.length) {
     const initialPassword = String(process.env.ADMIN_INITIAL_PASSWORD || '');
     if (
-      Buffer.byteLength(initialPassword, 'utf8') < 16 ||
+      initialPassword.length < 8 ||
       Buffer.byteLength(initialPassword, 'utf8') > 72 ||
       !/[A-Z]/.test(initialPassword) ||
       !/[a-z]/.test(initialPassword) ||
       !/[0-9]/.test(initialPassword) ||
-      !/[^A-Za-z0-9]/.test(initialPassword)
+      !/[!@#$%^&*(),.?":{}|<>_+\-=\[\]\\/]/.test(initialPassword)
     )
       throw new Error(
-        'ADMIN_INITIAL_PASSWORD debe tener 16 a 72 bytes e incluir mayúscula, minúscula, número y símbolo.',
+        'ADMIN_INITIAL_PASSWORD must contain at least 8 characters, at most 72 UTF-8 bytes, and an uppercase letter, lowercase letter, number and symbol.',
       );
     const passwordHash = await bcrypt.hash(process.env.ADMIN_INITIAL_PASSWORD, 12);
     await query(
-      "INSERT INTO users (email,username,password_hash,role,verified_at,must_change_password,is_primary_admin) VALUES (?,?,?,'administrator',NOW(),TRUE,TRUE)",
+      "INSERT INTO users (email,username,password_hash,role,verified_at,must_change_password,is_primary_admin) VALUES (?,?,?,'administrator',NOW(),FALSE,TRUE)",
       [process.env.ADMIN_EMAIL || 'admin@example.com', process.env.ADMIN_USERNAME || 'admin', passwordHash],
     );
   }
@@ -1569,7 +1614,7 @@ async function initialize() {
     "UPDATE users SET is_primary_admin=TRUE WHERE username=? AND role='administrator' AND verified_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM users WHERE is_primary_admin=TRUE) AS primary_admin)",
     [process.env.ADMIN_USERNAME || 'admin'],
   );
-  const pages = await query("SELECT id FROM pages WHERE space_slug='main' AND slug='inicio' LIMIT 1");
+  const pages = await query("SELECT id,slug FROM pages WHERE space_slug='main' ORDER BY CASE WHEN publication_status='published' THEN 0 ELSE 1 END,sort_order,id LIMIT 1");
   if (!pages.length)
     await query(
       "INSERT INTO pages (space_slug,slug,icon,titles,content) VALUES ('main','inicio','fa-house',?,?)",
@@ -1581,13 +1626,13 @@ async function initialize() {
         }),
       ],
     );
-  await query("UPDATE spaces SET home_page_slug='inicio' WHERE slug='main' AND home_page_slug IS NULL");
+  await query("UPDATE spaces SET home_page_slug=? WHERE slug='main' AND home_page_slug IS NULL", [pages[0]?.slug || 'inicio']);
   await query(
     "INSERT IGNORE INTO settings (setting_key,setting_value) VALUES ('languages',JSON_ARRAY('en','es')),('site',JSON_OBJECT('name',?,'logo',?,'favicon',?)),('registration_enabled',FALSE)",
     [
       process.env.SITE_NAME || 'Teralth Wiki',
-      /^\/media\/[A-Za-z0-9_-]{16}\.webp$/.test(process.env.SITE_LOGO || '') ? process.env.SITE_LOGO : '',
-      /^\/media\/[A-Za-z0-9_-]{16}\.webp$/.test(process.env.SITE_FAVICON || '')
+      /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|webp)$/.test(process.env.SITE_LOGO || '') ? process.env.SITE_LOGO : '',
+      /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|webp)$/.test(process.env.SITE_FAVICON || '')
         ? process.env.SITE_FAVICON : '/assets/favicon.svg',
     ],
   );
@@ -1742,18 +1787,21 @@ async function createBackup(onProgress = () => {}) {
     const applicationItems = [
       'launcher.js',
       'server.js',
-      'schema.sql',
-      'schema.sqlite.sql',
+      'databases/schemas/schema.sql',
+      'databases/schemas/schema.sqlite.sql',
       'package.json',
       'package-lock.json',
       '.env.example',
-      'public',
+      'custom/templates/default',
+      'custom/panel_templates/default',
+      'installer',
       'scripts',
       'emails',
       'languages',
-      'themes',
     ];
     const sources = [];
+    // Keep the established backup layout readable by existing restore tools.
+    sources.push({ source: themesRoot, archivePath: 'application/themes' });
     for (const [index, item] of applicationItems.entries()) {
       const source = path.join(__dirname, item);
       try {
@@ -1765,6 +1813,8 @@ async function createBackup(onProgress = () => {}) {
       onProgress(45 + Math.floor(((index + 1) / applicationItems.length) * 40));
     }
     const uploads = path.join(__dirname, 'images');
+    for (const section of ['avatars', 'banners', 'site-identity', 'wiki-posts', 'categories', 'docs-spaces'])
+      sources.push({ source: path.join(__dirname, 'uploads', section), archivePath: 'application/images' });
     try {
       await fs.promises.access(uploads);
       sources.push({ source: uploads, archivePath: 'application/images' });
@@ -1873,7 +1923,13 @@ async function pumpBackgroundJobs() {
     if (job.job_type === 'mail') {
       const message = decryptJobPayload(job.payload);
       if (!mailer) throw new Error('SMTP_UNAVAILABLE');
-      await mail(message.to, message.subject, message.html);
+      let content;
+      if (typeof message.html === 'string' && typeof message.text === 'string')
+        content = { html: message.html, text: message.text };
+      else if (typeof message.text === 'string') content = { text: message.text };
+      else if (typeof message.html === 'string') content = { text: htmlToPlainText(message.html) };
+      else throw new Error('MAIL_BODY_MISSING');
+      await mail(message.to, message.subject, content);
     } else if (job.job_type === 'backup') {
       const result = await createBackup();
       console.log(`Backup creado exitosamente: ${result.name}`);
@@ -2193,7 +2249,7 @@ async function restoreDatabaseSnapshot(snapshot) {
 async function validateStagedBackupImages(directory) {
   const files = await fs.promises.readdir(directory);
   for (const filename of files) {
-    if (!/^[A-Za-z0-9_-]{16}\.(png|jpg|gif|webp)$/i.test(filename)) throw new Error('BACKUP_IMAGE_INVALID');
+    if (!require('./scripts/media/upload-storage').mediaName.test(filename)) throw new Error('BACKUP_IMAGE_INVALID');
     const imagePath = path.join(directory, filename),
       metadata = await sharp(imagePath, { animated: true, limitInputPixels: 16_000_000 }).metadata(),
       expected = { jpg: 'jpeg', png: 'png', gif: 'gif', webp: 'webp' }[
@@ -2209,9 +2265,10 @@ async function validateStagedBackupImages(directory) {
   }
 }
 async function applyStagedBackupImages(directory) {
-  const destination = path.join(__dirname, 'images');
-  await fs.promises.mkdir(destination, { recursive: true, mode: 0o750 });
+  const storage = require('./scripts/media/upload-storage');
   for (const filename of await fs.promises.readdir(directory)) {
+    const destination = path.join(__dirname, 'uploads', storage.sectionFor(filename));
+    await storage.ensureDirectory(destination);
     const target = path.join(destination, filename);
     await fs.promises.copyFile(path.join(directory, filename), target);
     await fs.promises.chmod(target, 0o640).catch(() => {});
@@ -2830,14 +2887,14 @@ registerTwoFactorRoutes(app, {
 });
 require('./scripts/auth/passkeys').registerPasskeyRoutes(app, {
   pool, query, auth, limiter: twoFactorLimiter, authLimiter: loginLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
-  token, userView, invalidateUserSessions, notifySuccessfulLogin, verifyCaptcha,
+  token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange, verifyCaptcha,
 });
 require('./scripts/public-profiles').registerPublicProfileRoutes(app, { pool, query, auth, limiter: loginLimiter });
 require('./scripts/profile-routes').registerProfileRoutes(app, {
   pool, query, auth, limiter: loginLimiter, requirePermission,
   sessionSecret: process.env.SESSION_SECRET, baseUrl, bcrypt, token, userView, publicUserView,
-  invalidateUserSessions, notifySuccessfulLogin, enqueueMail, verifyCaptcha,
-  mediaRoot: path.join(__dirname, 'images'), activeLanguages: activeHeaderLanguages,
+  invalidateUserSessions, notifySuccessfulLogin, enqueueMail, emailTemplate, verifyCaptcha,
+  mediaRoot: path.join(__dirname, 'uploads', 'avatars'), activeLanguages: activeHeaderLanguages,
 });
 app.post('/api/auth/password', auth, loginLimiter, async (req, res, next) => {
   try {
@@ -4744,7 +4801,7 @@ app.patch('/api/admin/spaces/:slug/logo', auth, requirePermission('spaces.edit')
   try {
     const slug = spaceSlugify(req.params.slug),
       logo = String(req.body.logo || '');
-    if (!slug || (logo && !/^\/media\/[A-Za-z0-9_-]{16}\.(png|jpg|gif|webp)$/.test(logo)))
+    if (!slug || (logo && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(logo)))
       return res.status(400).json({ error: 'El logotipo del espacio no es válido.' });
     const [spaces] = await query('SELECT slug FROM spaces WHERE slug=?', [slug]);
     if (!spaces.length) return res.status(404).json({ error: 'Espacio de documentación no encontrado.' });
@@ -4786,7 +4843,7 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
       const normalized = spaceSlugify(sp.slug || sp.name);
       if (
         (sp.icon !== 'none' && !validFontAwesomeIcon(String(sp.icon || 'fa-book-open'))) ||
-        (String(sp.logo || '') && !/^\/media\/[A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp)$/.test(String(sp.logo)))
+        (String(sp.logo || '') && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(String(sp.logo)))
       )
         return res
           .status(400)
@@ -4821,7 +4878,7 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
       ).trim();
     if (
       normalizedFavicon !== '/assets/favicon.svg' &&
-      !/^\/media\/[A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp)$/.test(normalizedFavicon)
+      !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(normalizedFavicon)
     )
       return res.status(400).json({ error: 'Sube un favicon local válido o elige el icono predeterminado.' });
     if (
@@ -4915,7 +4972,7 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
           return res.status(400).json({ error: 'Uno de los espacios no es válido o está duplicado.' });
         usedSlugs.add(slug);
         const spaceLogo = String(sp.logo || '');
-        if (spaceLogo && !/^\/media\/[A-Za-z0-9_-]{16}\.(png|jpg|gif|webp)$/.test(spaceLogo))
+        if (spaceLogo && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(spaceLogo))
           return res.status(400).json({ error: 'El logotipo del espacio debe ser una imagen local subida.' });
         await query(
           'INSERT INTO spaces (slug,name,icon,logo,sort_order) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),icon=VALUES(icon),logo=VALUES(logo),sort_order=VALUES(sort_order)',
@@ -5456,6 +5513,17 @@ app.post(
   async (req, res, next) => {
     try {
       if (!req.file) return res.status(400).json({ error: 'Selecciona un archivo de imagen.' });
+      const purpose = String(req.body.purpose || 'wiki-posts');
+      const purposePermissions = {
+        logo: ['settings.identity'], favicon: ['settings.seo'], seo_image: ['settings.seo'],
+        categories: ['categories.create_edit'], 'docs-spaces': ['spaces.create', 'spaces.edit'],
+        'wiki-posts': ['pages.create_edit', 'settings.identity', 'settings.seo', 'spaces.create', 'spaces.edit', 'categories.create_edit'],
+      };
+      if (!Object.hasOwn(purposePermissions, purpose)) return res.status(400).json({ error: 'Invalid image purpose.' });
+      if (!await canUser(req.session.user.id, purposePermissions[purpose])) return res.sendStatus(403);
+      const imageName = slugify(req.body.name || '');
+      if (['categories', 'docs-spaces'].includes(purpose) && !imageName)
+        return res.status(400).json({ error: 'Enter the category or space name before uploading its image.' });
       const b = req.file.buffer;
       let metadata;
       try {
@@ -5480,7 +5548,7 @@ app.post(
         optimized = await sharp(b, { animated: Number(metadata.pages || 1) > 1, limitInputPixels: 16000000 })
           .rotate()
           .resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
-          .webp({ quality: 82, effort: 4, smartSubsample: true })
+          .png()
           .toBuffer();
       } catch {
         return res
@@ -5490,14 +5558,17 @@ app.post(
       const alt = String(req.body.alt || '')
           .trim()
           .slice(0, 300),
-        dir = path.resolve(__dirname, 'images');
-      await fs.promises.mkdir(dir, { recursive: true });
+        dir = path.resolve(__dirname, 'uploads', ['logo', 'favicon', 'seo_image'].includes(purpose) ? 'site-identity' : purpose);
+      await require('./scripts/media/upload-storage').ensureDirectory(dir);
       let filename,
         saved = false;
       for (let attempt = 0; attempt < 5 && !saved; attempt++) {
-        filename = `${crypto.randomBytes(12).toString('base64url').slice(0, 16)}.webp`;
+        filename = purpose === 'wiki-posts'
+          ? `${crypto.randomBytes(24 + attempt).toString('base64url').replace(/[-_]/g, '')}.png`
+          : ['logo', 'favicon', 'seo_image'].includes(purpose) ? `site-${purpose}.png`
+          : `${purpose === 'categories' ? 'category' : 'space'}-${imageName}.png`;
         try {
-          await fs.promises.writeFile(path.join(dir, filename), optimized, { flag: 'wx', mode: 0o640 });
+          await require('./scripts/media/upload-storage').writeImage(dir, filename, optimized, { replace: purpose !== 'wiki-posts' });
           saved = true;
         } catch (error) {
           if (error.code === 'EEXIST' && attempt < 4) continue;
@@ -5515,7 +5586,7 @@ app.post(
         }
       }
       if (!saved) throw new Error('Could not generate an available image name.');
-      res.status(201).json({ url: `/media/${filename}`, mime: 'image/webp', alt });
+      res.status(201).json({ url: `/media/${filename}`, mime: 'image/png', alt });
     } catch (error) {
       const code = String(error.code || '');
       if (['ENOSPC', 'EDQUOT'].includes(code)) {
@@ -5568,20 +5639,12 @@ app.get('/media/:filename', async (req, res, next) => {
       query,
     });
     if (!avatarAccess.allowed) return res.sendStatus(404);
-    let file;
-    if (/^[A-Za-z0-9_-]{16}\.(png|jpg|gif|webp)$/.test(filename)) {
-      file = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'), 'uploads', filename);
-      try {
-        await fs.promises.access(file);
-      } catch {
-        file = path.join(__dirname, 'images', filename);
-      }
-    } else if (/^[0-9a-f-]{36}\.(png|jpg|gif|webp)$/.test(filename))
-      file = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'), 'uploads', filename);
-    else return res.sendStatus(404);
+    const storage = require('./scripts/media/upload-storage');
+    if (!storage.mediaName.test(filename) || /^(?:banner_|profile_)/.test(filename)) return res.sendStatus(404);
+    let file = await storage.resolveImage(__dirname, filename, path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data')));
     let extension = filename.split('.').pop(),
       type = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[extension];
-    if (extension !== 'webp') {
+    if (extension !== 'webp' && !/^(?:avatar_|site-|category-|space-)/.test(filename)) {
       const cacheDir = path.resolve(__dirname, process.env.DATA_DIR || 'data', 'media-cache'),
         cacheFile = path.join(cacheDir, path.basename(filename) + '.webp');
       await fs.promises.mkdir(cacheDir, { recursive: true, mode: 0o700 });
@@ -5602,7 +5665,7 @@ app.get('/media/:filename', async (req, res, next) => {
       file = cacheFile;
       type = 'image/webp';
     }
-    const cacheControl = avatarAccess.managed
+    const cacheControl = /^(?:avatar_|site-|category-|space-)/.test(filename) ? 'private, no-store' : avatarAccess.managed
       ? avatarAccess.public
         ? 'public, max-age=31536000, immutable'
         : 'private, no-store'
@@ -5671,11 +5734,16 @@ async function publicPageMetadata(req) {
     return { notFound: true };
   }
   if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return { notFound: true };
-  if (segments[0] === 'user') {
+  if (segments[0] === 'user') return { notFound: true };
+  if (segments[0] === 'settings') {
+    if (segments.length > 2) return { notFound: true };
+    return { noindex: true, canonicalPath: req.path.replace(/\/+$/, '') || '/settings' };
+  }
+  if (segments[0] === 'profile') {
     if (!/^[1-9]\d{0,14}$/.test(segments[1] || '') || segments.length>3 || (segments[2]&&!['profile','feed','activity','followers','following'].includes(segments[2]))) return {notFound:true};
     const [profile] = await query('SELECT u.username,p.is_public,p.show_activity,p.show_followers FROM public_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND u.verified_at IS NOT NULL',[Number(segments[1])]);
     if(!profile || (!Number(profile.is_public)&&Number(req.session?.user?.id)!==Number(segments[1])) || (segments[2]==='activity'&&!Number(profile.show_activity)) || (['followers','following'].includes(segments[2])&&!Number(profile.show_followers)&&Number(req.session?.user?.id)!==Number(segments[1])))return {notFound:true};
-    return {title:Number(profile.is_public)?profile.username:'Profile',description:'Public user profile',canonicalPath:'/user/'+Number(segments[1])+(segments[2]?'/'+segments[2]:''),noindex:!Number(profile.is_public)};
+    return {title:Number(profile.is_public)?profile.username:'Profile',description:'Public user profile',canonicalPath:'/profile/'+Number(segments[1])+(segments[2]?'/'+segments[2]:''),noindex:!Number(profile.is_public)};
   }
   const spaces = await query('SELECT slug,home_page_slug FROM spaces');
   const requestedSpace = spaces.find((space) => space.slug.toLowerCase() === String(segments[0] || '').toLowerCase());
@@ -5710,17 +5778,17 @@ const sendAppIndex = sendPublicHtml('index.html', async (html, req) => {
     name = String(site.name || site.pageTitle || process.env.SITE_NAME || 'Teralth Wiki')
       .trim()
       .slice(0, 120),
-    favicon = /^\/media\/[A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp)$/.test(String(site.favicon || ''))
+    favicon = /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(String(site.favicon || ''))
       ? String(site.favicon)
       : '/assets/favicon.svg',
     seo = site.seo || {},
-    privatePage = /^\/(?:admin|login|register|reset|verify|change-password|two-factor(?:-setup)?)(?:\/|$)/.test(req.path || ''),
+    privatePage = /^\/(?:admin|login|register|reset|verify|change-password|two-factor(?:-setup)?|settings)(?:\/|$)/.test(req.path || ''),
     meta = (key, value, attr = 'name') =>
       `<meta ${attr}="${key}" content="${escapeHeadValue(value)}">`;
   const pageMetadata = !privatePage && seo.indexable !== false ? await publicPageMetadata(req) : null,
     pageTitle = pageMetadata?.title ? `${pageMetadata.title} | ${name}` : name,
     pageDescription = pageMetadata?.description || seo.description || '',
-    canonicalBase = !privatePage ? canonicalSeoBase(site) : '';
+    canonicalBase = !privatePage && !pageMetadata?.notFound ? canonicalSeoBase(site) : '';
   let head = meta(
     'robots',
     privatePage || seo.indexable === false || pageMetadata?.notFound || pageMetadata?.noindex ? 'noindex, nofollow' : 'index, follow',

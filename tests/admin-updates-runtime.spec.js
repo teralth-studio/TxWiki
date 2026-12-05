@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 const require = createRequire(path.join(process.cwd(), 'playwright.config.js'));
-const { publicScripts, sendStandaloneUpdaterHtml } = require(path.join(process.cwd(), 'scripts', 'public-scripts.js'));
+const { publicScripts, publicStaticOnly, sendStandaloneUpdaterHtml } = require(path.join(process.cwd(), 'scripts', 'public-scripts.js'));
 let server;
 let origin;
 
@@ -13,7 +13,7 @@ test.beforeAll(async () => {
   app.get('/', (req, res) => res.send('<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body><main id="updates"></main></body></html>'));
   app.get('/admin/updates', (req, res) => res.send('<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body><nav id="adminNavigation">Administration menu</nav><main id="updates"></main></body></html>'));
   app.get('/admin/updates/progress', sendStandaloneUpdaterHtml());
-  app.use(express.static(path.join(process.cwd(), 'public')));
+  app.use(publicStaticOnly);
   app.use(publicScripts);
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);

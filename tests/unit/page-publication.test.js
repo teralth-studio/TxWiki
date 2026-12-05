@@ -33,10 +33,10 @@ test('publication schema repairs legacy pages and revisions idempotently', async
       const [[row]] = await pool.query(`SELECT * FROM ${table}`);
       assert.equal(row.publication_status, 'published'); assert.equal(row.is_wip, 0); assert.equal(row.tags, null);
     }
-    const migrations = fs.readdirSync(path.join(root, 'migrations')).filter(file => /^20261127-publication-/.test(file));
+    const migrations = fs.readdirSync(path.join(root, 'databases', 'migrations')).filter(file => /^001[0-5]_/.test(file));
     assert.equal(migrations.length, 6);
     const { singleSqlStatement } = require('../../scripts/site-updater');
-    for (const file of migrations) assert.doesNotThrow(() => singleSqlStatement(fs.readFileSync(path.join(root, 'migrations', file), 'utf8')));
+    for (const file of migrations) assert.doesNotThrow(() => singleSqlStatement(fs.readFileSync(path.join(root, 'databases', 'migrations', file), 'utf8')));
   } finally { await pool.end(); }
 });
 
@@ -45,7 +45,7 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
   const pool = new SqlitePool(path.join(directory, 'test.sqlite'));
   let server;
   try {
-    for (const statement of fs.readFileSync(path.join(root, 'schema.sqlite.sql'), 'utf8').split(';').map(value => value.trim()).filter(Boolean)) await pool.query(statement);
+    for (const statement of fs.readFileSync(path.join(root, 'databases/schemas/schema.sqlite.sql'), 'utf8').split(';').map(value => value.trim()).filter(Boolean)) await pool.query(statement);
     await ensureProfileSchema(pool);
     const query = async (sql, values = []) => (await pool.query(sql, values))[0];
     await query("INSERT INTO spaces(slug,name,icon,sort_order) VALUES('main','Main','fa-book',0),('other','Other','fa-book',1)");

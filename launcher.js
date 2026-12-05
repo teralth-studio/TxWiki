@@ -16,6 +16,8 @@ const { publicScripts, publicStaticOnly, sendPublicHtml, preparePublicAssets } =
 const { saveInstallerImages } = require('./scripts/installer-images');
 
 const root = __dirname;
+require('./scripts/layout-fallback').ensureDatabaseLayout(root);
+require('./scripts/email-defaults').ensureEmailTemplates(root);
 const envPath = path.join(root, '.env');
 const setupKeyPath = path.join(root, 'setup.key');
 dotenv.config({ path: envPath });
@@ -218,15 +220,15 @@ function validateInstall(body) {
       'El nombre de usuario debe tener entre 2 y 60 letras, números, puntos, guiones o guiones bajos.',
     );
   if (
-    password.length < 16 ||
+    password.length < 8 ||
     Buffer.byteLength(password, 'utf8') > 72 ||
     !/[A-Z]/.test(password) ||
     !/[a-z]/.test(password) ||
     !/[0-9]/.test(password) ||
-    !/[^A-Za-z0-9]/.test(password)
+    !/[!@#$%^&*(),.?":{}|<>_+\-=\[\]\\/]/.test(password)
   )
     throw new SetupInputError(
-      'La contraseña inicial debe tener 16 caracteres como mínimo, con mayúscula, minúscula, número y símbolo.',
+      'Use at least 8 characters with an uppercase letter, lowercase letter, number and symbol, and at most 72 UTF-8 bytes.',
     );
   let parsedUrl;
   try {
@@ -246,13 +248,15 @@ function validateInstall(body) {
     throw new SetupInputError(
       'Usa solo el origen público de la wiki. En producción debe comenzar con https://.',
     );
+  if (nodeEnv === 'production' && db.type === 'mysql' && !db.ssl)
+    throw new SetupInputError('Enable SSL/TLS for the MySQL/MariaDB connection in production.');
   const smtpEnabled = body.smtpEnabled !== false;
   const smtpHost = String(body.smtpHost ?? '').trim();
   const smtpUser = String(body.smtpUser ?? '').trim();
   const smtpPassword = String(body.smtpPassword ?? '');
   const smtpPort = Number(body.smtpPort || 587);
-  const smtpFrom = cleanText(body.smtpFrom, 254);
-  const smtpTestEmail = cleanText(body.smtpTestEmail, 254).toLowerCase();
+  const smtpFrom = smtpEnabled ? cleanText(body.smtpFrom, 254) : email;
+  const smtpTestEmail = smtpEnabled ? cleanText(body.smtpTestEmail, 254).toLowerCase() : email;
   if (smtpEnabled) {
     for (const value of [smtpHost, smtpUser, smtpPassword, smtpFrom])
       if (/[\r\n\0]/.test(value)) throw new Error('Revisa los datos SMTP.');
@@ -327,11 +331,30 @@ function saveEnvironment(configuration) {
   Object.assign(process.env, configuration);
 }
 
+async function prepareImportDatabase(configuration) {
+  const pool = require('./scripts/database').createDatabase(configuration, root);
+  try {
+    const [metadata] = await pool.query('SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()');
+    const existing = new Set(metadata.map(row => row.TABLE_NAME));
+    for (const table of ['users', 'spaces', 'categories', 'pages', 'settings', 'roles', 'background_jobs', 'background_job_history', 'admin_logs', 'page_revisions']) {
+      if (!existing.has(table)) continue;
+      const [rows] = await pool.query(`SELECT COUNT(*) AS total FROM \`${table}\``);
+      if (Number(rows[0].total)) throw new SetupInputError('Choose an empty destination database to import data. Existing data has not been changed.');
+    }
+    const schema = fs.readFileSync(path.join(root, 'databases/schemas', configuration.DB_TYPE === 'sqlite' ? 'schema.sqlite.sql' : 'schema.sql'), 'utf8');
+    for (const statement of schema.split(';').map(value => value.trim()).filter(Boolean)) await pool.query(statement);
+    await require('./scripts/schema-history').recordInitialSchemaMigrations(pool, root);
+    return pool;
+  } catch (error) { await pool.end(); throw error; }
+}
+
 if (isConfigured) {
   startWiki();
 } else {
   const key = setupKey();
   const app = express();
+  const importer = require(require('./scripts/project-layout').publicFile('installer/scripts/data-importer.js'));
+  const imports = new importer.ImportSessions({ cleanHtml: require('./scripts/editor-content').cleanContent });
   app.set('trust proxy', 1);
   let installSaved = false, installInProgress = false;
   app.disable('x-powered-by');
@@ -343,11 +366,15 @@ if (isConfigured) {
           scriptSrc: ["'self'"],
           scriptSrcAttr: ["'none'"],
           styleSrc: ["'self'"],
-          imgSrc: ["'self'", 'data:'],
+          imgSrc: ["'self'", 'data:', 'blob:'],
+          fontSrc: ["'self'"],
           objectSrc: ["'none'"],
           baseUri: ["'self'"],
           formAction: ["'self'"],
           frameAncestors: ["'none'"],
+          // Initial setup can run on HTTP before a proxy/certificate exists.
+          // Installed-site HTTPS enforcement remains in the normal server policy.
+          upgradeInsecureRequests: null,
         },
       },
       frameguard: { action: 'deny' },
@@ -382,6 +409,7 @@ if (isConfigured) {
       return res.status(409).json({ error: 'La instalación ya se completó. Reinicia el servidor.' });
     if (installInProgress)
       return res.status(409).json({ error: 'La instalación ya está en curso.' });
+    if (imports.running) return res.status(409).json({ error: 'Another import is already running.' });
     const origin = req.get('origin');
     try {
       if (!origin || new URL(origin).host !== req.get('host'))
@@ -399,7 +427,7 @@ if (isConfigured) {
   app.get('/api/setup/status', (req, res) => {
     const pterodactyl = Boolean(process.env.P_SERVER_UUID);
     res.json({
-      setupRequired: true,
+      setupRequired: !installSaved,
       port: Number(process.env.PORT || process.env.SERVER_PORT || 3000),
       host: pterodactyl
         ? '0.0.0.0'
@@ -407,6 +435,25 @@ if (isConfigured) {
       environment: process.env.NODE_ENV || 'development',
       pterodactyl,
     });
+  });
+  app.post('/api/setup/authorize', setupLimiter, authorizeSetup, (_req, res) => res.json({ ok: true }));
+  app.post('/api/setup/import', setupLimiter, authorizeSetup, async (req, res) => {
+    const controller = new AbortController();
+    res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+    try {
+      const credentials = validateDatabase(req.body);
+      if (credentials.type !== 'mysql') throw new SetupInputError('Only MySQL/MariaDB databases can be imported.');
+      res.set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      const token = await imports.create(credentials, item => { if (!res.destroyed) res.write(JSON.stringify(item) + '\n'); }, { signal: controller.signal });
+      res.end(JSON.stringify({ progress: 100, stage: 'ready', token }) + '\n');
+    } catch (error) {
+      const safe = error instanceof SetupInputError || error.code === 'SETUP_IMPORT_INVALID';
+      const message = safe ? error.message : 'Could not import this database. Check the connection details and read permissions.';
+      console.error('[TxWiki] Installer import failed:', error.code || error.name || 'Error');
+      if (res.destroyed) return;
+      if (res.headersSent) res.end(JSON.stringify({ error: message, status: 400 }) + '\n');
+      else res.status(400).json({ error: message });
+    }
   });
   app.post('/api/setup/test-db', setupLimiter, authorizeSetup, async (req, res) => {
     try {
@@ -498,8 +545,11 @@ if (isConfigured) {
   });
   app.post('/api/setup/install', setupLimiter, authorizeSetup, async (req, res) => {
     let savedImages = [];
+    let rollbackImages, importPool, importConnection, transaction = false, environmentSaved = false;
+    let previousEnvironment, previousVariables;
     try {
       const configuration = validateInstall(req.body);
+      const snapshot = req.body.importToken ? imports.get(req.body.importToken) : null;
       if (!verifiedDbSignatures.has(databaseSignature(req.body)))
          throw new SetupInputError('Prueba la base de datos seleccionada con los datos que vas a guardar.');
       if (req.body.smtpEnabled !== false && !verifiedEmailSignatures.has(emailSignature(req.body)))
@@ -510,25 +560,52 @@ if (isConfigured) {
       res.set('X-Accel-Buffering', 'no');
       res.write(JSON.stringify({ progress: 25, stage: 'validated' }) + '\n');
       await verifyDatabase(validateDatabase(req.body), true);
-      res.write(JSON.stringify({ progress: 50, stage: 'database' }) + '\n');
+      if (snapshot) importPool = await prepareImportDatabase(configuration);
+      res.write(JSON.stringify({ progress: 40, stage: 'database' }) + '\n');
       const images = await saveInstallerImages(
         { logo: req.body.siteLogo, favicon: req.body.siteFavicon },
         path.resolve(root, configuration.DATA_DIR),
+        root,
       );
       savedImages = images.saved;
+      rollbackImages = images.rollback;
       configuration.SITE_LOGO = images.result.logo || '';
       configuration.SITE_FAVICON = images.result.favicon || '/assets/favicon.svg';
+      if (snapshot) {
+        importConnection = await importPool.getConnection();
+        await importConnection.query("SET time_zone = '+00:00'");
+        await importConnection.beginTransaction(); transaction = true;
+        await importer.applySnapshot(importConnection, snapshot, { siteName: configuration.SITE_NAME,
+          logo: configuration.SITE_LOGO, favicon: configuration.SITE_FAVICON,
+          onProgress: item => { if (!res.destroyed) res.write(JSON.stringify({ progress: 45 + Math.floor(item.progress / 4), stage: 'importing' }) + '\n'); },
+        });
+      }
+      previousEnvironment = fs.existsSync(envPath) ? (await require('./scripts/safe-file').readRegularFileNoFollow(envPath)).content : null;
+      previousVariables = Object.fromEntries(Object.keys(configuration).map(name => [name, process.env[name]]));
       saveEnvironment(configuration);
+      environmentSaved = true;
+      if (transaction) { await importConnection.commit(); transaction = false; }
       installSaved = true;
+      if (req.body.importToken) imports.remove(req.body.importToken);
       try {
         fs.rmSync(setupKeyPath, { force: true });
       } catch {}
-      res.end(JSON.stringify({ progress: 75, stage: 'starting' }) + '\n');
+      res.end(JSON.stringify({ progress: 90, stage: 'starting' }) + '\n');
       setTimeout(() => installerServer.close(startWiki), 500).unref();
     } catch (error) {
-      for (const file of savedImages) await fs.promises.unlink(file).catch((cleanupError) =>
-        console.error('[Teralth Wiki] Installer image cleanup failed:', cleanupError.code || cleanupError.name));
-      const userError = error instanceof SetupInputError || error.code === 'SETUP_IMAGE_INVALID';
+      if (transaction) await importConnection.rollback().catch(cleanupError => console.error('[TxWiki] Import rollback failed:', cleanupError.code || cleanupError.name));
+      if (environmentSaved) {
+        try {
+          if (previousEnvironment === null) fs.unlinkSync(envPath);
+          else {
+            const temporary = path.join(root, '.env.restore-' + crypto.randomUUID() + '.tmp');
+            fs.writeFileSync(temporary, previousEnvironment, { flag: 'wx', mode: 0o600 }); fs.renameSync(temporary, envPath);
+          }
+          for (const [name, value] of Object.entries(previousVariables)) value === undefined ? delete process.env[name] : process.env[name] = value;
+        } catch (cleanupError) { console.error('[TxWiki] Installer environment rollback failed:', cleanupError.code || cleanupError.name); }
+      }
+      if (rollbackImages) await rollbackImages();
+      const userError = error instanceof SetupInputError || ['SETUP_IMAGE_INVALID', 'SETUP_IMPORT_INVALID'].includes(error.code);
       if (res.headersSent) {
         if (!userError) console.error('Could not complete the installation:', error.code || error.name || 'Error');
         return res.end(JSON.stringify({
@@ -543,15 +620,18 @@ if (isConfigured) {
           'No se pudo validar la base de datos seleccionada o guardar la configuración. Revisa los datos de conexión y los permisos del servidor.',
       });
     } finally {
+      importConnection?.release();
+      if (importPool) await importPool.end();
       installInProgress = false;
     }
   });
-  app.get('/', sendPublicHtml('installer.html'));
-  app.get('/installer.css', publicStaticOnly);
-  app.get('/buttons.css', publicStaticOnly);
-  app.get('/installer.js', publicScripts);
-  app.get('/assets/fonts/:filename', publicStaticOnly);
-  app.use((req, res, next) => (req.method === 'GET' ? res.redirect('/') : next()));
+  app.get('/installer', sendPublicHtml('installer.html'));
+  app.get(/^\/installer\/[1-7]$/, sendPublicHtml('installer.html'));
+  app.use((req, res, next) => {
+    if (!/^\/installer(?:-[a-f0-9]{16})?\.(?:css|js)$/.test(req.path) && !/^\/installer\/fonts\/[A-Za-z0-9_-]+\.woff2$/.test(req.path)) return next();
+    publicScripts(req, res, error => error ? next(error) : publicStaticOnly(req, res, next));
+  });
+  app.use((req, res, next) => req.path.startsWith('/api/') ? res.status(404).json({ error: 'Unknown installer endpoint.' }) : req.method === 'GET' ? res.redirect(303, '/installer') : next());
   app.use((error, req, res, next) => {
     console.error('Installer request rejected:', error.status || error.code || error.name || 'Error');
     if (!res.headersSent)

@@ -1,3 +1,4 @@
+const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../../scripts/public-scripts');
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'node:path';
@@ -7,11 +8,8 @@ let origin;
 
 test.beforeAll(async () => {
   const app = express();
-  const publicDirectory = path.join(process.cwd(), 'public');
-  app.get(/^\/(?:login|register|reset)(?:\/.*)?$/, (_request, response) => {
-    response.sendFile(path.join(publicDirectory, 'index.html'));
-  });
-  app.use(express.static(publicDirectory));
+  app.get(/^\/(?:login|register|reset)(?:\/.*)?$/, sendPublicHtml('index.html'));
+  app.use(publicScripts, publicStaticOnly);
   await new Promise(resolve => {
     server = app.listen(0, '127.0.0.1', resolve);
   });

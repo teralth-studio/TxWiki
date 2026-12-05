@@ -91,6 +91,10 @@ test('passkey ceremonies enforce reauthentication, ownership, UV, binding, one u
   const bcrypt = require('bcryptjs'); await fixture.query('UPDATE users SET password_hash=? WHERE id=1', [await bcrypt.hash(fixture.password, 4)]);
   await registration();
   assert.equal((await register()).status, 200);
+  assert.equal(fixture.securityNotifications.length, 1);
+  assert.equal(fixture.securityNotifications[0][1], 'passkey_created.html');
+  assert.equal(fixture.securityNotifications[0][2], 'Passkey added');
+  assert.equal(fixture.securityNotifications[0][4].passkey_name, '<img src=x onerror=alert(1)>');
   assert.equal((await register()).status, 400);
   await registration(); assert.equal((await register()).status, 400);
   await ensurePasskeySchema(fixture.pool);
@@ -141,6 +145,10 @@ test('passkey ceremonies enforce reauthentication, ownership, UV, binding, one u
   await request('/fixture/session/1', 'POST'); await refresh();
   assert.equal((await request('/api/profile/passkeys/' + key.id, 'DELETE', { password: 'wrong' })).status, 403);
   assert.equal((await request('/api/profile/passkeys/' + key.id, 'DELETE', { password: fixture.password })).status, 200);
+  assert.equal(fixture.securityNotifications.length, 2);
+  assert.equal(fixture.securityNotifications[1][1], 'passkey_deleted.html');
+  assert.equal(fixture.securityNotifications[1][2], 'Passkey removed');
+  assert.equal(fixture.securityNotifications[1][4].passkey_name, '<img src=x onerror=alert(1)>');
   await request('/fixture/logout', 'POST'); cookie = ''; await refresh(); await authentication();
   assert.equal((await authenticate()).status, 400);
 });

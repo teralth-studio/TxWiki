@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 test('admin URLs use stable page IDs and reject unknown detail paths and spaces', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../public/app.js'), 'utf8');
+  const source = fs.readFileSync(require('../../scripts/project-layout').publicFile('legacy-app.js'), 'utf8');
   const context = {
     state: { space: 'main', config: { spaces: [{ slug: 'main' }, { slug: 'guide' }] } },
     location: new URL('https://wiki.test/admin'), URL, URLSearchParams,

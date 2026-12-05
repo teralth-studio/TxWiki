@@ -17,7 +17,7 @@ test('startup fallback repairs missing dashboard tables with legacy schemas and 
     assert.equal((await pool.query('SELECT COUNT(*) AS total FROM dashboard_visitors'))[0][0].total, 1);
     assert.equal((await pool.query('SELECT visitor_count FROM dashboard_stats'))[0][0].visitor_count, 1);
     const source = fs.readFileSync(path.join(__dirname, '../../server.js'), 'utf8');
-    const start = source.indexOf('async function applySchema()');
+    const start = source.indexOf('async function applySchema(');
     const end = source.indexOf('async function repairMissingTables', start);
     assert.match(source.slice(start, end), /dashboard-schema.*ensureDashboardSchema\(pool\)/);
   } finally { await pool.end(); }

@@ -9,11 +9,10 @@ const { credentialBinding, persistAuthenticatedSession } = require('./session-se
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const save = session => new Promise((resolve, reject) => session.save(error => error ? reject(error) : resolve()));
 const regenerate = session => new Promise((resolve, reject) => session.regenerate(error => error ? reject(error) : resolve()));
-const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
 function registerProfileRoutes(app, deps) {
-  const { pool, query, auth, limiter, requirePermission, sessionSecret, baseUrl, bcrypt, token, userView, publicUserView, invalidateUserSessions, notifySuccessfulLogin, enqueueMail, mediaRoot, verifyCaptcha, activeLanguages } = deps;
+  const { pool, query, auth, limiter, requirePermission, sessionSecret, baseUrl, bcrypt, token, userView, publicUserView, invalidateUserSessions, notifySuccessfulLogin, enqueueMail, emailTemplate, mediaRoot, verifyCaptcha, activeLanguages } = deps;
   const secrets = createSecretStore(sessionSecret);
   const resolveIdentity = deps.resolveIdentity || providerIdentity;
   const wrap = callback => (req, res, next) => Promise.resolve(callback(req, res)).catch(error => {
@@ -27,10 +26,12 @@ function registerProfileRoutes(app, deps) {
   };
   const ensureProfile = async id => query('INSERT IGNORE INTO user_profiles (user_id) VALUES (?)', [id]);
   const removeManagedAvatar = async avatar => {
-    const match = /^\/media\/([A-Za-z0-9_-]{16}|[a-f0-9-]{36})\.(?:png|jpg|gif|webp)$/.exec(avatar || '');
+    const match = /^\/media\/([A-Za-z0-9_-]{16}|[a-f0-9-]{36}|avatar_[1-9]\d{0,14})\.(?:png|jpg|gif|webp)$/.exec(avatar || '');
     if (!match) return;
     if ((await query('SELECT user_id FROM user_profiles WHERE avatar=? LIMIT 1', [avatar])).length) return;
-    try { await fs.promises.unlink(path.join(mediaRoot, avatar.slice('/media/'.length))); }
+    const directory = !avatar.startsWith('/media/avatar_') && path.basename(mediaRoot) === 'avatars'
+      ? path.join(path.dirname(mediaRoot), 'wiki-posts') : mediaRoot;
+    try { await fs.promises.unlink(path.join(directory, avatar.slice('/media/'.length))); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   };
   const noStore = (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); };
@@ -120,15 +121,14 @@ function registerProfileRoutes(app, deps) {
       if (!['jpeg', 'png'].includes(metadata.format)) throw fail('Invalid image.');
       buffer = await image.rotate().resize(256, 256, { fit: 'cover' }).png().toBuffer();
     } catch { throw fail('The image could not be processed.'); }
-    const filename = `${crypto.randomBytes(8).toString('hex')}.png`;
-    await fs.promises.mkdir(mediaRoot, { recursive: true });
-    await fs.promises.writeFile(path.join(mediaRoot, filename), buffer, { flag: 'wx', mode: 0o600 });
+    const filename = `avatar_${req.session.user.id}.png`;
+    await require('./media/upload-storage').writeImage(mediaRoot, filename, buffer, { replace: true });
     await ensureProfile(req.session.user.id);
     const avatar = `/media/${filename}`;
     const [existing] = await query('SELECT avatar FROM user_profiles WHERE user_id=?', [req.session.user.id]);
     await query('UPDATE user_profiles SET avatar=? WHERE user_id=?', [avatar, req.session.user.id]);
     if (existing?.avatar !== avatar) await removeManagedAvatar(existing?.avatar);
-    res.json({ avatar });
+    res.json({ avatar, revision: crypto.randomBytes(8).toString('hex') });
   }));
   app.delete('/api/profile/avatar', auth, limiter, wrap(async (req, res) => {
     await ensureProfile(req.session.user.id);
@@ -143,14 +143,22 @@ function registerProfileRoutes(app, deps) {
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === account.email.toLowerCase()) throw fail('Enter a different valid email address.');
     const [taken] = await query('SELECT id FROM users WHERE LOWER(email)=LOWER(?)', [email]);
     if (taken) throw fail('This email address is unavailable.');
-    const raw = token(), link = new URL('/profile/settings', baseUrl(req));
+    const raw = token(), link = new URL('/settings/settings', baseUrl(req));
     link.searchParams.set('email-token', raw);
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
       await conn.execute('INSERT INTO profile_email_changes (user_id,email,token_hash,expires_at) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE email=VALUES(email),token_hash=VALUES(token_hash),expires_at=VALUES(expires_at)', [account.id, email, digest(raw), Date.now() + 3600000]);
-      await enqueueMail(email, 'Confirm your new email address', `<p>Confirm your new TxWiki email address. This link expires in one hour.</p><p><a href="${escape(link.href)}">Confirm email address</a></p>`, conn);
-      await enqueueMail(account.email, 'Email change requested', '<p>A change to your TxWiki email address was requested. If this was not you, change your password and contact your administrator.</p>', conn);
+      await enqueueMail(email, 'Confirm your new email address', emailTemplate('email_change_confirmation.html', {
+        username: account.username,
+        new_email: email,
+        confirmation_link: link.href,
+      }), conn);
+      await enqueueMail(account.email, 'Email change requested', emailTemplate('email_change_requested.html', {
+        username: account.username,
+        current_email: account.email,
+        new_email: email,
+      }), conn);
       await conn.commit();
     } catch (error) { await conn.rollback(); throw error; }
     finally { conn.release(); }
@@ -222,7 +230,7 @@ function registerProfileRoutes(app, deps) {
     if (!connection || pending.fingerprint !== digest(connection.client_id + connection.secret_ciphertext + connection.redirect_uri)) return res.redirect(303, '/login?notice=oauth-failed');
     let identity;
     try { identity = await resolveIdentity(pending.provider, connection, code, pending.verifier, secrets.decrypt(connection.secret_ciphertext)); }
-    catch { return res.redirect(303, pending.mode === 'link' ? '/profile/connections?notice=oauth-failed' : '/login?notice=oauth-failed'); }
+    catch { return res.redirect(303, pending.mode === 'link' ? '/settings/connections?notice=oauth-failed' : '/login?notice=oauth-failed'); }
     if (pending.mode === 'link') {
       if (!req.session.user || req.session.user.id !== pending.userId) return res.redirect(303, '/login?notice=oauth-failed');
       const account = await user(req);
@@ -234,12 +242,13 @@ function registerProfileRoutes(app, deps) {
         if (!current[0] || current[0].secret_ciphertext !== connection.secret_ciphertext) throw fail('Connection configuration changed. Start again.');
         await conn.execute('INSERT INTO oauth_identities (provider,subject,user_id,display_name) VALUES (?,?,?,?)', [pending.provider, identity.subject, account.id, identity.displayName]);
         await conn.commit();
-      } catch (error) { await conn.rollback(); if (error.code === 'ER_DUP_ENTRY' || String(error.code).startsWith('SQLITE_CONSTRAINT')) return res.redirect(303, '/profile/connections?notice=oauth-failed'); throw error; }
+      } catch (error) { await conn.rollback(); if (error.code === 'ER_DUP_ENTRY' || String(error.code).startsWith('SQLITE_CONSTRAINT')) return res.redirect(303, '/settings/connections?notice=oauth-failed'); throw error; }
       finally { conn.release(); }
-      return res.redirect(303, '/profile/connections');
+      return res.redirect(303, '/settings/connections');
     }
     const [account] = await query('SELECT u.* FROM users u JOIN oauth_identities i ON i.user_id=u.id WHERE i.provider=? AND i.subject=?', [pending.provider, identity.subject]);
     if (!account || !account.verified_at || account.must_change_password) return res.redirect(303, '/login?notice=oauth-unlinked');
+    await query('UPDATE oauth_identities SET display_name=? WHERE provider=? AND subject=? AND user_id=?', [identity.displayName, pending.provider, identity.subject, account.id]);
     await regenerate(req.session);
     req.session.rememberMe = pending.rememberMe === true;
     req.session.csrfToken = token();

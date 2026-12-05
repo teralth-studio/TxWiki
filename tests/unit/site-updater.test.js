@@ -168,18 +168,45 @@ test('manifest errors identify the entry and cause without crashing on malformed
 });
 
 test('the updater permits the 2.0.1 public assets while retaining a restricted path policy', () => {
-  for (const file of ['public/oauth-complete.js', 'public/profile-ui.js', 'public/error-screen.js', 'public/errors.css', 'public/buttons.css', 'public/errors/404.html', 'public/errors/500.html', 'public/errors/README.txt'])
+  for (const file of ['public/oauth-complete.js', 'public/public/user_settings/profile-ui.js', 'public/public/profile/public-profile.js', 'public/public/shared/public-ui.css', 'public/public/view/view.css', 'public/public/profile/profile.css', 'public/public/user_settings/user-settings.css', 'public/error-screen.js', 'public/errors.css', 'public/buttons.css', 'public/errors/404.html', 'public/errors/500.html', 'public/errors/README.txt'])
     assert.equal(safeFilePath(file), true, file);
   for (const file of ['public/unknown.php', 'public/errors/../server.js', 'scripts/runtime.test.js', '.env', 'package.json'])
     assert.equal(safeFilePath(file), false, file);
 });
 
-test('release migrations include dashboard, profile and publication upgrades with stable legacy IDs', async () => {
+test('renamed release migrations retain their legacy IDs and exclude reference bundles', async () => {
   const root = path.join(__dirname, '../..');
   const migrations = await collectReleaseMigrations(root);
-  assert.equal(migrations.find(item => item.path === '20261123-background-job-history.sql').id, 'background-job-history-2026-11-23');
-  for (const file of ['20261127-dashboard-visitors.sql', '20261127-dashboard-stats.sql', '20261127-profile-users.sql', '20261127-profile-oauth-connections.sql', '20261127-profile-oauth-identities.sql', '20261127-profile-email-changes.sql', '20261127-space-titles.sql', ...Array.from({ length: 6 }, (_, i) => `20261127-publication-${i + 1}.sql`)])
-    assert.ok(migrations.some(item => item.path === file), file);
+  const expected = new Map([
+    ['0001_create_background_job_history.sql', 'background-job-history-2026-11-23'],
+    ['0003_create_dashboard_stats.sql', '20261127-dashboard-stats'],
+    ['0004_create_dashboard_visitors.sql', '20261127-dashboard-visitors'],
+    ['0006_create_profile_email_changes.sql', '20261127-profile-email-changes'],
+    ['0007_create_oauth_connections.sql', '20261127-profile-oauth-connections'],
+    ['0008_create_oauth_identities.sql', '20261127-profile-oauth-identities'],
+    ['0009_create_user_profiles.sql', '20261127-profile-users'],
+    ['0010_add_page_publication_status.sql', '20261127-publication-1'],
+    ['0011_add_page_wip_flag.sql', '20261127-publication-2'],
+    ['0012_add_page_tags.sql', '20261127-publication-3'],
+    ['0013_add_revision_publication_status.sql', '20261127-publication-4'],
+    ['0014_add_revision_wip_flag.sql', '20261127-publication-5'],
+    ['0015_add_revision_tags.sql', '20261127-publication-6'],
+    ['0016_add_space_localized_titles.sql', '20261127-space-titles'],
+    ['0017_create_page_attachments.sql', '20261129-editor-attachments'],
+    ['0018_create_user_passkeys.sql', '20261202-passkeys-1'],
+    ['0019_create_passkey_challenges.sql', '20261202-passkeys-2'],
+    ['0020_track_profile_username_changes.sql', '20261202-profile-username-changes'],
+    ['0021_create_public_profiles.sql', '20261202-public-profiles-1'],
+    ['0022_create_profile_follows.sql', '20261202-public-profiles-2'],
+    ['0023_create_profile_feed.sql', '20261202-public-profiles-3'],
+    ['0024_create_profile_activity.sql', '20261202-public-profiles-4'],
+    ['0025_create_profile_images.sql', '20261202-public-profiles-5'],
+  ]);
+  assert.equal(migrations.length, expected.size);
+  for (const [file, id] of expected)
+    assert.equal(migrations.find(item => item.path === file)?.id, id, file);
+  assert.ok(!migrations.some(item => item.path === '0002_dashboard_reference_bundle.sql'));
+  assert.ok(!migrations.some(item => item.path === '0005_profile_connections_reference_bundle.sql'));
   assert.equal(new Set(migrations.map(item => item.id)).size, migrations.length);
   for (const migration of migrations) singleSqlStatement(await fs.promises.readFile(path.join(root, migration.source), 'utf8'));
 });
@@ -352,7 +379,7 @@ test('one signed release package carries verified installer files and update fil
     await fs.promises.writeFile(path.join(projectRoot, 'version.json'), '{"version":"1.0.1"}\n');
     await fs.promises.writeFile(path.join(projectRoot, 'schema.sql'), 'CREATE TABLE background_job_history (id BIGINT);');
     await fs.promises.writeFile(
-      path.join(projectRoot, 'migrations', '20261123-background-job-history.sql'),
+      path.join(projectRoot, 'migrations', '0001_create_background_job_history.sql'),
       'CREATE TABLE IF NOT EXISTS background_job_history (id BIGINT NOT NULL PRIMARY KEY);',
     );
     await fs.promises.writeFile(path.join(projectRoot, 'schema.sqlite.sql'), 'CREATE TABLE pages (id INTEGER);');
@@ -363,6 +390,16 @@ test('one signed release package carries verified installer files and update fil
     await fs.promises.writeFile(path.join(projectRoot, '.env.example'), 'DB_HOST=localhost\n');
     await fs.promises.writeFile(path.join(projectRoot, '.env'), 'DB_PASSWORD=secret\n');
     await fs.promises.writeFile(path.join(projectRoot, 'public', 'app.js'), 'window.releaseReady = true;');
+    await fs.promises.mkdir(path.join(projectRoot, 'public', 'public', 'shared'), { recursive: true });
+    await fs.promises.mkdir(path.join(projectRoot, 'public', 'assets', 'fonts'), { recursive: true });
+    await fs.promises.writeFile(
+      path.join(projectRoot, 'public', 'public', 'shared', 'migration-ui.css'),
+      'body { color: black; }',
+    );
+    await fs.promises.writeFile(
+      path.join(projectRoot, 'public', 'assets', 'fonts', 'dm-sans-latin-wght-normal.woff2'),
+      Buffer.from([0, 1, 2]),
+    );
     await fs.promises.writeFile(path.join(projectRoot, 'scripts', 'runtime.js'), 'module.exports = 1;');
     await fs.promises.writeFile(path.join(projectRoot, 'scripts', 'background-job-history.js'), 'module.exports = {};');
     await fs.promises.writeFile(path.join(projectRoot, 'scripts', 'runtime.test.js'), 'test secret');
@@ -406,7 +443,9 @@ test('one signed release package carries verified installer files and update fil
     assert.equal(pkg.version, '1.0.1');
     assert.ok(pkg.files.some(file => file.path === 'server.js'));
     assert.ok(pkg.files.some(file => file.path === 'scripts/background-job-history.js'));
-    assert.ok(pkg.migrations.some(migration => migration.path === '20261123-background-job-history.sql'));
+    assert.ok(pkg.files.some(file => file.path === 'public/public/shared/migration-ui.css'));
+    assert.ok(pkg.files.some(file => file.path === 'public/assets/fonts/dm-sans-latin-wght-normal.woff2'));
+    assert.ok(pkg.migrations.some(migration => migration.path === '0001_create_background_job_history.sql' && migration.id === 'background-job-history-2026-11-23'));
     assert.ok(pkg.files.some(file => file.path === 'version.json'));
     assert.ok(pkg.files.some(file => file.path === 'pterodactyl-start.js'));
     assert.ok(pkg.installation.some(file => file.path === '.env.example'));
@@ -439,6 +478,9 @@ test('one signed release package carries verified installer files and update fil
     assert.equal(safeInstallationPath('.env.example'), true);
     assert.equal(safeFilePath('pterodactyl-start.js'), true);
     assert.equal(safeFilePath('version.json'), true);
+    assert.equal(safeFilePath('emails/passkey_created.html'), true);
+    assert.equal(safeFilePath('emails/passkey_created.txt'), false);
+    assert.equal(safeFilePath('emails/not-a-template.json'), false);
     assert.equal(safeFilePath('package.json'), false);
   });
 });
@@ -467,7 +509,7 @@ test('a legacy-signed bridge package installs the next trusted update key', asyn
       `module.exports = '${nextTrustedKey}';\n`,
     );
     await fs.promises.writeFile(
-      path.join(projectRoot, 'migrations', '20261123-background-job-history.sql'),
+      path.join(projectRoot, 'migrations', '0001_create_background_job_history.sql'),
       'CREATE TABLE IF NOT EXISTS background_job_history (id BIGINT NOT NULL PRIMARY KEY);',
     );
 
@@ -695,7 +737,7 @@ test('update preflight validates every JavaScript file in the install inventory'
       'public/vendor/wiki/math.min.js',
       'public/vendor/wiki/source.min.js',
     ])
-      assert.ok(javascriptPaths.includes(bundle), `Installer package omits ${bundle}`);
+      assert.ok(javascriptPaths.includes(path.relative(path.join(__dirname, '../..'), require('../../scripts/project-layout').publicFile(bundle.slice(7))).split(path.sep).join('/')), `Installer package omits ${bundle}`);
     const files = await Promise.all(
       javascriptPaths.map(async relativePath => ({
         path: relativePath,
@@ -736,6 +778,26 @@ test('applying an update creates a backup, installs files, and releases its data
     assert.equal(restarted, true);
     assert.ok(pool.calls.some(([owner, sql]) => owner === 'connection' && sql.includes('RELEASE_LOCK')));
     assert.ok(pool.calls.some(([owner]) => owner === 'release'));
+  });
+});
+
+test('updates preserve customized mail templates and install missing templates', async () => {
+  await temporaryDirectory(async directory => {
+    await fs.promises.mkdir(path.join(directory, 'emails'));
+    await fs.promises.writeFile(path.join(directory, 'emails', 'register.html'), 'Operator custom template');
+    await applyUpdatePackage({
+      pkg: { id: 'mail-preservation', version: '1.0.1', files: [
+        { path: 'emails/register.html', content: Buffer.from('New default template') },
+        { path: 'emails/passkey_created.html', content: Buffer.from('Missing default template') },
+      ], migrations: [] },
+      root: directory, pool: makePool(), installedVersion: '1.0.0',
+      createBackup: async () => ({ name: 'backup-mail' }), restart: async () => {},
+    });
+    assert.equal(await fs.promises.readFile(path.join(directory, 'emails/register.html'), 'utf8'), 'Operator custom template');
+    assert.equal(await fs.promises.readFile(path.join(directory, 'emails/passkey_created.html'), 'utf8'), 'Missing default template');
+    assert.equal(safeInstallationPath('uploads/avatars/avatar_1.png'), false);
+    assert.equal(safeFilePath('databases/schemas/schema.sqlite.sql'), true);
+    assert.equal(safeFilePath('databases/migrations/../../data/private.sql'), false);
   });
 });
 

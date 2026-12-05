@@ -3,8 +3,8 @@ const sanitizeHtml = require('sanitize-html');
 const { parseDocument } = require('htmlparser2');
 const { getOuterHTML, removeElement, appendChild, prepend, textContent } = require('domutils');
 const basePolicy = require('./page-html-policy');
-const settings = require('../public/wiki-editor-settings');
-const blockSchema = require('../public/wiki-block-schema');
+const settings = require(require('./project-layout').publicFile('wiki-editor-settings.js'));
+const blockSchema = require(require('./project-layout').publicFile('wiki-block-schema.js'));
 function hasInternalNotes(value) {
   const stack = [parseDocument(String(value || ''))];
   while (stack.length) {

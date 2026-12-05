@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.join(__dirname, '..');
-const source = fs.readFileSync(path.join(root, 'public', 'profile-ui.js'), 'utf8');
+const source = fs.readFileSync(require('./project-layout').publicFile('account-auth.js'), 'utf8');
 const pairs = new Map([
   ['Profile settings', 'Ajustes de perfil'], ['Connections', 'Conexiones'],
   ['Configure OAuth connections', 'Configurar conexiones OAuth'],

@@ -66,7 +66,7 @@ test('public profiles enforce privacy, feed rules, ownership, pagination, replie
   res=await request('/api/profile/public/banner','POST',upload());assert.equal(res.status,200);const banner=(await res.json()).url;assert.equal((await request(banner)).status,200);
   res=await request('/api/profile/public/images','POST',upload());assert.equal(res.status,200);const image=(await res.json()).url;
   await set(settings({biography:`<p>Bio<img src="${image}"></p>`,show_activity:true,show_presence:true,show_followers:true,show_email:true,show_name:true}));
-  await logout();assert.equal((await request(banner)).headers.get('content-type'),'image/webp');assert.equal((await request(image)).status,200);text=await(await request('/api/users/1')).text();assert.match(text,/user1@example.test/);assert.match(text,/Secret Name/);
+  await logout();assert.equal((await request(banner)).headers.get('content-type'),'image/png');assert.equal((await request(image)).status,200);text=await(await request('/api/users/1')).text();assert.match(text,/user1@example.test/);assert.match(text,/Secret Name/);
   await login(1);await set(settings({is_public:false,show_activity:false,show_followers:false}));await logout();
   for(const url of ['/api/users/1','/api/users/1/feed','/api/users/1/followers','/api/users/1/activity',banner,image])assert.equal((await request(url)).status,404,url);
   await login(2);assert.equal((await request('/api/users/1/feed/'+post,'DELETE')).status,404);
@@ -83,8 +83,9 @@ test('public profiles enforce privacy, feed rules, ownership, pagination, replie
 
 test('public profile page metadata hides private identities and invalid categories',async()=>{
   const fs=require('node:fs'),vm=require('node:vm');const source=fs.readFileSync('server.js','utf8');const start=source.indexOf('async function publicPageMetadata(req)');const end=source.indexOf('\nconst sendAppIndex',start);assert.ok(start>0&&end>start);
-  let row={username:'Author',is_public:1,show_activity:0,show_followers:0};const context={query:async()=>[row]};vm.runInNewContext(source.slice(start,end)+'\nglobalThis.readMetadata=publicPageMetadata;',context);
+  let row={username:'Author',is_public:1,show_activity:0,show_followers:0};const context={query:async sql=>sql.startsWith('SELECT slug,home_page_slug FROM spaces')?[]:[row]};vm.runInNewContext(source.slice(start,end)+'\nglobalThis.readMetadata=publicPageMetadata;',context);
   const read=(url,user)=>context.readMetadata({path:url,session:{user}});
-  assert.equal((await read('/user/1')).title,'Author');assert.equal((await read('/user/1/activity')).notFound,true);assert.equal((await read('/user/1/followers')).notFound,true);
-  row={...row,is_public:0};assert.equal((await read('/user/1')).notFound,true);assert.equal((await read('/user/1',{id:1})).noindex,true);assert.equal((await read('/user/1/unknown')).notFound,true);assert.equal((await read('/user/NaN')).notFound,true);
+  assert.equal((await read('/profile/1')).title,'Author');assert.equal((await read('/profile/1')).canonicalPath,'/profile/1');assert.equal((await read('/user/1')).notFound,true);assert.equal((await read('/profile/public')).notFound,true);assert.equal((await read('/profile/settings')).notFound,true);assert.equal((await read('/profile/1/activity')).notFound,true);assert.equal((await read('/profile/1/followers')).notFound,true);
+  assert.equal((await read('/settings/public')).noindex,true);assert.equal((await read('/settings/public')).canonicalPath,'/settings/public');
+  row={...row,is_public:0};assert.equal((await read('/profile/1')).notFound,true);assert.equal((await read('/profile/1',{id:1})).noindex,true);assert.equal((await read('/profile/1/unknown')).notFound,true);assert.equal((await read('/profile/NaN')).notFound,true);
 });

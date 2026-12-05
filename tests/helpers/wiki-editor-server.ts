@@ -12,7 +12,7 @@ export async function startWikiEditorServer(){
   app.get('/api/pages/home',(_req,res)=>res.json({page:fixturePage}));
   app.get('/api/admin/pages',(_req,res)=>res.json({pages:[fixturePage],categories:[],homePageSlug:'home'}));
   app.get('/api/admin/pages/home',(_req,res)=>res.json({page:fixturePage}));
-  app.get('/api/admin/editor/capabilities',(_req,res)=>res.json({capabilities:{sourceCode:true,internalNotes:true,iframe:true},iframe:require('../../public/wiki-editor-settings').iframe,endpoints:require('../../public/wiki-editor-settings').endpoints}));
+  app.get('/api/admin/editor/capabilities',(_req,res)=>res.json({capabilities:{sourceCode:true,internalNotes:true,iframe:true},iframe:require(require('../../scripts/project-layout').publicFile('wiki-editor-settings.js')).iframe,endpoints:require(require('../../scripts/project-layout').publicFile('wiki-editor-settings.js')).endpoints}));
   app.post('/api/admin/editor/source',(req,res)=>{const html=require('../../scripts/editor-content').cleanContent(req.body.html,{internalNotes:true});res.json({html,changed:html!==req.body.html});});
   app.put('/api/admin/pages/home',(req,res)=>res.json({ok:true,slug:'home',space:'main',page:{...fixturePage,...req.body}}));
   app.post('/api/admin/pages/preview',(req,res)=>res.json({html:sanitizePagePreview(req.body.html)}));

@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS passkey_challenges (id CHAR(64) NOT NULL PRIMARY KEY,session_hash CHAR(64) NOT NULL,purpose VARCHAR(20) NOT NULL,user_id BIGINT NULL,account_binding CHAR(64) NULL,challenge VARCHAR(128) NOT NULL,user_handle VARCHAR(86) NULL,expires_at BIGINT NOT NULL);

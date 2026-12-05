@@ -1,3 +1,4 @@
+const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/public-scripts');
 import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import pagePolicy from '../scripts/page-html-policy.js';
 import { test, expect } from '@playwright/test';
@@ -18,8 +19,8 @@ test.beforeAll(async () => {
   const app = express();
   registerEditorRuntime(app);
   app.use('/languages', express.static(path.join(process.cwd(), 'languages')));
-  app.use(express.static(path.join(process.cwd(), 'public')));
-  app.get(/^\/.*$/, (req, res) => res.sendFile(path.join(process.cwd(), 'public/index.html')));
+  app.use(publicScripts, publicStaticOnly);
+  app.get(/^\/.*$/, sendPublicHtml('index.html'));
   server = await new Promise((resolve) => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });

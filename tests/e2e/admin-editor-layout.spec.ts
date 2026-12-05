@@ -12,10 +12,10 @@ test('category disclosure remains public but is visually absent while editing',a
   await page.route('**/api/pages**',route=>route.fulfill({json:{pages:[pageRecord],categories:[category],homePageSlug:'home',page:pageRecord}}));
   await page.route('**/api/admin/pages**',route=>route.fulfill({json:{pages:[pageRecord],categories:[category],homePageSlug:'home'}}));
   await page.goto(wiki.origin+'/home');
-  await expect(page.locator('#sidebar .category-toggle')).toBeVisible();
+  await expect(page.locator('.sidebar .nav-group summary')).toBeVisible();
   await wiki.edit();
   await expect(page.locator('body')).toHaveClass(/wiki-editing/);
-  await expect(page.locator('#sidebar .category-toggle')).toBeHidden();
+  await expect(page.locator('.sidebar .nav-group summary')).toHaveCount(0);
 });
 
 test('saved content and integrated page settings reload under the same protected admin ID',async({page,wiki})=>{

@@ -7,8 +7,8 @@ const acorn = require('acorn');
 const yauzl = require('yauzl');
 const { readRegularFileNoFollow } = require('./safe-file');
 
-const maxEntries = 1200;
-const maxManifestBytes = 128 * 1024;
+const maxEntries = 5000;
+const maxManifestBytes = 512 * 1024;
 const maxEntryBytes = 20 * 1024 * 1024;
 const maxExpandedBytes = 100 * 1024 * 1024;
 const manifestName = 'manifest.json';
@@ -85,6 +85,7 @@ function safeFilePath(value) {
     value === 'launcher.js' ||
     value === 'schema.sql' ||
     value === 'schema.sqlite.sql' ||
+    /^databases\/(?:schemas\/(?:schema\.sql|schema\.sqlite\.sql)|migrations\/[A-Za-z0-9_-]+\.sql)$/.test(value) ||
     value === 'pterodactyl-start.js' ||
     /^public\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|txt)$/.test(value) ||
     /^public\/(?:[A-Za-z0-9_.-]+\/)*LICENSE(?:[A-Za-z0-9_.-]*)$/.test(value) ||
@@ -94,9 +95,15 @@ function safeFilePath(value) {
     /^public\/(?:index|installer|maintenance)\.html$/.test(value) ||
     /^languages\/language_[A-Za-z0-9-]+\.json$/.test(value) ||
     /^scripts\/[A-Za-z0-9._/-]+\.(?:js|json|css|html|sql)$/.test(value) ||
+    /^scripts\/default-theme\/runtime\/custom\/(?:templates|panel_templates)\/default\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|txt)$/.test(value) ||
     /^scripts\/default-theme\/(?:settings\.json|theme\.css)$/.test(value) ||
     value === 'themes/README.md' ||
     value === 'themes/default.zip' ||
+    value === 'custom/templates/default.zip' ||
+    /^custom\/(?:templates|panel_templates)\/default\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|txt)$/.test(value) ||
+    /^installer\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|json|svg|png|woff2?|ttf|txt)$/.test(value) ||
+    /^installer\/fonts\/LICENSE-IBM-Plex-(?:sans|mono)$/.test(value) ||
+    /^(?:custom\/(?:templates|panel_templates)\/default|scripts\/default-theme\/runtime\/custom\/(?:templates|panel_templates)\/default)\/(?:[A-Za-z0-9_.-]+\/)*LICENSE[A-Za-z0-9_.-]*$/.test(value) ||
     /^emails\/[A-Za-z0-9._/-]+\.(?:js|html)$/.test(value) ||
     /^themes\/[a-z0-9][a-z0-9_-]{0,47}\/(?:settings\.json|theme\.css|preview\.png|assets\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/)*[A-Za-z0-9][A-Za-z0-9._-]*\.(?:png|jpe?g|gif|webp|avif|woff2?|ttf|otf)|source\/public\/(?:index\.html|styles\.css))$/.test(value)
   );
@@ -117,7 +124,7 @@ function safeInstallationPath(value) {
         part === '.' ||
         part === '..' ||
         /[. ]$/.test(part) ||
-        /^(?:node_modules|update_zips|updates_zip|releases|data|images|work|\.git)$/i.test(part) ||
+        /^(?:node_modules|update_zips|updates_zip|releases|data|images|uploads|work|\.git)$/i.test(part) ||
         (index === 0 && /^backup$/i.test(part)) ||
         (/^\.env(?:$|[.-])/i.test(part) && !/^\.env\.example$/i.test(part)) ||
         /(?:^|\.)(?:pem|key|p12|pfx|sqlite)$/i.test(part),
@@ -208,10 +215,10 @@ function validateManifest(manifest, entries) {
     !Array.isArray(manifest.files) ||
     !Array.isArray(manifest.migrations) ||
     manifest.files.length + manifest.migrations.length === 0 ||
-    manifest.files.length > 1000 ||
+    manifest.files.length > 2000 ||
     manifest.migrations.length > 200 ||
     (manifest.installation !== undefined &&
-      (!Array.isArray(manifest.installation) || manifest.installation.length > 1000))
+      (!Array.isArray(manifest.installation) || manifest.installation.length > 2000))
   )
     throw new UpdateError('El manifiesto del paquete no es válido.');
 
@@ -429,7 +436,7 @@ async function preflightUpdatePackage(pkg, { root, connection, onProgress = () =
       throw new UpdateError('El paquete contiene un archivo no válido.');
     requiredBytes += file.content.length;
     const extension = path.extname(file.path).toLowerCase();
-    const binary = /\.(?:png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/i.test(file.path) || file.path === 'themes/default.zip';
+    const binary = /\.(?:png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/i.test(file.path) || ['themes/default.zip', 'custom/templates/default.zip'].includes(file.path);
     let text;
     try {
       text = binary ? '' : new TextDecoder('utf-8', { fatal: true }).decode(file.content);
@@ -627,6 +634,8 @@ async function applyUpdatePackage({
           throw error;
         }
       }
+      // Mail templates belong to the operator. Only install missing templates.
+      if (file.path.startsWith('emails/') && prior) continue;
       appliedFiles.push({ target, prior, staged: `${target}.update-${crypto.randomUUID()}.tmp` });
       await fs.promises.writeFile(appliedFiles.at(-1).staged, file.content, {
         flag: 'wx',

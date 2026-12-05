@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', '..', 'launcher.js'), 
 
 function installHandler(overrides = {}) {
   const start = source.indexOf("  app.post('/api/setup/install'");
-  const end = source.indexOf("\n  app.get('/',", start);
+  const end = source.indexOf("\n  app.get('/installer',", start);
   assert.ok(start >= 0 && end > start);
   let handler;
   const calls = [];
@@ -23,8 +23,8 @@ function installHandler(overrides = {}) {
     verifyDatabase: async () => { calls.push('database'); },
     saveInstallerImages: async () => ({ result: { logo: '/media/abcdefghijklmnop.webp' }, saved: [] }),
     saveEnvironment: config => { calls.push(['saved', config.SITE_LOGO, config.SITE_FAVICON]); },
-    fs: { rmSync() {}, promises: { unlink: async () => {} } },
-    root: 'root', setupKeyPath: 'key', path,
+    fs: { existsSync: () => false, rmSync() {}, promises: { unlink: async () => {} } },
+    root: 'root', envPath: 'env', setupKeyPath: 'key', path, process: { env: {} },
     installSaved: false, installInProgress: false,
     setTimeout: () => ({ unref() {} }), installerServer: { close() {} }, startWiki() {},
     console: { error() {} },
@@ -48,7 +48,7 @@ test('installer emits progress only after actual validation, database check and 
   const { handler, calls, context } = installHandler();
   const res = response();
   await handler({ body: {} }, res);
-  assert.deepEqual(res.lines.map(item => [item.progress, item.stage]), [[25, 'validated'], [50, 'database'], [75, 'starting']]);
+  assert.deepEqual(res.lines.map(item => [item.progress, item.stage]), [[25, 'validated'], [40, 'database'], [90, 'starting']]);
   assert.deepEqual(calls, ['database', ['saved', '/media/abcdefghijklmnop.webp', '/assets/favicon.svg']]);
   assert.equal(context.installSaved, true);
   assert.equal(context.installInProgress, false);

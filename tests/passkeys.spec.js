@@ -20,17 +20,17 @@ test('profile passkey controls adapt to themes/mobile and cancel without creatin
   await page.goto(fixture.origin + '/login');
   await expect(page.locator('#passkeyLogin')).toBeVisible();
   await request(page, '/fixture/session/1', 'POST');
-  await page.goto(fixture.origin + '/profile/security');
+  await page.goto(fixture.origin + '/settings/security');
   const section = page.locator('#profilePasskeys');
   await expect(section.getByRole('heading', { name: 'Passkeys', exact: true })).toBeVisible();
-  await expect(section).toContainText('Password and OAuth sign-ins still require 2FA when enabled.');
-  const dialog = page.locator('dialog.tx-dialog');
+  await expect(page.locator('#profileContent')).toContainText('Password and OAuth sign-ins still require 2FA when enabled.');
+  const dialog = page.locator('dialog.design-dialog');
   const supported = await page.evaluate(() => Boolean(window.PublicKeyCredential && navigator.credentials));
   if (supported) {
     await section.getByRole('button', { name: 'Add passkey', exact: true }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator('.dialog-confirm')).toBeDisabled();
-    await dialog.locator('.dialog-cancel').click();
+    await expect(dialog.locator('[data-dialog-action=confirm]')).toBeDisabled();
+    await dialog.locator('[data-dialog-action=cancel]').click();
     await expect(dialog).toHaveCount(0);
     await expect(section.getByRole('button', { name: 'Add passkey', exact: true })).toBeEnabled();
   } else {
@@ -69,12 +69,12 @@ test('real signed WebAuthn enrollment and login bypass only the extra TOTP step'
   await cdp.send('WebAuthn.enable');
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   await request(page, '/fixture/session/1', 'POST');
-  await page.goto(fixture.origin + '/profile/security');
+  await page.goto(fixture.origin + '/settings/security');
   await page.locator('#passkeyName').fill('My test passkey');
   await page.getByRole('button', { name: 'Add passkey', exact: true }).click();
-  const dialog = page.locator('dialog.tx-dialog');
+  const dialog = page.locator('dialog.design-dialog');
   await dialog.locator('input[type=password]').fill(fixture.password);
-  await dialog.locator('.dialog-confirm').click();
+  await dialog.locator('[data-dialog-action=confirm]').click();
   await expect(page.locator('.passkey-list')).toContainText('My test passkey');
   await expect(page.locator('#profileDisable2fa')).toBeVisible();
   await request(page, '/fixture/logout', 'POST');
@@ -94,12 +94,12 @@ test('real signed WebAuthn enrollment and login bypass only the extra TOTP step'
   const state = (await request(page, '/fixture/state')).data;
   expect(state.user.id).toBe(1); expect(state.user.twoFactorEnabled).toBe(true);
   expect(state.pendingTwoFactor).toBe(false); expect(state.passkeyId).toBeTruthy();
-  await page.goto(fixture.origin + '/profile/security');
+  await page.goto(fixture.origin + '/settings/security');
   await page.getByRole('button', { name: 'Delete passkey: My test passkey' }).click();
-  await dialog.locator('.dialog-cancel').click();
+  await dialog.locator('[data-dialog-action=cancel]').click();
   await expect(page.locator('.passkey-list')).toContainText('My test passkey');
   await page.getByRole('button', { name: 'Delete passkey: My test passkey' }).click();
   await dialog.locator('input[type=password]').fill(fixture.password);
-  await dialog.locator('.dialog-confirm').click();
-  await expect(page.locator('.passkey-list')).toContainText('You have no registered passkeys.');
+  await dialog.locator('[data-dialog-action=confirm]').click();
+  await expect(page.locator('.passkey-list')).toContainText('No passkeys added');
 });

@@ -18,10 +18,11 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-passkeys-'));
   const pool = new SqlitePool(path.join(directory, 'test.sqlite'));
   const query = async (sql, args = []) => (await pool.execute(sql, args))[0];
-  for (const sql of fs.readFileSync('schema.sqlite.sql', 'utf8').split(';').map(s => s.trim()).filter(Boolean)) await pool.query(sql);
+  for (const sql of fs.readFileSync('databases/schemas/schema.sqlite.sql', 'utf8').split(';').map(s => s.trim()).filter(Boolean)) await pool.query(sql);
   await ensureProfileSchema(pool); await ensurePasskeySchema(pool);
   const password = 'Test-passkey-Password1!', passwordHash = await bcrypt.hash(password, 4);
   for (const id of [1, 2]) await query('INSERT INTO users (id,email,username,password_hash,verified_at,two_factor_secret) VALUES (?,?,?,?,CURRENT_TIMESTAMP,?)', [id, `user${id}@example.test`, `user${id}`, passwordHash, 'encrypted-test-totp']);
+  const securityNotifications = [];
   const app = express(); app.use(express.json({ limit: '64kb' }));
   app.use(session({ secret: 'passkey-fixture-secret-never-used-in-production', resave: false, saveUninitialized: false }));
   const token = () => crypto.randomBytes(32).toString('hex');
@@ -36,21 +37,21 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   app.get('/api/auth/me', (req, res) => { req.session.csrfToken ||= token(); res.json({ user: req.session.user || null, csrfToken: req.session.csrfToken }); });
   const noop = (req, res, next) => next();
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);
-  const deps = { pool, query, auth, limiter: noop, bcrypt, sessionSecret: 'fixture secret for passkey handles', token, userView, invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, origin: () => origin, ...(verification ? { verification } : {}) };
+  const deps = { pool, query, auth, limiter: noop, bcrypt, uploadsRoot: path.join(directory, 'uploads'), sessionSecret: 'fixture secret for passkey handles', token, userView, invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, notifySecurityChange: async (...args) => { securityNotifications.push(args); }, origin: () => origin, ...(verification ? { verification } : {}) };
   registerPasskeyRoutes(app, { ...deps, limiter: limiters.limiter || noop, authLimiter: limiters.authLimiter || noop });
   registerExtra?.(app,deps);
   const loginStart = source.indexOf("app.post('/api/auth/login',");
   const loginEnd = source.indexOf("app.post('/api/auth/logout',", loginStart);
   vm.runInNewContext(source.slice(loginStart, loginEnd), { app, loginLimiter: noop, loginAccountLimiter: noop, verifyCaptcha: async () => true, query, bcrypt, DUMMY_HASH: passwordHash, restoreExpiredTemporaryPassword: async () => {}, token, userView, credentialBinding, persistAuthenticatedSession, twoFactorBinding: binding, TWO_FACTOR_LIFETIME: LIFETIME, notifySuccessfulLogin: () => {}, Buffer });
-  registerProfileRoutes(app, { ...deps, requirePermission: () => noop, baseUrl: () => origin, publicUserView: async user => userView(user), enqueueMail: async () => {}, mediaRoot: directory, verifyCaptcha: async () => true, activeLanguages: async () => ['en', 'es'], resolveIdentity: async () => ({ subject: 'fixture-linked', displayName: 'Fixture' }) });
+  registerProfileRoutes(app, { ...deps, requirePermission: () => noop, baseUrl: () => origin, publicUserView: async user => userView(user), enqueueMail: async () => {}, emailTemplate: () => ({ text: '' }), mediaRoot: directory, verifyCaptcha: async () => true, activeLanguages: async () => ['en', 'es'], resolveIdentity: async () => ({ subject: 'fixture-linked', displayName: 'Fixture' }) });
   app.get('/api/config', (_req, res) => res.json({ site: { name: 'Wiki', timeZone: 'UTC' }, spaces: [{ slug: 'main', name: 'Docs' }], languages: ['en', 'es'], captcha: { enabled: false } }));
   app.get('/api/pages', (_req, res) => res.json({ pages: [], categories: [] }));
   app.get('/api/admin/permissions', (_req, res) => res.json({ permissions: [] }));
-  app.use(publicScripts); app.use(publicStaticOnly); app.use(express.static(path.resolve('public')));
+  app.use(publicScripts); app.use(publicStaticOnly);
   app.get('/{*path}', sendPublicHtml('index.html'));
   app.use((error, req, res, next) => res.status(error.status || 500).json({ error: error.message }));
   const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
   const origin = `http://localhost:${server.address().port}`;
-  return { origin, pool, query, password, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await pool.end(); fs.rmSync(directory, { recursive: true, force: true }); } };
+  return { origin, pool, query, password, securityNotifications, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await pool.end(); fs.rmSync(directory, { recursive: true, force: true }); } };
 }
 module.exports = { startPasskeyServer };

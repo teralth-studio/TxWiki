@@ -1,3 +1,4 @@
+const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/public-scripts');
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'node:path';
@@ -7,8 +8,8 @@ let server, origin;
 test.beforeAll(async () => {
   const app = express();
   app.use('/languages', express.static(path.join(process.cwd(), 'languages')));
-  app.use(express.static(path.join(process.cwd(), 'public')));
-  app.get(/^\/.*$/, (req, res) => res.sendFile(path.join(process.cwd(), 'public/index.html')));
+  app.use(publicScripts, publicStaticOnly);
+  app.get(/^\/.*$/, sendPublicHtml('index.html'));
   server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
   origin = `http://127.0.0.1:${server.address().port}`;
 });

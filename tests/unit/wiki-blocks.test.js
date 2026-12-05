@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test');const assert=require('node:assert/strict');const sanitize=require('sanitize-html');
-const policy=require('../../scripts/page-html-policy');const schema=require('../../public/wiki-block-schema');const {parseDocument}=require('htmlparser2');
+const policy=require('../../scripts/page-html-policy');const schema=require(require('../../scripts/project-layout').publicFile('wiki-block-schema.js'));const {parseDocument}=require('htmlparser2');
 test('new block metadata has the same strict validation for browser and server',()=>{
   const input='<div class="wiki-callout custom" data-callout="custom" data-color="#ffffff" data-icon="fa-lightbulb"><details class="wiki-spoiler" data-open="true"><summary>Details</summary><div class="spoiler-body"><section class="wiki-api-section"><h2 id="wiki-h-cafe">Café</h2><div class="wiki-code-file" data-language="yaml" data-filename="config.yaml" data-collapsed="auto" data-wrap="false" data-line-numbers="true" data-highlight="2-5,8"><pre><code>key: value</code></pre></div></section></div></details></div>';
   const html=sanitize(input,policy);for(const name of['data-callout','data-color','data-icon','data-open','data-language','data-filename','data-collapsed','data-wrap','data-line-numbers','data-highlight'])assert.ok(html.includes(name+'='),name);
@@ -21,7 +21,7 @@ test('deep nested imported HTML has a bounded output depth',()=>{
   const html=sanitize('<div>'.repeat(150)+'Text'+'</div>'.repeat(150),policy);let maximum=0;const walk=(node,depth)=>{maximum=Math.max(maximum,depth);for(const child of node.children||[])walk(child,depth+1);};walk(parseDocument(html),0);assert.ok(maximum<=51);
 });
 test('all new code-file language choices have a local Prism grammar',async()=>{
-  const fs=require('node:fs'),vm=require('node:vm');const source=fs.readFileSync('public/wiki-editor/plugins/code-tabs.js','utf8');const languages=source.match(/const languages\s*=\s*(\[[^;]+\]);/)[1];const choices=vm.runInNewContext(languages),context={};vm.runInNewContext(await require('../../scripts/prism-bundle').prismBundle(),context);
+  const fs=require('node:fs'),vm=require('node:vm');const source=fs.readFileSync(require("../../scripts/project-layout").publicFile("wiki-editor/plugins/code-tabs.js"),'utf8');const languages=source.match(/const languages\s*=\s*(\[[^;]+\]);/)[1];const choices=vm.runInNewContext(languages),context={};vm.runInNewContext(await require('../../scripts/prism-bundle').prismBundle(),context);
   for(const language of choices)if(language!=='text')assert.ok(context.Prism.languages[language==='html'?'markup':language],language);
 });
 test('link cards reject ambiguous URLs, credentials and protocol-relative destinations',()=>{

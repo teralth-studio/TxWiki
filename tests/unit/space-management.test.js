@@ -11,7 +11,7 @@ const { registerNavigationRoutes } = require('../../scripts/space-management');
 async function fixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-spaces-'));
   const pool = new SqlitePool(path.join(directory, 'test.sqlite'));
-  pool.db.exec(fs.readFileSync(path.join(__dirname, '../../schema.sqlite.sql'), 'utf8'));
+  pool.db.exec(fs.readFileSync(path.join(__dirname, '../../databases/schemas/schema.sqlite.sql'), 'utf8'));
   t.after(async () => { await pool.end(); fs.rmSync(directory, { recursive: true, force: true }); });
   const handlers = new Map(), permissions = new Map();
   const app = Object.fromEntries(['post', 'put', 'patch', 'delete'].map(method => [method,
@@ -114,7 +114,7 @@ test('space titles migration preserves legacy names and permits localized update
   t.after(async () => { await pool.end(); fs.rmSync(directory, { recursive: true, force: true }); });
   await pool.query('CREATE TABLE spaces(slug TEXT PRIMARY KEY,name TEXT NOT NULL)');
   await pool.query("INSERT INTO spaces(slug,name) VALUES ('docs','Legacy documentation')");
-  const migration = fs.readFileSync(path.join(__dirname, '../../migrations/20261127-space-titles.sql'), 'utf8');
+  const migration = fs.readFileSync(path.join(__dirname, '../../databases/migrations/0016_add_space_localized_titles.sql'), 'utf8');
   await pool.query(migration);
   assert.deepEqual((await pool.query('SELECT * FROM spaces'))[0], [{ slug: 'docs', name: 'Legacy documentation', titles: null }]);
   await pool.query('UPDATE spaces SET titles=? WHERE slug=?', [JSON.stringify({ es: 'Documentación' }), 'docs']);

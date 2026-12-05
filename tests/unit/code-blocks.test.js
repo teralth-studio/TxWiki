@@ -7,7 +7,7 @@ const { prismBundle } = require('../../scripts/prism-bundle');
 const sanitizeHtml = require('sanitize-html');
 
 const root = path.join(__dirname, '..', '..');
-const source = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
 
 test('all selectable code languages have a local syntax grammar', async () => {
   const start = source.indexOf('const codeLanguages =');

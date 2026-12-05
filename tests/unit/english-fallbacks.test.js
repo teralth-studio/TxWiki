@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..', '..');
-const appSource = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+const appSource = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
 
 function runApplicationHelper(startText, endText, name, state) {
   const start = appSource.indexOf(startText);
@@ -50,7 +50,7 @@ test('untranslated API errors use English instead of Spanish for other locales',
 });
 
 test('public HTML shell uses English for static fallback copy', () => {
-  const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+  const html = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('index.html')), 'utf8');
   for (const phrase of [
     'Cerrar menú',
     'Documentación',
@@ -60,6 +60,8 @@ test('public HTML shell uses English for static fallback copy', () => {
     'Cerrar sesión',
     '¿Te resultó útil esta página?',
   ]) assert.ok(!html.includes(phrase), `Public HTML still has the Spanish fallback: ${phrase}`);
-  assert.match(html, /Search documentation/);
-  assert.match(html, /Was this page helpful\?/);
+  assert.match(html, /Loading/);
+  const wiki = fs.readFileSync(path.join(root, 'custom/templates/default/js/src/public/ProductionWiki.tsx'), 'utf8');
+  assert.match(wiki, /Search documentation/);
+  assert.match(wiki, /Was this page helpful\?/);
 });

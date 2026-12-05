@@ -10,7 +10,7 @@ const maxArchiveEntries = 10_000;
 const maxDatabaseBytes = 100 * 1024 * 1024;
 const maxImageBytes = 25 * 1024 * 1024;
 const maxTotalImageBytes = 500 * 1024 * 1024;
-const imagePattern = /^[A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp)$/i;
+const imagePattern = require('../media/upload-storage').mediaName;
 
 function validateThemeArchivePath(archivePath) {
   const marker = 'application/themes/';
@@ -219,7 +219,7 @@ async function readBackupZip(file, imageStage, themesRoot) {
           if (database) throw new Error('BACKUP_DATABASE_DUPLICATE');
           database = await readEntry(zip, entry, null, maxDatabaseBytes);
         } else {
-          const imageMatch = name.match(/(?:^|\/)application\/images\/([A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp))$/i);
+          const imageMatch = name.match(/(?:^|\/)application\/images\/([A-Za-z0-9_-]+\.(?:png|jpg|gif|webp))$/i);
           if (imageMatch) {
             const imageName = imageMatch[1];
             const destination = path.join(imageStage, imageName);

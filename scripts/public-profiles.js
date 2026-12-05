@@ -3,6 +3,9 @@ const crypto = require('node:crypto');
 const multer = require('multer');
 const sharp = require('sharp');
 const sanitizeHtml = require('sanitize-html');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const imageStorage = require('./media/upload-storage');
 const statements = [
   `CREATE TABLE IF NOT EXISTS public_profiles (user_id BIGINT NOT NULL PRIMARY KEY,is_public INT NOT NULL DEFAULT 0,banner VARCHAR(50) NOT NULL DEFAULT '',biography TEXT NOT NULL,show_name INT NOT NULL DEFAULT 0,show_email INT NOT NULL DEFAULT 0,show_avatar INT NOT NULL DEFAULT 1,show_role INT NOT NULL DEFAULT 1,show_joined INT NOT NULL DEFAULT 0,show_presence INT NOT NULL DEFAULT 0,show_followers INT NOT NULL DEFAULT 1,show_activity INT NOT NULL DEFAULT 0,feed_policy VARCHAR(20) NOT NULL DEFAULT 'nobody',last_seen BIGINT NULL,last_activity VARCHAR(30) NULL)`,
   `CREATE TABLE IF NOT EXISTS profile_follows (follower_id BIGINT NOT NULL,followed_id BIGINT NOT NULL,PRIMARY KEY(follower_id,followed_id))`,
@@ -37,7 +40,7 @@ const activities = [
   'managing_settings',
 ];
 async function profileAvatarAccess({ filename, viewerId, query }) {
-  if (!/^\/media\/(?:[A-Za-z0-9_-]{16}|[a-f0-9-]{36})\.(?:png|jpg|gif|webp)$/.test(filename || ''))
+  if (!/^\/media\/(?:[A-Za-z0-9_-]{16}|[a-f0-9-]{36}|avatar_[1-9]\d{0,14})\.(?:png|jpg|gif|webp)$/.test(filename || ''))
     return { managed: false, allowed: true, public: true };
   const [row] = await query(
     `SELECT up.user_id,p.is_public,p.show_avatar,u.verified_at
@@ -47,7 +50,9 @@ async function profileAvatarAccess({ filename, viewerId, query }) {
       WHERE up.avatar=? LIMIT 1`,
     [filename],
   );
-  if (!row) return { managed: false, allowed: true, public: true };
+  if (!row) return /^\/media\/avatar_/.test(filename)
+    ? { managed: true, allowed: false, public: false }
+    : { managed: false, allowed: true, public: true };
   if (Number(viewerId) === Number(row.user_id))
     return { managed: true, allowed: true, public: false };
   const allowed = !!row.verified_at && Number(row.is_public) === 1 && Number(row.show_avatar) === 1;
@@ -141,7 +146,7 @@ function sanitizeBiography(value, userId) {
     nestingLimit: 20,
   });
 }
-function registerPublicProfileRoutes(app, { pool, query, auth, limiter }) {
+function registerPublicProfileRoutes(app, { pool, query, auth, limiter, uploadsRoot = path.resolve(__dirname, '../uploads') }) {
   let imageJobs=0;
   const ensure = (id) => query("INSERT IGNORE INTO public_profiles (user_id,biography) VALUES (?,'')", [id]);
   const wrap = (callback) => async (req, res, next) => {
@@ -348,7 +353,7 @@ function registerPublicProfileRoutes(app, { pool, query, auth, limiter }) {
               fit: kind === 'banner' ? 'cover' : 'inside',
               withoutEnlargement: true,
             })
-            .webp({ quality: 85 })
+            .png()
             .toBuffer();
         } catch {
           throw fail('The image could not be processed.');
@@ -357,7 +362,7 @@ function registerPublicProfileRoutes(app, { pool, query, auth, limiter }) {
         }
         await ensure(req.session.user.id);
         const id = crypto.randomBytes(16).toString('hex'),
-          filename = id + '.webp';
+          filename = kind === 'banner' ? id + '.png' : `profile_${req.session.user.id}_${id.slice(0, 16)}.png`;
         const conn = await pool.getConnection();
         try {
           await conn.beginTransaction();
@@ -395,6 +400,8 @@ function registerPublicProfileRoutes(app, { pool, query, auth, limiter }) {
         } finally {
           conn.release();
         }
+        await imageStorage.writeImage(path.join(uploadsRoot, kind === 'banner' ? 'banners' : 'wiki-posts'),
+          kind === 'banner' ? `banner_${req.session.user.id}.png` : filename, image, { replace: kind === 'banner' });
         res.json({
           url: `/api/users/${req.session.user.id}/` + (kind === 'banner' ? 'banner' : 'images/' + id),
         });
@@ -418,6 +425,8 @@ function registerPublicProfileRoutes(app, { pool, query, auth, limiter }) {
           rows[0].banner,
         ]);
         await conn.commit();
+        await fs.unlink(path.join(uploadsRoot, 'banners', `banner_${req.session.user.id}.png`))
+          .catch(error => { if (error.code !== 'ENOENT') throw error; });
         res.json({ ok: true });
       } catch (error) {
         await conn.rollback();
@@ -441,13 +450,24 @@ function registerPublicProfileRoutes(app, { pool, query, auth, limiter }) {
           ]);
           filename = image?.filename;
         }
-        if (!/^[a-f0-9]{32}\.webp$/.test(filename || '')) throw fail('Image not found.', 404);
+        if (!/^(?:[a-f0-9]{32}\.(?:png|webp)|profile_[1-9]\d{0,14}_[a-f0-9]{16}\.png)$/.test(filename || '')) throw fail('Image not found.', 404);
         const [image] = await query('SELECT content FROM profile_images WHERE filename=? AND user_id=?', [
           filename,
           row.user_id,
         ]);
         if (!image) throw fail('Image not found.', 404);
-        res.type('webp').set('X-Content-Type-Options', 'nosniff').send(Buffer.from(image.content, 'base64'));
+        const bytes = Buffer.from(image.content, 'base64');
+        const png = filename.endsWith('.png') ? bytes : await sharp(bytes, { limitInputPixels: 20000000 }).png().toBuffer();
+        const target = path.join(uploadsRoot, kind === 'banner' ? 'banners' : 'wiki-posts');
+        const storageName = kind === 'banner' ? `banner_${row.user_id}.png`
+          : filename.startsWith('profile_') ? filename : `profile_${row.user_id}_${filename.slice(0, 16)}.png`;
+        // Existing database images remain a recovery source while moving to files.
+        try { await fs.access(path.join(target, storageName)); }
+        catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          await imageStorage.writeImage(target, storageName, png, { replace: true });
+        }
+        res.type('png').set('Cache-Control', 'private, no-store').set('X-Content-Type-Options', 'nosniff').send(png);
       }),
     );
   app.get(

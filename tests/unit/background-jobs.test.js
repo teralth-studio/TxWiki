@@ -8,11 +8,15 @@ test('background worker processes a claimed mail job and records delivery failur
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8');
   const start = source.indexOf('let jobWorkerBusy = false,');
   const end = source.indexOf('\nfunction startBackgroundJobWorker()', start);
+  const plainTextStart = source.indexOf('function htmlToPlainText(');
+  const plainTextEnd = source.indexOf('\nconst emailTemplate', plainTextStart);
   assert.ok(start >= 0 && end > start);
+  assert.ok(plainTextStart >= 0 && plainTextEnd > plainTextStart);
   for (const fail of [false, true]) {
     const calls = [], messages = [], errors = [], historyUpdates = [];
     const job = { id: 17, job_type: 'mail', payload: 'encrypted', attempts: 1 };
     const context = {
+      require,
       crypto: { randomUUID: () => 'test-lock' },
       activeDatabaseType: 'mysql',
       pool: {
@@ -33,10 +37,11 @@ test('background worker processes a claimed mail job and records delivery failur
       setInterval: () => ({ unref() {} }),
       clearInterval() {},
     };
+    vm.runInNewContext(source.slice(plainTextStart, plainTextEnd), context);
     vm.runInNewContext(source.slice(start, end), context);
     await context.pumpBackgroundJobs();
     assert.equal(messages.length, 1);
-    assert.deepEqual(messages[0], ['example', 'subject', 'body']);
+    assert.deepEqual(JSON.parse(JSON.stringify(messages[0])), ['example', 'subject', { text: 'body' }]);
     if (fail) {
       const retry = calls.find(call => call.sql.includes('SET status=?,payload=IF'));
       assert.ok(retry);

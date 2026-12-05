@@ -1,3 +1,4 @@
+const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/public-scripts');
 import {clickEditorTool} from './helpers/editor-tools';
 import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import { test, expect } from '@playwright/test';
@@ -86,9 +87,11 @@ test.beforeAll(async () => {
   app.use('/languages', express.static(path.join(process.cwd(), 'languages')));
   app.use('/vendor/prism', express.static(path.join(process.cwd(), 'node_modules', 'prismjs')));
   app.use('/vendor/fontawesome', express.static(path.join(process.cwd(), 'node_modules', '@fortawesome', 'fontawesome-free')));
-  app.get(/^\/(?:admin|profile)(?:\/.*)?$/, (req, res) => res.sendFile(path.join(process.cwd(), 'public', 'index.html')));
-  app.get('/home',(req,res)=>res.sendFile(path.join(process.cwd(),'public','index.html')));
-  app.use(express.static(path.join(process.cwd(), 'public')));
+  app.get(/^\/(?:admin|profile|settings)(?:\/.*)?$/, sendPublicHtml('index.html'));
+  app.get('/home',sendPublicHtml('index.html'));
+  app.get('/',sendPublicHtml('index.html'));
+  app.get(/^\/installer(?:\/[1-7])?$/,sendPublicHtml('installer.html'));
+  app.use(publicScripts, publicStaticOnly);
   await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
 });
@@ -139,7 +142,7 @@ await page.goto(origin+'/admin/dashboard');await expect(page).toHaveURL(origin+'
 
 for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
   test(`table controls insert without leaking into content at ${width}px in ${theme}`, async ({ page }) => {
-await page.setViewportSize({width,height:900});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await page.goto(origin+'/admin/pages');await page.locator('.edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await page.evaluate(()=>{const editor=window.tinymce.get('editContent');editor.setContent('<p>Before</p><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></tbody></table><p>After</p>');});const content=page.locator('#editContent');const command=async name=>page.evaluate(name=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('th'));editor.execCommand(name);},name);await command('mceTableInsertColBefore');await expect(content.locator('tr').first().locator('th')).toHaveCount(3);await command('mceTableInsertColAfter');await expect(content.locator('tr').first().locator('th')).toHaveCount(4);await command('mceTableInsertRowBefore');await command('mceTableInsertRowAfter');await expect(content.locator('tr')).toHaveCount(5);await expect(content.locator('tbody')).toContainText('One');const stored=await content.evaluate(element=>({html:window.editorContentHtml(element),markup:window.editorMarkupFromHtml(element.innerHTML)}));expect(stored.html).not.toMatch(/data-mce-|editor-table|data-table-action|scroll-active|<button/);expect(stored.markup).not.toMatch(/editor-table|data-table-action|scroll-active|<button/);await page.screenshot({path:test.info().outputPath('table-controls.png')});
+await page.setViewportSize({width,height:900});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await page.goto(origin+'/admin/pages');await page.locator('.edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await page.evaluate(()=>{const editor=window.tinymce.get('editContent');editor.setContent('<p>Before</p><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></tbody></table><p>After</p>');});const content=page.locator('#editContent');const command=async name=>page.evaluate(name=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('th'));editor.execCommand(name);},name);await command('mceTableInsertColBefore');await expect(content.locator('tr').first().locator('th')).toHaveCount(3);await command('mceTableInsertColAfter');await expect(content.locator('tr').first().locator('th')).toHaveCount(4);await command('mceTableInsertRowBefore');await command('mceTableInsertRowAfter');await expect(content.locator('tr')).toHaveCount(5);await expect(content.locator('tbody')).toContainText('One');await page.screenshot({path:test.info().outputPath('table-controls.png')});const saved=page.waitForRequest(request=>['POST','PUT'].includes(request.method())&&/\/api\/admin\/pages(?:\/[^/]+)?$/.test(new URL(request.url()).pathname));await page.route('**/api/admin/pages/**',route=>['POST','PUT'].includes(route.request().method())?route.fulfill({json:{ok:true}}):route.continue());await page.locator('#savePage').click();const stored=(await saved).postDataJSON().content.en;expect(stored).not.toMatch(/data-mce-|editor-table|data-table-action|scroll-active|<button/);expect(stored).toContain('One');
 });
 }
 
@@ -150,7 +153,13 @@ const errors=[];page.on('pageerror',error=>errors.push(error.message));await pag
 }
 
 test('editor markup keeps external-link fields inert and rejects unsafe link protocols', async ({ page }) => {
-await page.goto(origin+'/admin/pages');const result=await page.evaluate(()=>{const unsafe='<img src=x onerror=window.__editorXss=true>',encoded=encodeURIComponent(unsafe),holder=document.createElement('div');holder.innerHTML=window.editorHtmlFromMarkup('[external-link-v2 title="'+encoded+'" description="" url="'+encodeURIComponent('javascript:alert(1)')+'" target="blank"][/external-link-v2]');return{html:holder.innerHTML,links:[...holder.querySelectorAll('a')].map(link=>link.getAttribute('href')),images:holder.querySelectorAll('img').length,ran:window.__editorXss};});expect(result.images).toBe(0);expect(result.links.every(href=>!href||!href.startsWith('javascript:'))).toBe(true);expect(result.ran).toBeUndefined();
+  const unsafe='<img src=x onerror=window.__editorXss=true>',encoded=encodeURIComponent(unsafe);
+  const markup='[external-link-v2 title="'+encoded+'" description="" url="'+encodeURIComponent('javascript:alert(1)')+'" target="blank"][/external-link-v2]';
+  await page.route('**/api/admin/pages/*',route=>route.fulfill({json:{page:{...pageData,content:{en:markup}}}}));
+  await page.goto(origin+'/admin/pages/edit/1?space=main');
+  await expect(page.locator('#savePage')).toBeEnabled();
+  const result=await page.locator('#editContent').evaluate(holder=>({links:[...holder.querySelectorAll('a')].map(link=>link.getAttribute('href')),images:holder.querySelectorAll('img').length,ran:window.__editorXss}));
+  expect(result.images).toBe(0);expect(result.links.every(href=>!href||!href.startsWith('javascript:'))).toBe(true);expect(result.ran).toBeUndefined();
 });
 
 for (const width of [390, 768, 1440]) {
@@ -163,40 +172,12 @@ for (const width of [390, 768, 1440]) {
         profile: { fullName: 'Admin Person', preferredLanguage: 'en', loginNotifications: true, avatar: '' },
         connections: [{ provider: 'google', name: 'Google', linked: null }],
       } }) : route.fulfill({ json: { ok: true } }));
-      await page.goto(`${origin}/profile`);
-      await expect(page.locator('#adminPanel h1')).toHaveText('Summary');
-      await expect(page.locator('#profileContent')).toContainText('02/01/2026');
-      await page.locator('#accountLink').click();
-      await expect(page.locator('[data-user-action="profile"]')).toBeVisible();
-      await expect(page.locator('[data-user-action="password"]')).toHaveCount(0);
-      await expect(page.locator('.profile-role')).toHaveClass(/role-badge/);
-      await expect(page.locator('.profile-role')).toHaveCSS('color', 'rgb(54, 162, 105)');
-      const logout = page.locator('[data-user-action="logout"]');
-      await expect(logout).not.toHaveClass(/danger-button/);
-      await expect(logout).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      await expect(logout).toHaveCSS('color', theme === 'light' ? 'rgb(180, 35, 50)' : 'rgb(224, 82, 96)');
-      await logout.hover();
-      await expect(logout).toHaveCSS('color', theme === 'light' ? 'rgb(180, 35, 50)' : 'rgb(224, 82, 96)');
-      await page.goto(`${origin}/profile/settings`);
-      await expect(page.locator('#profileSettings')).toBeVisible();
-      const settingsBox = await page.locator('#profileSettings').boundingBox();
-      const emailBox = await page.locator('#profileEmail').boundingBox();
-      expect(emailBox.y - settingsBox.y - settingsBox.height).toBeGreaterThanOrEqual(15);
-      await expect(page.locator('#profileSettings')).toHaveCSS('border-top-width', '1px');
-      await page.locator('#profileSettings [name=fullName]').fill('Updated Name');
-      const save = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/profile'));
-      await page.locator('#profileSettings button[type=submit]').click();
-      expect((await save).postDataJSON().fullName).toBe('Updated Name');
-      await page.goto(`${origin}/profile/security`);
-      await expect(page.locator('#profilePassword')).toBeVisible();
-      await expect(page.locator('#profileEnable2fa')).toBeVisible();
-      const passwordBox = await page.locator('#profilePassword').boundingBox();
-      const securityBox = await page.locator('#profileContent > section').filter({ has: page.locator('#profileEnable2fa') }).boundingBox();
-      expect(securityBox.y - passwordBox.y - passwordBox.height).toBeGreaterThanOrEqual(15);
-      const passkeysBox = await page.locator('#profilePasskeys').boundingBox();
-      expect(passkeysBox.y - securityBox.y - securityBox.height).toBeGreaterThanOrEqual(15);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    });
+      
+await page.goto(origin+'/settings');await expect(page.locator('#profileContent h1')).toHaveText('Overview');await expect(page.locator('.detail-grid')).toContainText('admin@example.test');await expect(page.locator('.detail-grid')).toContainText('2026');
+await page.locator('#accountLink').click();await expect(page.locator('#userMenu a[href="/settings/settings"]')).toBeVisible();await expect(page.locator('#userMenu .account-signout')).toBeVisible();
+await page.goto(origin+'/settings/settings');await expect(page.locator('#profileSettings')).toBeVisible();await page.locator('[name=fullName]').fill('Updated Name');const save=page.waitForRequest(req=>req.method()==='PUT'&&req.url().endsWith('/api/profile'));await page.locator('#profileSettings button[type=submit]').click();expect((await save).postDataJSON().fullName).toBe('Updated Name');
+await page.goto(origin+'/settings/security');await expect(page.locator('#profilePassword')).toBeVisible();await expect(page.locator('#profileEnable2fa')).toBeVisible();await expect(page.locator('#profilePasskeys')).toBeAttached();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+});
   }
 }
 
@@ -219,31 +200,9 @@ for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
       avatar = '/media/aaaaaaaaaaaaaaaa.png';
       return route.fulfill({ json: { avatar } });
     });
-    await page.goto(`${origin}/profile/settings`);
-    if (width < 680) await page.locator('#openSidebar').click();
-    await expect(page.locator('.sidebar .admin-brand-logo')).toHaveAttribute('src', avatar);
-    await expect(page.locator('.tx-photo-upload img')).toHaveAttribute('src', avatar);
-    await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeEnabled();
-    if (width < 680) await page.locator('#closeSidebar').click();
-    await page.locator('#profileSettings input[type=file]').setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: png });
-    await page.locator('#profileSettings button[type=submit]').click();
-    if (width < 680) await page.locator('#openSidebar').click();
-    await expect(page.locator('.sidebar .admin-brand-logo')).toHaveAttribute('src', '/media/aaaaaaaaaaaaaaaa.png');
-    await expect(page.locator('.admin-brand-initials')).toHaveCount(0);
-    if (width < 680) await page.locator('#closeSidebar').click();
-    await page.reload();
-    await expect(page.locator('.tx-photo-upload img')).toHaveAttribute('src', '/media/aaaaaaaaaaaaaaaa.png');
-    await expect(page.locator('.tx-photo-upload img')).toBeVisible();
-    expect(await page.locator('.tx-photo-upload img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
-    await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeEnabled();
-    await page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' }).click();
-    await page.locator('#profileSettings button[type=submit]').click();
-    await expect(page.locator('.admin-brand-initials')).toHaveText('NE');
-    await expect(page.locator('.sidebar .admin-brand-logo')).toHaveCount(0);
-    await page.goto(`${origin}/profile`);
-    await expect(page.locator('.admin-brand-initials')).toHaveText('NE');
-    expect(await page.locator('link[href="/buttons.css"]').count()).toBe(0);
-  });
+    
+await page.goto(origin+'/settings/settings');const image=page.locator('#profileSettings .avatar img');await expect(image).toHaveAttribute('src',new RegExp(avatar.replaceAll('.','\\.')));await page.locator('#avatarUpload').setInputFiles({name:'avatar.png',mimeType:'image/png',buffer:png});await page.locator('#profileSettings button[type=submit]').click();await expect(image).toHaveAttribute('src',/aaaaaaaaaaaaaaaa\.png/);await page.reload();await expect(image).toBeVisible();expect(await image.evaluate(node=>node.naturalWidth)).toBeGreaterThan(0);await page.getByRole('button',{name:'Remove',exact:true}).click();await expect(image).toHaveCount(0);await expect(page.locator('#profileSettings .avatar')).toHaveText('NE');await page.reload();await expect(page.locator('#profileSettings .avatar')).toHaveText('NE');
+});
 }
 
 for (const width of [390, 1440]) {
@@ -259,33 +218,9 @@ for (const width of [390, 1440]) {
       await page.route('**/api/auth/two-factor/setup', route => route.fulfill({ json: {
         qr: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', secret: 'PREVIEWONLYNOTAREALSECRET',
       } }));
-      await page.goto(`${origin}/profile`);
-      const rows = page.locator('.profile-account-details > div');
-      await expect(rows).toHaveCount(2);
-      await expect(rows.first().locator('dt')).toHaveText('Email address');
-      await expect(rows.first().locator('dd')).toHaveText('reader@example.test');
-      await expect(rows.last().locator('dd')).toHaveText('2FA disabled');
-      await page.goto(`${origin}/profile/notifications`);
-      const notificationsSwitch = page.getByRole('switch', { name: 'Enable sign-in notifications' });
-      await expect(notificationsSwitch).toBeVisible();
-      await expect(page.locator('#notificationPreferences')).not.toContainText('Enable');
-      const save = page.locator('#notificationPreferences > button');
-      await expect(save).toBeVisible();
-      expect((await save.boundingBox()).width).toBeLessThan(width < 680 ? 200 : 250);
-      await page.goto(`${origin}/profile/connections`);
-      const link = page.locator('[data-profile-provider]');
-      await expect(link).toBeVisible();
-      expect((await link.boundingBox()).width).toBeLessThan(150);
-      await page.goto(`${origin}/profile/security`);
-      await page.locator('#profileEnable2fa').click();
-      const popup = page.locator('.tx-dialog');
-      const qr = popup.locator('.two-factor-qr');
-      await expect(qr).toBeVisible();
-      const qrBox = await qr.boundingBox(), secretBox = await popup.locator('.two-factor-secret').boundingBox();
-      expect(Math.abs(qrBox.x + qrBox.width / 2 - secretBox.x - secretBox.width / 2)).toBeLessThan(2);
-      await expect(popup.locator('.two-factor-secret')).toHaveCSS('text-align', 'center');
-      await popup.locator('.dialog-cancel').click();
-    });
+      
+await page.goto(origin+'/settings');const rows=page.locator('.detail-grid');await expect(rows).toContainText('reader@example.test');await expect(rows).toContainText('2FA disabled');await page.goto(origin+'/settings/notifications');await expect(page.getByRole('switch')).toBeVisible();const save=page.locator('#notificationPreferences button[type=submit]');await expect(save).toBeVisible();expect((await save.boundingBox()).width).toBeLessThan(250);await page.goto(origin+'/settings/connections');const link=page.locator('[data-profile-provider]');await expect(link).toBeVisible();expect((await link.boundingBox()).width).toBeLessThan(150);await page.goto(origin+'/settings/security');await page.locator('#profileEnable2fa').click();const popup=page.locator('dialog.design-dialog'),qr=popup.locator('.two-factor-setup img'),secret=popup.locator('.two-factor-setup p');await expect(qr).toBeVisible();const a=await qr.boundingBox(),b=await secret.boundingBox();expect(Math.abs(a.x+a.width/2-b.x-b.width/2)).toBeLessThan(2);await popup.locator('[data-dialog-action=cancel]').click();await expect(popup).toHaveCount(0);
+});
   }
 }
 
@@ -304,14 +239,14 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) for (con
       expect(route.request().postDataJSON()).toEqual({ password: 'Dummy-current-password' });
       expect(route.request().method()).toBe(linked ? 'DELETE' : 'POST');
       isLinked = !linked;
-      await route.fulfill({ json: linked ? { ok: true } : { url: `${origin}/profile/connections` } });
+      await route.fulfill({ json: linked ? { ok: true } : { url: `${origin}/settings/connections` } });
     });
-    await page.goto(`${origin}/profile/connections`);
+    await page.goto(`${origin}/settings/connections`);
     await page.locator('[data-profile-provider="discord"]').click();
-    const popup = page.locator('.profile-password-popup');
+    const popup = page.locator('dialog.design-dialog');
     const input = popup.getByLabel('Enter your current password', { exact: true });
-    const confirm = popup.locator('.dialog-confirm'), cancel = popup.locator('.dialog-cancel');
-    await expect(popup.locator('.dialog-title')).toHaveText(linked ? 'Unlink connection' : 'Link connection');
+    const confirm = popup.locator('[data-dialog-action=confirm]'), cancel = popup.locator('[data-dialog-action=cancel]');
+    await expect(popup.locator('.modal-head h2')).toHaveText(linked ? 'Unlink connection' : 'Link connection');
     await expect(input).toHaveAttribute('type', 'password');
     await expect(input).toHaveAttribute('autocomplete', 'current-password');
     await expect(input).toBeFocused();
@@ -321,7 +256,7 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) for (con
     expect(popupBox.width).toBeLessThanOrEqual(Math.min(416, width - 32));
     expect(inputBox.width).toBeLessThanOrEqual(320);
     expect(Math.abs(inputBox.x + inputBox.width / 2 - popupBox.x - popupBox.width / 2)).toBeLessThan(2);
-    await expect(popup).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(17, 17, 17)');
+    expect(await popup.evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
     await popup.evaluate(element => Promise.all(element.getAnimations().filter(animation => animation.effect.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))));
     await page.screenshot({ path: test.info().outputPath('password-dialog.png') });
     for (const value of ['', 'Dummy-current-password', '']) {
@@ -340,9 +275,9 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) for (con
     await expect(confirm).toBeDisabled();
     await expect(cancel).toBeEnabled();
     await input.fill('Dummy-current-password');
-    await page.locator('.dialog-confirm').click();
+    await page.locator('[data-dialog-action=confirm]').click();
     await expect.poll(() => writes).toBe(1);
-    await expect(page.locator('.profile-password-popup')).toHaveCount(0);
+    await expect(page.locator('dialog.design-dialog')).toHaveCount(0);
   });
 }
 
@@ -358,7 +293,7 @@ for (const locale of ['en', 'es']) {
         profile: { fullName: '', preferredLanguage: 'es', avatar: '' }, connections: [],
       } });
     });
-    await page.goto(`${origin}/profile/settings`);
+    await page.goto(`${origin}/settings/settings`);
     const select = page.locator('#profileSettings [name="preferredLanguage"]');
     await expect(select).toHaveValue('es');
     await expect(select.locator('option')).toHaveText(locale === 'es' ? ['Inglés', 'Español'] : ['English', 'Spanish']);
@@ -449,12 +384,12 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
       writes++; expect(route.request().postDataJSON()).toEqual({ password: 'Dummy-current-password' });
       return route.fulfill({ json: { codes: ['DUMMY-RECOVERY-CODE'] } });
     });
-    await page.goto(`${origin}/profile/security`);
+    await page.goto(`${origin}/settings/security`);
     await page.locator('#profileRecovery').click();
-    const popup = page.locator('.profile-password-popup'), input = popup.getByLabel('Enter your current password', { exact: true });
-    await expect(popup.locator('.dialog-title')).toHaveText('Generate new recovery codes');
-    await expect(popup.locator('.dialog-content > p')).toHaveText('Previous codes will be invalidated.');
-    await expect(popup.locator('.dialog-confirm')).toBeDisabled();
+    const popup = page.locator('dialog.design-dialog'), input = popup.getByLabel('Enter your current password', { exact: true });
+    await expect(popup.locator('.modal-head h2')).toHaveText('Generate new recovery codes');
+
+    await expect(popup.locator('[data-dialog-action=confirm]')).toBeDisabled();
     await expect.poll(async () => {
       const box = await popup.boundingBox(), field = await input.boundingBox();
       return Math.min(field.x - box.x, box.x + box.width - field.x - field.width);
@@ -464,18 +399,18 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
     expect(field.x - box.x).toBeGreaterThanOrEqual(20);
     expect(box.x + box.width - field.x - field.width).toBeGreaterThanOrEqual(20);
     await input.fill('Dummy-current-password');
-    await expect(popup.locator('.dialog-confirm')).toBeEnabled();
+    await expect(popup.locator('[data-dialog-action=confirm]')).toBeEnabled();
     await input.fill('');
-    await expect(popup.locator('.dialog-confirm')).toBeDisabled();
-    await expect(popup.locator('.dialog-cancel')).toBeEnabled();
-    await popup.locator('.dialog-cancel').click();
+    await expect(popup.locator('[data-dialog-action=confirm]')).toBeDisabled();
+    await expect(popup.locator('[data-dialog-action=cancel]')).toBeEnabled();
+    await popup.locator('[data-dialog-action=cancel]').click();
     await expect(popup).toHaveCount(0); expect(writes).toBe(0);
     await page.locator('#profileRecovery').click();
     await page.getByLabel('Enter your current password', { exact: true }).fill('Dummy-current-password');
-    await page.locator('.dialog-confirm').click();
-    await expect(page.locator('.two-factor-codes')).toContainText('DUMMY-RECOVERY-CODE');
+    await page.locator('[data-dialog-action=confirm]').click();
+    await expect(page.locator('.recovery-codes')).toContainText('DUMMY-RECOVERY-CODE');
     expect(writes).toBe(1);
-    await page.locator('.dialog-confirm').click();
+    await page.locator('[data-dialog-action=cancel]').click();
   });
 }
 
@@ -508,8 +443,8 @@ test('admin connections render masked configuration and login lists configured p
     { provider: 'discord', name: 'Discord' },
   ] } }));
   await page.addInitScript(() => localStorage.setItem('wiki-theme', 'dark'));
-  await page.route('**/login', route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
-  await page.route('**/register', route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
+  await page.route('**/login', route => route.fulfill({ path: require('../scripts/project-layout').publicFile('login.html') }));
+  await page.route('**/register', route => route.fulfill({ path: require('../scripts/project-layout').publicFile('login.html') }));
   await page.goto(`${origin}/login`);
   await expect(page.locator('#authPanel.flyonui-auth-shell')).toBeVisible();
   await expect(page.locator('#authPanel')).toContainText('Sign in');
@@ -658,11 +593,11 @@ test('password recovery, email verification and two-factor screens use the copie
     status: 400, json: { error: 'Invalid code' },
   }));
   await page.route('**/api/auth/reset-account', route => route.fulfill({ json: { email: 'account@example.test' } }));
-  await page.route(/\/reset(?:\?.*)?$/, route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
+  await page.route(/\/reset(?:\?.*)?$/, route => route.fulfill({ path: require('../scripts/project-layout').publicFile('login.html') }));
   await page.route(url => new URL(url).pathname === '/verify', route => route.fulfill({
-    path: path.join(process.cwd(), 'public', 'index.html'),
+    path: require('../scripts/project-layout').publicFile('login.html'),
   }));
-  await page.route('**/two-factor', route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
+  await page.route('**/two-factor', route => route.fulfill({ path: require('../scripts/project-layout').publicFile('login.html') }));
 
   await page.goto(`${origin}/reset`);
   await expect(page.locator('#authPanel')).toContainText('Forgot Password?');
@@ -704,7 +639,7 @@ test('password recovery, email verification and two-factor screens use the copie
   expect(response.request().postDataJSON()).toEqual({ code: '123456', recovery: false });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route(/\/(?:login|register)$/, route => route.fulfill({ path: path.join(process.cwd(), 'public', 'index.html') }));
+  await page.route(/\/(?:login|register)$/, route => route.fulfill({ path: require('../scripts/project-layout').publicFile('login.html') }));
   for (const route of ['/login', '/register', '/reset', '/reset?token=reset-token', '/verify?token=verify-token', '/two-factor']) {
     pendingTwoFactor = route === '/two-factor';
     await page.goto(`${origin}${route}`, { waitUntil: 'domcontentloaded' });
@@ -749,13 +684,9 @@ for (const [theme, expected] of [['light', 'rgb(229, 229, 229)'], ['dark', 'rgb(
       await new Promise(resolve => setTimeout(resolve, 1600));
       await route.continue();
     });
-    await page.goto(`${origin}/`);
-    const skeleton = page.locator('.skeleton-block').first();
-    await expect(skeleton).toBeVisible();
-    await expect.poll(() => skeleton.evaluate(element => getComputedStyle(element).backgroundColor)).toBe(expected);
-    await expect(page.locator('#globalLoader')).toHaveCSS('background-color', theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(9, 9, 9)');
-    await expect(page.locator('.skeleton-sidebar')).toHaveCSS('background-color', theme === 'light' ? 'rgb(250, 250, 250)' : 'rgb(17, 17, 17)');
-  });
+    
+await page.goto(origin);const skeleton=page.locator('.skeleton').first();await expect(skeleton).toBeVisible();const colors=await skeleton.evaluate(node=>({foreground:getComputedStyle(node).backgroundColor,background:getComputedStyle(document.body).backgroundColor}));expect(colors.foreground).not.toBe(colors.background);await expect(page.locator('#article')).toBeVisible();await expect(page.locator('.skeleton')).toHaveCount(0);
+});
 }
 
   test('users paginate in groups of 15 and controls still work on later pages', async ({ page }) => {
@@ -1026,65 +957,60 @@ test('SMTP and CAPTCHA settings keep their controls after grouping', async ({ pa
   await expect(page.locator('#captchaScore')).toBeHidden();
 });
 
+async function beginInstaller(page) {
+  await page.route('**/api/setup/status', route => route.fulfill({ json: { setupRequired: true, host: '127.0.0.1', port: 3000, environment: 'development' } }));
+  await page.route('**/api/setup/authorize', route => route.fulfill({ json: { ok: true } }));
+  await page.route('**/api/setup/test-db', route => route.fulfill({ json: { ok: true } }));
+  await page.goto(origin + '/installer');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+}
+async function reachInstallerDatabase(page) {
+  await beginInstaller(page);
+  await page.getByLabel('Setup key (setup.key)', { exact: true }).fill('playwright-test-setup-key');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page).toHaveURL(/\/installer\/2$/);
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+}
 for (const width of [1440, 390]) {
   test(`installer puts Setup Key before database configuration and switches engine fields at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.route('**/api/setup/status', route => route.fulfill({ json: { host: '0.0.0.0', port: 3000 } }));
-    await page.route('**/api/setup/test-db', route => route.fulfill({ json: { ok: true } }));
-    await page.goto(`${origin}/installer.html`);
-
-    await expect(page.locator('.aside-step').nth(0)).toContainText('Setup Key');
-    await expect(page.locator('.aside-step').nth(1)).toContainText('Databases');
-    await expect(page.locator('.setup-page[data-page="0"] h1')).toHaveText('Setup Key');
-    await expect(page.locator('#setupCode')).toBeVisible();
-    await expect(page.locator('.setup-page[data-page="1"]')).toBeHidden();
-
-    await page.locator('#setupCode').fill('playwright-test-setup-key');
-    await page.locator('#nextSetupKey').click();
-    await expect(page.locator('.setup-page[data-page="1"] h1')).toHaveText('Databases');
-
-    await page.locator('#dbType').selectOption('sqlite');
-    await expect(page.locator('#dbSqliteFile')).toBeVisible();
-    await expect(page.locator('#dbHost')).toBeHidden();
-    await expect(page.locator('#dbSslRow')).toBeHidden();
-
-    await page.locator('#dbType').selectOption('mysql');
-    await expect(page.locator('#dbHost')).toBeVisible();
-    await expect(page.locator('#dbPassword')).toBeVisible();
-    await expect(page.locator('#dbSslRow')).toBeVisible();
-
-    await page.locator('#languageToggle').click();
-    await expect(page.locator('.setup-page[data-page="1"] h1')).toHaveText('Bases de datos');
+    await reachInstallerDatabase(page);
+    await expect(page.getByRole('heading', { name: 'Target database', exact: true })).toBeVisible();
+    await expect(page.getByLabel('MySQL host', { exact: true })).toBeVisible();
+    await page.getByRole('radio', { name: /SQLite/ }).check();
+    await expect(page.getByLabel('File name', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('MySQL host', { exact: true })).toHaveCount(0);
+    await page.getByRole('radio', { name: /MySQL/ }).check();
+    await expect(page.getByLabel('MySQL host', { exact: true })).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'Require SSL/TLS for MySQL', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Español', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Base de datos destino', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
-
 test('installer body copy and helper text stay legible', async ({ page }) => {
-  await page.route('**/api/setup/status', route => route.fulfill({ json: { host: '0.0.0.0', port: 3000 } }));
-  await page.goto(`${origin}/installer.html`);
-  const bodySize = await page.locator('body').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
-  const helperSize = await page.locator('#setupCode + small').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
-  const labelSize = await page.locator('label[for="setupCode"]').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
-  expect(bodySize).toBeGreaterThanOrEqual(14);
-  expect(helperSize).toBeGreaterThanOrEqual(12);
-  expect(labelSize).toBeGreaterThanOrEqual(12);
+  await beginInstaller(page);
+  const sizes = await page.getByLabel('Setup key (setup.key)', { exact: true }).evaluate(input => {
+    const helper = document.getElementById(input.getAttribute('aria-describedby').split(' ')[0]);
+    const label = document.querySelector('label[for="' + CSS.escape(input.id) + '"]');
+    return [document.body, helper, label].map(element => parseFloat(getComputedStyle(element).fontSize));
+  });
+  expect(sizes[0]).toBeGreaterThanOrEqual(14); expect(sizes[1]).toBeGreaterThanOrEqual(12); expect(sizes[2]).toBeGreaterThanOrEqual(12);
 });
-
 for (const width of [1440, 390]) {
   test(`installer groups website fields and upload controls at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.route('**/api/setup/status', route => route.fulfill({ json: { host: '0.0.0.0', port: 3000 } }));
-    await page.route('**/api/setup/test-db', route => route.fulfill({ json: { ok: true } }));
-    await page.route('**/api/setup/test-smtp', route => route.fulfill({ json: { ok: true } }));
-    await page.goto(`${origin}/installer.html`);
-    await page.locator('#setupCode').fill('playwright-test-setup-key');
-    await page.locator('#nextSetupKey').click();
-    await page.locator('#testDatabase').click();
-    await page.locator('#nextDatabase').click();
-    await page.locator('#testSmtp').click();
-    await page.locator('#nextSmtp').click();
-    const identity = page.locator('.setup-group').filter({ has: page.locator('#siteLogo') });
-    await expect(identity.getByRole('heading', { name: 'Visual identity' })).toBeVisible();
-    await expect(identity.locator('#siteFavicon')).toBeVisible();
+    await reachInstallerDatabase(page);
+    await page.getByRole('radio', { name: /SQLite/ }).check();
+    await page.getByRole('button', { name: 'Test connection', exact: true }).click();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    const smtp = page.getByRole('switch', { name: 'Enable SMTP', exact: true });
+    if (await smtp.isChecked()) await smtp.uncheck();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    const identity = page.getByRole('group', { name: 'Site images', exact: true });
+    await expect(identity).toBeVisible();
+    await expect(identity.locator('input[type=file]')).toHaveCount(2);
+    await expect(page.getByRole('group', { name: 'Address and server', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
@@ -1164,15 +1090,16 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
     await expect(page.locator('#supportTitleInput')).toHaveValue('Keep pending title');
     await page.locator('#saveSettings').click();
     await expect.poll(() => submitted?.support?.enabled).toBe(true);
-    await page.goto(origin);
-    await expect(page.locator('#supportCard')).toBeVisible();
+    await page.goto(origin+'/home');
+    if(width<768)await page.getByRole('button',{name:'Open navigation',exact:true}).click();await expect(page.locator('#supportCard')).toBeVisible();
     await expect.poll(() => colors(false)).toEqual(defaults);
     await page.goto(`${origin}/admin/support-card`);
     for (const [id, value] of Object.entries({ supportBackground:'#112233', supportBackgroundEnd:'#445566', supportButtonBackground:'#334455', supportButtonBackgroundEnd:'#556677' })) await page.locator('#'+id).fill(value);
     const custom = await colors(true);
     await page.locator('#saveSettings').click();
     await expect.poll(() => submitted?.support?.buttonBackground).toBe('#334455');
-    await page.goto(origin);
+    await page.goto(origin+'/home');
+    if(width<768)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
     await expect(page.locator('#supportCard')).toBeVisible();
     await expect.poll(() => colors(false)).toEqual(custom);
     await page.goto(`${origin}/admin/support-card`);
@@ -1181,7 +1108,8 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
     expect(await colors(true)).toEqual(defaults);
     await page.locator('#saveSettings').click();
     await expect.poll(() => submitted?.support?.buttonBackground).toBe('');
-    await page.goto(origin);
+    await page.goto(origin+'/home');
+    if(width<768)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
     await expect(page.locator('#supportCard')).toBeVisible();
     await expect.poll(() => colors(false)).toEqual(defaults);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

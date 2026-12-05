@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const root = path.join(__dirname, '..', 'public', 'errors');
+const root = path.dirname(require('./project-layout').publicFile('errors/404.html'));
 const pages = new Map();
 for (const file of fs.readdirSync(root)) {
   if (/^[45]\d{2}\.html$/.test(file)) pages.set(Number(file.slice(0, 3)), fs.readFileSync(path.join(root, file), 'utf8'));
