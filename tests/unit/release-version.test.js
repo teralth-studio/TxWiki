@@ -84,16 +84,13 @@ test('release workflow stages categories and retains bounded Playwright shards',
   const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
 
   assert.deepEqual(workflowFiles, ['release.yml']);
-  assert.deepEqual(needs('package_prepare'), ['prepare', 'release_environment']);
+  assert.deepEqual(needs('release_environment'), []);
+  assert.deepEqual(needs('package_prepare'), []);
   assert.deepEqual(needs('category1_complete'), ['prepare', 'release_environment', 'package_prepare']);
   assert.deepEqual(needs('codeql'), ['category1_complete']);
-  assert.deepEqual(needs('njsscan'), ['codeql']);
-  assert.deepEqual(needs('osv_scan'), ['njsscan']);
-  assert.deepEqual(needs('osv_scan_pr'), ['njsscan']);
-  assert.deepEqual(needs('osv_complete'), ['njsscan', 'osv_scan', 'osv_scan_pr']);
-  assert.deepEqual(needs('secret_scan'), ['osv_complete']);
-  assert.deepEqual(needs('dependency_audit'), ['secret_scan']);
-  assert.deepEqual(needs('workflow_security'), ['dependency_audit']);
+  for (const job of ['njsscan', 'osv_scan', 'osv_scan_pr', 'secret_scan', 'dependency_audit', 'workflow_security'])
+    assert.deepEqual(needs(job), ['category1_complete']);
+  assert.deepEqual(needs('osv_complete'), ['osv_scan', 'osv_scan_pr']);
   assert.deepEqual(needs('security_complete'), [
     'category1_complete', 'codeql', 'njsscan', 'osv_scan', 'osv_scan_pr',
     'osv_complete', 'secret_scan', 'dependency_audit', 'workflow_security',
