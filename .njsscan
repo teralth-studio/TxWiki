@@ -1,0 +1,29 @@
+---
+- nodejs-extensions:
+  - .js
+  - .mjs
+  - .cjs
+- template-extensions:
+  - .html
+  - .ejs
+  - .hbs
+  - .pug
+- ignore-filenames:
+  - '*.min.js'
+  - '*.min.ts'
+  - '*.min.css'
+  - 'alerts*.json'
+- ignore-paths:
+  - node_modules
+  - .git
+  - .github
+  - .tsupgrader
+  - tests
+  - playwright-report
+  - test-results
+  - custom/templates/default.zip
+  - custom/templates/default/public/vendor
+  - custom/templates/default/public/public/shared/reference
+  - custom/templates/default/css/assets/dist
+  - custom/templates/default/js/public/shared/frontend.js
+  - custom/panel_templates/default/js/legacy-app.js
