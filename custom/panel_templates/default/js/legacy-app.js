@@ -5779,6 +5779,7 @@ function editorMarkupFromHtml(html) {
           [...cell.childNodes]
             .map(serialize)
             .join('')
+            .replace(/\\/g, '\\\\')
             .replace(/\|/g, '\\|')
             .replace(/[\r\n]/g, ' '),
         ),

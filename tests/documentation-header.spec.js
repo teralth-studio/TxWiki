@@ -2,7 +2,7 @@ import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'path';
-import { publicScripts, publicStaticOnly, sendPublicHtml } from '../scripts/public-scripts.js';
+import { publicScripts, publicStaticOnly, sendPublicHtml, preparePublicAssets } from '../scripts/public-scripts.js';
 import { sanitizePagePreview } from './helpers/page-policy.js';
 
 let server;
@@ -15,6 +15,7 @@ const documentPage = {
 };
 
 test.beforeAll(async () => {
+  await preparePublicAssets();
   const app = express(); registerEditorRuntime(app);
   app.use((_req,res,next)=>{res.set('Content-Security-Policy',"script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'");next();});
   app.use(express.json({ limit: '3mb' }));
@@ -51,7 +52,7 @@ test.beforeAll(async () => {
   app.get(/^\/admin(?:\/.*)?$/, sendPublicHtml('index.html'));
   await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
-});
+}, 120_000);
 
 test.afterAll(async () => {
   if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

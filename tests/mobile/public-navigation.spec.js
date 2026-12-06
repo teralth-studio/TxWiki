@@ -1,2 +1,4 @@
 // Run the same navigation contracts with real touch/mobile browser contexts.
-import '../public-navigation.spec.js';
+import {registerPublicNavigationTests} from '../helpers/public-navigation-contracts.js';
+
+registerPublicNavigationTests();

@@ -1,4 +1,4 @@
-const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/public-scripts');
+const { publicScripts, publicStaticOnly, sendPublicHtml, preparePublicAssets } = require('../scripts/public-scripts');
 import {clickEditorTool} from './helpers/editor-tools';
 import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import { test, expect } from '@playwright/test';
@@ -65,6 +65,7 @@ async function expectPasswordFieldAlignment(page, passwordSelector, referenceSel
 }
 
 test.beforeAll(async () => {
+  await preparePublicAssets();
   const app = express(); registerEditorRuntime(app);
   app.use(express.json());
   app.post('/api/admin/pages/preview', (req, res) => res.json({ html: sanitizePagePreview(req.body.html) }));
@@ -94,7 +95,7 @@ test.beforeAll(async () => {
   app.use(publicScripts, publicStaticOnly);
   await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
-});
+}, 120_000);
 
 test.afterAll(async () => {
   if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

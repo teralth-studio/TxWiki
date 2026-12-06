@@ -12,6 +12,8 @@ on:
       - 'beta**'
   pull_request:
     branches: [main]
+  merge_group:
+    branches: [main]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -24,13 +26,14 @@ permissions:
 
 jobs:
   prepare:
-    name: Phase 1 - verify environment and prepare packages
+    name: Step 1 - Validate release keys and prepare environment
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       release_type: ${{ steps.verify.outputs.release_type }}
       release_version: ${{ steps.verify.outputs.release_version }}
+      playwright_matrix: ${{ steps.playwright.outputs.matrix }}
     steps:
       - name: Check out source and history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,8 +108,12 @@ jobs:
           npm ci
           npm ls --depth=0
 
+      - name: Plan Playwright shards
+        id: playwright
+        run: echo "matrix=$(node scripts/plan-playwright-shards.js)" >> "$GITHUB_OUTPUT"
+
   release_environment:
-    name: Phase 1 - validate signing environment
+    name: Step 1 - Validate signing keys
     if: ${{ !cancelled() && (needs.prepare.outputs.release_type == 'official' || needs.prepare.outputs.release_type == 'beta') }}
     needs: prepare
     runs-on: ubuntu-latest
@@ -193,8 +200,8 @@ jobs:
           NODE
 
   unit_tests:
-    name: Phase 2 - unit and build validation
-    if: ${{ !cancelled() }}
+    name: Step 2.4 - Unit tests and build
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result != 'failure' }}
     needs:
       - prepare
       - release_environment
@@ -229,125 +236,51 @@ jobs:
         run: npm run test:unit
 
   codeql:
-    name: Phase 2 - CodeQL source analysis
-    if: ${{ !cancelled() }}
+    name: Step 2.1 - CodeQL
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result != 'failure' }}
     needs:
       - prepare
       - release_environment
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: write
       actions: read
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          persist-credentials: false
+    uses: ./.github/workflows/codeql.yml
+    with:
+      source_ref: ${{ inputs.release_tag || github.ref }}
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          languages: javascript-typescript
-          build-mode: none
-          queries: security-extended
-          config-file: ./.github/codeql/codeql-config.yml
+  njsscan:
+    name: Step 2.2 - NJSSCAN
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result != 'failure' }}
+    needs:
+      - prepare
+      - release_environment
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: ./.github/workflows/njsscan.yml
+    with:
+      source_ref: ${{ inputs.release_tag || github.ref }}
+      upload_sarif: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
-      - name: Analyze with CodeQL
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          upload: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'always' || 'never' }}
-          output: ${{ runner.temp }}/codeql-results
-
-      - name: Fail if CodeQL reports unreviewed security findings
-        env:
-          SARIF_DIRECTORY: ${{ runner.temp }}/codeql-results
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          import pathlib
-          import re
-          import sys
-          from urllib.parse import unquote, urlparse
-
-          directory = pathlib.Path(os.environ["SARIF_DIRECTORY"])
-          workspace = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve()
-          sarif_files = sorted(directory.rglob("*.sarif")) if directory.exists() else []
-          if not sarif_files:
-              sys.exit("CodeQL did not produce SARIF results; refusing to publish.")
-
-          def has_source_annotation(artifact, line, rule_id):
-              parsed = urlparse(artifact)
-              if parsed.scheme and parsed.scheme != "file":
-                  return False
-              source_name = unquote(parsed.path) if parsed.scheme == "file" else unquote(artifact)
-              source_path = pathlib.Path(source_name)
-              if not source_path.is_absolute():
-                  source_path = workspace / source_path
-              source_path = source_path.resolve()
-              try:
-                  source_path.relative_to(workspace)
-              except ValueError:
-                  return False
-              if not source_path.is_file():
-                  return False
-
-              lines = source_path.read_text(encoding="utf-8").splitlines()
-              try:
-                  finding_line = int(line)
-              except (TypeError, ValueError):
-                  return False
-              marker = re.compile(
-                  r"(?:^|\s)//\s*codeql\[" + re.escape(rule_id) + r"\](?:\s|$)"
-              )
-              return any(
-                  marker.search(lines[index])
-                  for index in (finding_line - 2, finding_line - 1)
-                  if 0 <= index < len(lines)
-              )
-
-          findings = []
-          source_suppressions = []
-          for sarif_file in sarif_files:
-              report = json.loads(sarif_file.read_text(encoding="utf-8"))
-              for run in report.get("runs", []):
-                  rules = {
-                      rule.get("id"): rule.get("name", rule.get("id", "unknown"))
-                      for rule in run.get("tool", {}).get("driver", {}).get("rules", [])
-                  }
-                  for result in run.get("results", []):
-                      suppression = any(
-                          item.get("kind") == "inSource" and item.get("status") == "accepted"
-                          for item in result.get("suppressions", [])
-                      )
-                      location = (result.get("locations") or [{}])[0]
-                      physical = location.get("physicalLocation", {})
-                      artifact = physical.get("artifactLocation", {}).get("uri", "unknown")
-                      line = physical.get("region", {}).get("startLine", "?")
-                      rule_id = result.get("ruleId", "unknown")
-                      if suppression:
-                          source_suppressions.append(f"{artifact}:{line}: {rule_id} (SARIF inSource)")
-                          continue
-                      if has_source_annotation(artifact, line, rule_id):
-                          source_suppressions.append(f"{artifact}:{line}: {rule_id} (reviewed source annotation)")
-                          continue
-                      findings.append(f"{artifact}:{line}: {rules.get(rule_id, rule_id)}")
-
-          if source_suppressions:
-              print("Reviewed in-source CodeQL suppressions:")
-              print("\n".join(source_suppressions))
-          if findings:
-              print("CodeQL findings must be resolved before a release:", file=sys.stderr)
-              print("\n".join(findings), file=sys.stderr)
-              sys.exit(1)
-          print("CodeQL produced no unreviewed security findings.")
-          PY
+  osv_scanner:
+    name: Step 2.3 - OSV-Scanner
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result != 'failure' }}
+    needs:
+      - prepare
+      - release_environment
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/osv-scanner.yml
+    with:
+      scan_mode: ${{ github.event_name == 'pull_request' && 'pull_request' || 'full' }}
+      upload_sarif: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
   dependency_audit:
-    name: Phase 2 - dependency vulnerability audit
-    if: ${{ !cancelled() }}
+    name: Step 2.4 - Dependency audit
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result != 'failure' }}
     needs:
       - prepare
       - release_environment
@@ -371,8 +304,8 @@ jobs:
         run: npm audit --audit-level=high
 
   secret_scan:
-    name: Phase 2 - Git history secret scan
-    if: ${{ !cancelled() }}
+    name: Step 2.4 - Git secret scan
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result != 'failure' }}
     needs:
       - prepare
       - release_environment
@@ -400,8 +333,8 @@ jobs:
           "$(go env GOPATH)/bin/gitleaks" git --log-opts=--all --config=.gitleaks.toml --redact --exit-code 1
 
   workflow_security:
-    name: Phase 2 - GitHub Actions security analysis
-    if: ${{ !cancelled() }}
+    name: Step 2.4 - Workflow security audit
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result != 'failure' }}
     needs:
       - prepare
       - release_environment
@@ -427,111 +360,33 @@ jobs:
           annotations: true
 
   playwright:
-    name: Phase 3 - Playwright (${{ matrix.project }})
-    if: ${{ !cancelled() }}
+    name: Step 3 - Playwright
     needs:
+      - prepare
       - unit_tests
       - codeql
+      - njsscan
+      - osv_scanner
       - dependency_audit
       - secret_scan
       - workflow_security
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - project: chromium
-            shard: 1
-            shard_total: 1
-            workers: 10
-          - project: firefox
-            shard: 1
-            shard_total: 2
-            workers: 5
-          - project: firefox
-            shard: 2
-            shard_total: 2
-            workers: 5
-          - project: webkit
-            shard: 1
-            shard_total: 2
-            workers: 5
-          - project: webkit
-            shard: 2
-            shard_total: 2
-            workers: 5
-          - project: mobile-chromium
-            shard: 1
-            shard_total: 1
-            workers: 4
-          - project: mobile-webkit
-            shard: 1
-            shard_total: 1
-            workers: 4
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:9beb546099e11f52d62e505537914870e01a67e0e6b00ae41da4775324e73dbe
-    env:
-      HOME: /root
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
-      CI: true
     permissions:
       contents: read
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build local editor assets
-        run: npm run build:assets
-
-      - name: Run Playwright tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          shard_args=""
-          if [[ "${{ matrix.shard_total }}" != "1" ]]; then
-            shard_args="--shard=${{ matrix.shard }}/${{ matrix.shard_total }}"
-          fi
-          npx playwright test --project=${{ matrix.project }} --workers=${{ matrix.workers }} $shard_args
-
-      - name: Upload Playwright report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.shard_total == 1 && format('playwright-report-{0}', matrix.project) || format('playwright-report-{0}-{1}-of-{2}', matrix.project, matrix.shard, matrix.shard_total) }}
-          path: playwright-report/
-          if-no-files-found: ignore
-          retention-days: 30
-
-      - name: Upload Playwright test results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ matrix.shard_total == 1 && format('test-results-{0}', matrix.project) || format('test-results-{0}-{1}-of-{2}', matrix.project, matrix.shard, matrix.shard_total) }}
-          path: test-results/
-          if-no-files-found: ignore
-          retention-days: 30
+    uses: ./.github/workflows/playwright.yml
+    with:
+      matrix: ${{ needs.prepare.outputs.playwright_matrix }}
+      source_ref: ${{ inputs.release_tag || github.ref }}
 
   publish:
-    name: Phase 4 - finalize and publish release
+    name: Step 4 - Publish release
     if: ${{ needs.prepare.outputs.release_type == 'official' || needs.prepare.outputs.release_type == 'beta' }}
     needs:
       - prepare
       - release_environment
       - unit_tests
       - codeql
+      - njsscan
+      - osv_scanner
       - dependency_audit
       - secret_scan
       - workflow_security
@@ -577,11 +432,9 @@ jobs:
             beta_counter="${BASH_REMATCH[1]}"
             version="$(node -p "require('./package.json').version")"
             artifact_name="beta-${beta_counter}.zip"
-            prerelease_flag="--prerelease"
           elif [[ "$RELEASE_TAG" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-release)?$ ]]; then
             version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
             artifact_name="${version}-release.zip"
-            prerelease_flag=""
           else
             echo "Expected a beta tag or an official release tag." >&2
             exit 1
@@ -636,15 +489,15 @@ jobs:
           set -euo pipefail
           if [[ "$RELEASE_TYPE" == "beta" ]]; then
             artifact_name="beta-${RELEASE_VERSION}.zip"
-            prerelease_flag="--prerelease"
+            release_flags=(--prerelease)
             release_title="Beta $RELEASE_VERSION"
           else
             artifact_name="${RELEASE_VERSION}-release.zip"
-            prerelease_flag=""
+            release_flags=(--latest)
             release_title="$RELEASE_VERSION"
           fi
           gh release create "$RELEASE_TAG" "releases/${artifact_name}" \
             --verify-tag \
             --title "$release_title" \
             --generate-notes \
-            $prerelease_flag
+            "${release_flags[@]}"

@@ -3,6 +3,7 @@ AGENTS/
 .agents/
 .impeccable/
 .tsupgrader/
+.tsupgrader/runtime-validation/
 /.github/modernize/
 docs/
 
@@ -70,10 +71,11 @@ Desktop.ini
 # Local design references and untracked documentation.
 # Ignore rules do not remove files that are already tracked by Git.
 *.md
+SECURITY_AUDIT.md
 ADMIN_PANEL.md
 public_page_migration/
 installer_page_migration/
 !/custom/README.md
 !/custom/templates/default/README.md
 !/custom/panel_templates/default/README.md
-!/installer/README.md
+/installer/README.md

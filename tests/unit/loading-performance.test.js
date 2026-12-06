@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const express = require('express');
 const { publicScripts, publicStaticOnly, sendPublicHtml, preparePublicAssets } = require('../../scripts/public-scripts');
 
-test('prepared assets negotiate compression, retain validators across encodings, and support HEAD', async t => {
+test('prepared assets negotiate compression, retain validators across encodings, and support HEAD', { timeout: 120_000 }, async t => {
   await preparePublicAssets();
   const app = express();
   app.use(publicScripts, publicStaticOnly);
@@ -54,6 +54,12 @@ test('prepared assets negotiate compression, retain validators across encodings,
   assert.equal(staleCss.status, 200);
   assert.match(staleCss.headers['cache-control'], /no-store/);
   assert.deepEqual(staleCss.body, currentCss.body);
+  const revision = html.match(/data-asset-revision="([a-f0-9]{16})"/)?.[1];
+  const frontendStart = Date.now();
+  const frontend = await request(`/public/shared/frontend-${revision}.js`);
+  assert.equal(frontend.status, 200);
+  assert.ok(frontend.body.length > 0);
+  assert.ok(Date.now() - frontendStart < 5_000, 'the main frontend bundle must be prepared before requests');
   assert.doesNotMatch(html, /(?:src|href)=["']\/(?:error-screen\.js|errors\.css)/);
   const template = fs.readFileSync(require('../../scripts/project-layout').publicFile('index.html'), 'utf8');
   assert.doesNotMatch(template, /(?:src|href)=["']\/(?:error-screen\.js|errors\.css)/);

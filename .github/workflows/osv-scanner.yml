@@ -12,37 +12,47 @@
 name: OSV-Scanner
 
 on:
-  pull_request:
-    branches: [ "main" ]
-  merge_group:
-    branches: [ "main" ]
+  workflow_call:
+    inputs:
+      scan_mode:
+        description: Select the full scan or the pull request delta scan
+        required: true
+        type: string
+      upload_sarif:
+        description: Upload SARIF to code scanning when permitted
+        required: false
+        default: true
+        type: boolean
   schedule:
     - cron: '26 4 * * 3'
-  push:
-    branches: [ "main" ]
 
 permissions:
-  # Require writing security events to upload SARIF file to security tab
-  security-events: write
-  # Read commit contents
   contents: read
 
 jobs:
   scan-scheduled:
-    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' }}
+    if: ${{ github.event_name == 'schedule' || inputs.scan_mode == 'full' }}
+    permissions:
+      contents: read
+      security-events: write
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@1f1242919d8a60496dd1874b24b62b2370ed4c78" # v1.7.1
     with:
-      # Example of specifying custom arguments
       scan-args: |-
         -r
         --skip-git
         ./
+      fail-on-vuln: true
+      upload-sarif: ${{ github.event_name == 'schedule' || inputs.upload_sarif }}
   scan-pr:
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    if: ${{ inputs.scan_mode == 'pull_request' }}
+    permissions:
+      contents: read
+      security-events: write
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@1f1242919d8a60496dd1874b24b62b2370ed4c78" # v1.7.1
     with:
-      # Example of specifying custom arguments
       scan-args: |-
         -r
         --skip-git
         ./
+      fail-on-vuln: true
+      upload-sarif: ${{ inputs.upload_sarif }}

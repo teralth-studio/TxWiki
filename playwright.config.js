@@ -14,22 +14,22 @@ import { defineConfig, devices } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './tests',
-  /* Node unit tests run with node --test; browser tests use Playwright. */
+  /* Root unit tests use the npm test script; browser tests use Playwright. */
   testMatch: '**/*.spec.{js,ts}',
   /* Run tests in files in parallel */
   fullyParallel: true,
-  snapshotPathTemplate:'{testDir}/{testFilePath}-snapshots/{arg}-{projectName}{ext}',
+  snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}-{projectName}{ext}',
   /* Fail the build on CI if you accidentally left test.only in the source code. */
   forbidOnly: !!process.env.CI,
-  /* Cross-browser editor and visual tests need more setup time in CI containers. */
-  timeout: process.env.CI ? 60_000 : 30_000,
+  /* Cross-browser editor and visual tests need more setup time in CI and local Windows runs. */
+  timeout: 60_000,
   expect: {
-    timeout: process.env.CI ? 10_000 : 5_000,
+    timeout: 10_000,
   },
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Default worker count; release CI overrides it per browser and mobile shard. */
-  workers: process.env.CI ? 10 : undefined,
+  /* Keep local runs responsive and CI within the runner's available cores. */
+  workers: process.env.CI ? 2 : 4,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: 'html',
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
@@ -39,6 +39,7 @@ export default defineConfig({
 
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
+    navigationTimeout: 45_000,
   },
 
   /* Configure projects for major browsers */
@@ -71,22 +72,5 @@ export default defineConfig({
       testMatch: '**/mobile/**/*.spec.js',
       use: { ...devices['iPhone 13'], browserName: 'webkit' },
     },
-
-    /* Test against branded browsers. */
-    // {
-    //   name: 'Microsoft Edge',
-    //   use: { ...devices['Desktop Edge'], channel: 'msedge' },
-    // },
-    // {
-    //   name: 'Google Chrome',
-    //   use: { ...devices['Desktop Chrome'], channel: 'chrome' },
-    // },
   ],
-
-  /* Run your local dev server before starting the tests */
-  // webServer: {
-  //   command: 'npm run start',
-  //   url: 'http://localhost:3000',
-  //   reuseExistingServer: !process.env.CI,
-  // },
 });

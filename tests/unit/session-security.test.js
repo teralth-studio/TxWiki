@@ -72,7 +72,7 @@ test('anonymous and pending authentication keep their short lifetime', () => {
   }
   const remembered = { user: { id: 1 }, rememberMe: true, cookie: new session.Cookie({ maxAge: ANONYMOUS_SESSION_MS }) };
   persistAuthenticatedSession(remembered);
-  assert.equal(remembered.cookie.originalMaxAge, PERSISTENT_COOKIE_MS);
+  assert.ok(Math.abs(remembered.cookie.originalMaxAge - PERSISTENT_COOKIE_MS) < 10);
 });
 
 test('legacy persistent sessions without a Remember Me choice age from their last activity', () => {

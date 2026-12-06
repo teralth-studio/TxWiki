@@ -50,7 +50,7 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   app.use(publicScripts); app.use(publicStaticOnly);
   app.get('/{*path}', sendPublicHtml('index.html'));
   app.use((error, req, res, next) => res.status(error.status || 500).json({ error: error.message }));
-  const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  const server = await new Promise(resolve => { const listener = app.listen(0, 'localhost', () => resolve(listener)); });
   const origin = `http://localhost:${server.address().port}`;
   return { origin, pool, query, password, securityNotifications, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await pool.end(); fs.rmSync(directory, { recursive: true, force: true }); } };
 }

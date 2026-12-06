@@ -152,6 +152,7 @@ async function preparePublicAssets({ installer = false } = {}) {
     ? [['installer.html', 'html'], ['already_installed.html', 'html'], ['installer.js', 'js'], ['installer.css', 'css']]
     : [[documents.get('/index.html'), 'html'], [scripts.get('/app.js'), 'js'], ['dialog.js', 'js'], ['notifications.js', 'js'], ['file-upload.js', 'js'], ['pagination.js', 'js'], [scripts.get('/vendor/bootstrap/bootstrap.min.js'), 'js'], [scripts.get('/vendor/react-toastify/react-toastify.min.js'), 'js'], [styles.get('/vendor/bootstrap/dialog.css'), 'css'], ['styles.css', 'css'], ['switches.css', 'css'], ['error-screen.js', 'js'], ['errors.css', 'css'], [styles.get('/vendor/fontawesome/css/all.min.css'), 'css'], [styles.get('/assets/dist/css/tx-react-toastify.css'), 'css'], [styles.get('/vendor/flyonui/flyonui.css'), 'css'], [styles.get('/assets/dist/css/output.css'), 'css'], [styles.get('/assets/dist/css/auth-pages.css'), 'css'], [styles.get('/assets/dist/css/auth-form-tweaks.css'), 'css']];
   if(!installer)files.push(
+    [scripts.get('/public/shared/frontend.js'), 'js'],
     ['wiki-blocks.css','css'],
     ['wiki-block-schema.js','js'],
     ['wiki-editor-config.js','js'],

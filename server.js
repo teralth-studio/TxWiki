@@ -26,6 +26,7 @@ const {
 } = require('./scripts/backup-crypto');
 const { requireCurrentAdminSession } = require('./scripts/admin-session');
 const { requirePrimaryAdmin, resolveSmtpPassword } = require('./scripts/smtp-security');
+const { languageMutationPermission } = require('./scripts/authorization/language-catalog');
 const {
   ANONYMOUS_SESSION_MS,
   credentialBinding,
@@ -4697,17 +4698,15 @@ app.put('/api/admin/languages', auth, async (req, res, next) => {
     const [priorRow] = await query("SELECT setting_value FROM settings WHERE setting_key='language_catalog'");
     const priorCatalog = priorRow ? json(priorRow.setting_value) : [];
     for (const item of languages) {
-      const previousCode = String(item.previousCode || item.code),
-        old = priorCatalog.find((entry) => entry.code.toLowerCase() === previousCode.toLowerCase());
-      if (!old) {
-        if (!(await canUser(req.session.user.id, 'languages.create')))
-          return res.status(403).json({ error: 'No tienes permiso para crear idiomas.' });
-      } else {
-        const changed =
-          old.code !== item.code || old.name !== item.name.trim() || Boolean(old.enabled) !== item.enabled;
-        if (changed && !(await canUser(req.session.user.id, 'languages.edit')))
-          return res.status(403).json({ error: 'No tienes permiso para editar idiomas.' });
-      }
+      const permission = languageMutationPermission(item, languages, priorCatalog);
+      if (permission === 'invalid')
+        return res
+          .status(400)
+          .json({ error: 'El idioma anterior debe quitarse del catálogo al renombrar.' });
+      if (permission === 'create' && !(await canUser(req.session.user.id, 'languages.create')))
+        return res.status(403).json({ error: 'No tienes permiso para crear idiomas.' });
+      if (permission === 'edit' && !(await canUser(req.session.user.id, 'languages.edit')))
+        return res.status(403).json({ error: 'No tienes permiso para editar idiomas.' });
     }
     for (const old of priorCatalog)
       if (

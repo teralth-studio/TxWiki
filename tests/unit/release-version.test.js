@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const YAML = require('yaml');
 const { syncReleaseVersion, versionFromReleaseTag } = require('../../scripts/sync-release-version');
 
 test('release tag version is synchronized into both npm manifests', () => {
@@ -64,29 +65,69 @@ test('beta and normal releases publish for the current main commit without overw
   assert.doesNotMatch(publishJob, /gh release upload .*--clobber/);
 });
 
-test('beta and normal tags publish releases and Playwright CI shards Firefox and WebKit safely', () => {
-  const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
+test('release workflow dynamically shards every Playwright project safely', () => {
+  const workflowsDirectory = path.join(__dirname, '..', '..', '.github', 'workflows');
+  const workflow = fs.readFileSync(path.join(workflowsDirectory, 'release.yml'), 'utf8');
+  const codeqlWorkflow = fs.readFileSync(path.join(workflowsDirectory, 'codeql.yml'), 'utf8');
+  const njsscanWorkflow = fs.readFileSync(path.join(workflowsDirectory, 'njsscan.yml'), 'utf8');
+  const osvWorkflow = fs.readFileSync(path.join(workflowsDirectory, 'osv-scanner.yml'), 'utf8');
+  const playwrightWorkflow = fs.readFileSync(path.join(workflowsDirectory, 'playwright.yml'), 'utf8');
   const playwright = fs.readFileSync(path.join(__dirname, '..', '..', 'playwright.config.js'), 'utf8');
+  const shardPlanner = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'plan-playwright-shards.js'), 'utf8');
+  const releaseConfig = YAML.parse(workflow);
+  const playwrightConfig = YAML.parse(playwrightWorkflow);
   const keyValidation = workflow.slice(workflow.indexOf('\n  release_environment:'), workflow.indexOf('\n  unit_tests:'));
   const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
+  const requiredChecks = [
+    'unit_tests',
+    'codeql',
+    'njsscan',
+    'osv_scanner',
+    'dependency_audit',
+    'secret_scan',
+    'workflow_security',
+  ];
 
   assert.match(workflow, /- 'beta\*\*'/);
+  assert.match(workflow, /merge_group:/);
   assert.match(workflow, /\^beta\[-_\]\?/);
   assert.match(keyValidation, /needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
   assert.match(publishJob, /needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
   assert.match(workflow, /Synchronize version for release validation[\s\S]*?if: needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
   assert.match(publishJob, /beta-\$\{RELEASE_VERSION\}\.zip/);
   assert.match(publishJob, /--prerelease/);
+  assert.match(publishJob, /--latest/);
   assert.match(workflow, /npm audit --audit-level=high/);
-  assert.match(playwright, /timeout: process\.env\.CI \? 60_000 : 30_000/);
-  assert.match(playwright, /timeout: process\.env\.CI \? 10_000 : 5_000/);
-  assert.match(workflow, /- project: firefox[\s\S]*?- project: firefox/);
-  assert.match(workflow, /- project: webkit[\s\S]*?- project: webkit/);
-  assert.match(workflow, /shard_args="--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.shard_total \}\}"/);
-  assert.match(workflow, /- project: firefox[\s\S]*?workers: 5/);
-  assert.match(workflow, /- project: webkit[\s\S]*?workers: 5/);
-  assert.match(workflow, /HOME: \/root/);
-  assert.match(workflow, /- name: Run Playwright tests\r?\n        shell: bash\r?\n        run: \|/);
-  assert.match(workflow, /npx playwright test --project=\$\{\{ matrix\.project \}\} --workers=\$\{\{ matrix\.workers \}\} \$shard_args/);
+  assert.match(playwright, /timeout: 60_000/);
+  assert.match(playwright, /timeout: 10_000/);
+  assert.match(playwright, /workers: process\.env\.CI \? 2 : 4/);
+  assert.match(playwright, /navigationTimeout: 45_000/);
+  assert.match(workflow, /playwright_matrix: \$\{\{ steps\.playwright\.outputs\.matrix \}\}/);
+  assert.match(playwrightWorkflow, /matrix: \$\{\{ fromJSON\(inputs\.matrix\) \}\}/);
+  assert.match(playwrightWorkflow, /PWTEST_SHARD_WEIGHTS: \$\{\{ matrix\.weights \}\}/);
+  assert.match(playwrightWorkflow, /--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.shard_total \}\}/);
+  assert.match(shardPlanner, /maxTestsPerShard = 75/);
+  assert.match(shardPlanner, /workers = 2/);
+  assert.match(shardPlanner, /'chromium', 'firefox', 'webkit'/);
+  assert.match(playwrightWorkflow, /HOME: \/root/);
+  assert.match(playwrightWorkflow, /- name: Run Playwright tests\r?\n        shell: bash\r?\n        env:/);
+  assert.match(playwrightWorkflow, /npx playwright test --project=\$\{\{ matrix\.project \}\} --workers=2 --shard=/);
+  assert.doesNotMatch(playwrightWorkflow, /--workers=10/);
   assert.doesNotMatch(playwright, /name: 'mobile-webkit',[\s\S]*?workers:/);
+
+  assert.equal(releaseConfig.jobs.codeql.uses, './.github/workflows/codeql.yml');
+  assert.equal(releaseConfig.jobs.njsscan.uses, './.github/workflows/njsscan.yml');
+  assert.equal(releaseConfig.jobs.osv_scanner.uses, './.github/workflows/osv-scanner.yml');
+  assert.equal(releaseConfig.jobs.playwright.uses, './.github/workflows/playwright.yml');
+  assert.deepEqual(releaseConfig.jobs.playwright.needs, ['prepare', ...requiredChecks]);
+  assert.ok(releaseConfig.jobs.publish.needs.includes('playwright'));
+  assert.ok(requiredChecks.every(job => releaseConfig.jobs.playwright.needs.includes(job)));
+  assert.ok(releaseConfig.jobs.playwright.if === undefined, 'Playwright must use the default success gate');
+  assert.ok(YAML.parse(codeqlWorkflow).on.workflow_call);
+  assert.ok(playwrightConfig.on.workflow_call);
+  assert.ok(YAML.parse(njsscanWorkflow).on.workflow_call);
+  assert.ok(YAML.parse(osvWorkflow).on.workflow_call);
+  assert.match(njsscanWorkflow, /Fail if NJSSCAN failed or reported findings/);
+  assert.match(osvWorkflow, /fail-on-vuln: true/);
+  assert.doesNotMatch(njsscanWorkflow, /\|\| true/);
 });

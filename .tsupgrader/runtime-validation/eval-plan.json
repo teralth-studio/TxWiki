@@ -1,7 +1,28 @@
 {
   "projectType": "server",
-  "setup": [],
+  "setup": [
+    {
+      "command": "npm",
+      "args": ["ci"],
+      "timeoutSeconds": 1200
+    },
+    {
+      "command": "npm",
+      "args": ["install", "--no-package-lock"],
+      "cwd": "installer_page_migration",
+      "timeoutSeconds": 1200
+    }
+  ],
   "assertions": [
+    {
+      "name": "build-assets",
+      "kind": "process",
+      "command": "npm",
+      "args": ["run", "build:assets"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 900
+    },
     {
       "name": "tests-pass",
       "kind": "process",
@@ -9,45 +30,92 @@
       "args": ["test"],
       "verificationMethod": "test-results",
       "expected": "0",
-      "timeoutSeconds": 300
+      "timeoutSeconds": 1800
     },
     {
-      "name": "playwright-regressions-webkit",
-      "kind": "process",
-      "command": "npx",
-      "args": [
-        "playwright",
-        "test",
-        "--project=webkit",
-        "--workers=2",
-        "tests/admin-updates-runtime.spec.js",
-        "tests/administration-layout.spec.js",
-        "tests/documentation-header.spec.js",
-        "tests/e2e/tinymce-base.spec.ts",
-        "tests/security/storage.spec.ts"
-      ],
-      "verificationMethod": "exit-code",
-      "expected": "0",
-      "timeoutSeconds": 600
-    },
-    {
-      "name": "playwright-regressions-chromium",
+      "name": "playwright-chromium",
       "kind": "process",
       "command": "npx",
       "args": [
         "playwright",
         "test",
         "--project=chromium",
-        "--workers=2",
-        "tests/admin-updates-runtime.spec.js",
-        "tests/administration-layout.spec.js",
-        "tests/documentation-header.spec.js",
-        "tests/e2e/tinymce-base.spec.ts",
-        "tests/security/storage.spec.ts"
+        "--workers=4",
+        "--reporter=dot"
       ],
-      "verificationMethod": "exit-code",
+      "verificationMethod": "test-results",
       "expected": "0",
-      "timeoutSeconds": 600
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "playwright-firefox",
+      "kind": "process",
+      "command": "npx",
+      "args": [
+        "playwright",
+        "test",
+        "--project=firefox",
+        "--workers=4",
+        "--reporter=dot"
+      ],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "playwright-webkit",
+      "kind": "process",
+      "command": "npx",
+      "args": [
+        "playwright",
+        "test",
+        "--project=webkit",
+        "--workers=4",
+        "--reporter=dot"
+      ],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "playwright-mobile-chromium",
+      "kind": "process",
+      "command": "npx",
+      "args": [
+        "playwright",
+        "test",
+        "--project=mobile-chromium",
+        "--workers=4",
+        "--reporter=dot"
+      ],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "playwright-mobile-webkit",
+      "kind": "process",
+      "command": "npx",
+      "args": [
+        "playwright",
+        "test",
+        "--project=mobile-webkit",
+        "--workers=4",
+        "--reporter=dot"
+      ],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 3600
+    },
+    {
+      "name": "installer-page-migration-tests",
+      "kind": "process",
+      "command": "npm",
+      "args": ["test"],
+      "cwd": "installer_page_migration",
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 1800
     }
   ]
 }
