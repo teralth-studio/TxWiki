@@ -21,7 +21,8 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   for (const sql of fs.readFileSync('databases/schemas/schema.sqlite.sql', 'utf8').split(';').map(s => s.trim()).filter(Boolean)) await pool.query(sql);
   await ensureProfileSchema(pool); await ensurePasskeySchema(pool);
   const password = 'Test-passkey-Password1!', passwordHash = await bcrypt.hash(password, 4);
-  for (const id of [1, 2]) await query('INSERT INTO users (id,email,username,password_hash,verified_at,two_factor_secret) VALUES (?,?,?,?,CURRENT_TIMESTAMP,?)', [id, `user${id}@example.test`, `user${id}`, passwordHash, 'encrypted-test-totp']);
+  const usernames = Object.fromEntries([1, 2].map(id => [id, `fixture${id}${crypto.randomBytes(4).toString('hex')}`]));
+  for (const id of [1, 2]) await query('INSERT INTO users (id,email,username,password_hash,verified_at,two_factor_secret) VALUES (?,?,?,?,CURRENT_TIMESTAMP,?)', [id, `user${id}@example.test`, usernames[id], passwordHash, 'encrypted-test-totp']);
   const securityNotifications = [];
   const app = express(); app.use(express.json({ limit: '64kb' }));
   app.use(session({ secret: 'passkey-fixture-secret-never-used-in-production', resave: false, saveUninitialized: false }));
@@ -52,6 +53,6 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   app.use((error, req, res, next) => res.status(error.status || 500).json({ error: error.message }));
   const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
   const origin = `http://localhost:${server.address().port}`;
-  return { origin, pool, query, password, securityNotifications, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await pool.end(); fs.rmSync(directory, { recursive: true, force: true }); } };
+  return { origin, pool, query, password, usernames, securityNotifications, close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await pool.end(); fs.rmSync(directory, { recursive: true, force: true }); } };
 }
 module.exports = { startPasskeyServer };

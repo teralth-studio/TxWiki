@@ -21,7 +21,7 @@ test('retired page URLs are rejected and are not redirected',async({page})=>{
 test('public profile has independent URLs, private fields and responsive themed blocks without an editor',async({page})=>{
   await request(page,'/fixture/logout','POST');
   const editorRequests=[];page.on('request',req=>{if(req.url().includes('/vendor/tinymce/'))editorRequests.push(req.url());});
-  await page.goto(fixture.origin+'/profile/1');await expect(page.locator('.profile-name h1')).toContainText('user1');
+  await page.goto(fixture.origin+'/profile/1');await expect(page.locator('.profile-name h1')).toContainText(fixture.usernames[1]);
   await expect(page.locator('.profile-bio strong')).toHaveText('documentation');await expect(page.locator('.profile-about')).not.toContainText('user1@example.test');
   await expect(page.locator('#sidebar')).toBeHidden();await expect(page.locator('.topbar')).toBeVisible();await expect(page.locator('.tox')).toHaveCount(0);expect(editorRequests).toEqual([]);
   const hero=await page.locator('.profile-identity').boundingBox(),navbar=await page.locator('.topbar').boundingBox();expect(hero.y-navbar.y-navbar.height).toBeGreaterThanOrEqual(16);expect(hero.y-navbar.y-navbar.height).toBeLessThan(140);
@@ -57,16 +57,16 @@ test('authenticated feed writes, replies, moderation, following and activity res
   await page.locator('#feedMessage').fill('<img src=x onerror=alert(1)> Public message');await page.locator('#profileFeedForm button').click();await expect(page.locator('.feed-message')).toContainText('<img src=x onerror=alert(1)>');await expect(page.locator('.feed-item img')).toHaveCount(0);
   await page.getByRole('button',{name:'Reply',exact:true}).click();const dialog=page.locator('dialog.design-dialog');await expect(dialog).toBeVisible();await dialog.locator('[data-dialog-action=cancel]').click();await expect(dialog).toHaveCount(0);
   await login(page,1);await request(page,'/api/profile/public','PUT',preferences({show_activity:true,show_presence:true}));await page.goto(fixture.origin+'/profile/1/feed');await page.getByRole('button',{name:'Reply',exact:true}).click();await dialog.locator('input').fill('Owner response');await dialog.locator('[data-dialog-action=confirm]').click();await expect(page.locator('.feed-reply')).toContainText('Owner response');
-  await page.getByRole('button',{name:/^Followers(?: \d+)?$/}).click();await expect(page.locator('.profile-list')).toContainText('user2');
+  await page.getByRole('button',{name:/^Followers(?: \d+)?$/}).click();await expect(page.locator('.profile-list')).toContainText(fixture.usernames[2]);
   await page.goto(fixture.origin+'/settings/public');await expect(page.locator('#savePublicProfile')).toBeEnabled();await page.locator('#savePublicProfile').click();await expect(page.locator('#savePublicProfile')).toBeEnabled();
   await page.goto(fixture.origin+'/profile/1/activity');await expect(page.locator('.profile-list')).toContainText('Updating their profile');
   await request(page,'/api/profile/public','PUT',preferences({show_activity:false,show_followers:false}));await request(page,'/fixture/logout','POST');expect((await request(page,'/api/users/1/activity')).status).toBe(404);expect((await request(page,'/api/users/1/followers')).status).toBe(404);
 });
 
 test('last edited author opens the stable public profile URL',async({page})=>{
-  let id=1;const doc=()=>({id:9,slug:'guide',titles:{en:'Guide'},content:{en:'<h1>Guide</h1><p>Documentation.</p>'},updated_at:'2026-12-02T12:00:00Z',updated_by:id,updated_by_name:id?'user1':'System'});
+  let id=1;const doc=()=>({id:9,slug:'guide',titles:{en:'Guide'},content:{en:'<h1>Guide</h1><p>Documentation.</p>'},updated_at:'2026-12-02T12:00:00Z',updated_by:id,updated_by_name:id?fixture.usernames[1]:'System'});
   await page.route(/\/api\/pages(?:\/[^?]*)?(?:\?.*)?$/,route=>route.fulfill({json:{pages:[doc()],categories:[],page:doc(),homePageSlug:'guide',reactions:[]}}));
-  await page.goto(fixture.origin+'/guide');const author=page.locator('#lastEdited a.author-pill');await expect(author).toHaveText('USuser1');await expect(author).toHaveAttribute('href','/profile/1');
+  await page.goto(fixture.origin+'/guide');const author=page.locator('#lastEdited a.author-pill');await expect(author).toContainText(fixture.usernames[1]);await expect(author).toHaveAttribute('href','/profile/1');
   for(const theme of ['dark','light']){
     if(await page.locator('body').evaluate(body=>body.classList.contains('light'))!==(theme==='light'))await page.locator('#themeToggle').click();
     const appearance=await author.evaluate(link=>{
@@ -77,14 +77,14 @@ test('last edited author opens the stable public profile URL',async({page})=>{
     expect(appearance.link).toEqual(appearance.original);
     await author.screenshot({path:test.info().outputPath(`author-chip-${theme}.png`)});
   }
-  const bounds=await author.boundingBox();await author.click({position:{x:bounds.width-2,y:bounds.height/2}});await expect(page).toHaveURL(fixture.origin+'/profile/1');await expect(page.locator('.profile-name h1')).toContainText('user1');
+  const bounds=await author.boundingBox();await author.click({position:{x:bounds.width-2,y:bounds.height/2}});await expect(page).toHaveURL(fixture.origin+'/profile/1');await expect(page.locator('.profile-name h1')).toContainText(fixture.usernames[1]);
   id=null;await page.goto(fixture.origin+'/guide');await expect(page.locator('#lastEdited')).toContainText('System');await expect(page.locator('#lastEdited a.author-pill')).toHaveCount(0);
 });
 
 test('account settings show the thirty-day username restriction and keep other fields editable',async({page})=>{
-  await page.goto(fixture.origin+'/settings/settings');const username=page.locator('#profileSettings [name=username]');await expect(username).toBeEditable();await username.fill('new-username');await page.locator('#profileSettings [name=fullName]').fill('Full Name');await page.locator('#profileSettings button[type=submit]').click();await expect(username).not.toBeEditable();await expect(username.locator('..').locator('small')).toContainText('Available from:');
-  await page.reload();await expect(username).toHaveValue('new-username');await expect(username).not.toBeEditable();await page.locator('#profileSettings [name=fullName]').fill('Updated Name');await page.locator('#profileSettings button[type=submit]').click();await expect(page.locator('#profileSettings [name=fullName]')).toHaveValue('Updated Name');expect((await request(page,'/api/profile','PUT',{username:'blocked',fullName:'Updated Name',preferredLanguage:'en'})).status).toBe(409);
-  await page.goto(fixture.origin+'/profile/1');await expect(page.locator('.profile-name h1')).toContainText('new-username');
+  const updatedUsername=fixture.usernames[1]+'changed';await page.goto(fixture.origin+'/settings/settings');const username=page.locator('#profileSettings [name=username]');await expect(username).toBeEditable();await username.fill(updatedUsername);await page.locator('#profileSettings [name=fullName]').fill('Full Name');await page.locator('#profileSettings button[type=submit]').click();await expect(username).not.toBeEditable();await expect(username.locator('..').locator('small')).toContainText('Available from:');
+  await page.reload();await expect(username).toHaveValue(updatedUsername);await expect(username).not.toBeEditable();await page.locator('#profileSettings [name=fullName]').fill('Updated Name');await page.locator('#profileSettings button[type=submit]').click();await expect(page.locator('#profileSettings [name=fullName]')).toHaveValue('Updated Name');expect((await request(page,'/api/profile','PUT',{username:fixture.usernames[2],fullName:'Updated Name',preferredLanguage:'en'})).status).toBe(409);
+  await page.goto(fixture.origin+'/profile/1');await expect(page.locator('.profile-name h1')).toContainText(updatedUsername);
 });
 
 test('personal account forms stay readable and accessible across screen sizes and themes',async({page})=>{

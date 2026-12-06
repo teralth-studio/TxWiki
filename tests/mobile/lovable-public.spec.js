@@ -11,7 +11,7 @@ test.afterEach(async()=>fixture?.close());
 for(const theme of ['light','dark']){
   test(`Lovable wiki touch navigation, outline and search in ${theme}`,async({page})=>{
     await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
-    const article={id:1,slug:'guide',titles:{en:'Mobile guide'},content:{en:'<h1>Mobile guide</h1>'+Array.from({length:15},(_,i)=>'<h2>Section '+i+'</h2><p>'+('Documentation. '.repeat(35))+'</p>').join('')},updated_by:1,updated_by_name:'user1',updated_at:'2026-12-04T12:00:00Z',tags:['Guide']};
+    const article={id:1,slug:'guide',titles:{en:'Mobile guide'},content:{en:'<h1>Mobile guide</h1>'+Array.from({length:15},(_,i)=>'<h2>Section '+i+'</h2><p>'+('Documentation. '.repeat(35))+'</p>').join('')},updated_by:1,updated_by_name:fixture.usernames[1],updated_at:'2026-12-04T12:00:00Z',tags:['Guide']};
     await page.route(/\/api\/pages(?:\?.*)?$/,route=>route.fulfill({json:{pages:[article],categories:[],page:article,reactions:[]}}));
     await page.goto(fixture.origin);await expect(page.locator('#article h1')).toHaveText('Mobile guide');
     await page.getByRole('button',{name:'Open navigation',exact:true}).tap();await expect(page.locator('.sidebar.drawer')).toBeVisible();await page.locator('.drawer-backdrop').tap({position:{x:page.viewportSize().width-10,y:150}});await expect(page.locator('.sidebar.drawer')).toHaveCount(0);
@@ -22,7 +22,7 @@ for(const theme of ['light','dark']){
   });
   test(`Lovable profiles and personal settings support touch in ${theme}`,async({page})=>{
     await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
-    await page.goto(fixture.origin+'/profile/1');await expect(page.locator('.profile-name h1')).toContainText('user1');await page.getByRole('button',{name:'Feed',exact:true}).tap();await expect(page).toHaveURL(/\/profile\/1\/feed$/);await expect(page.locator('#feedMessage')).toBeVisible();
+    await page.goto(fixture.origin+'/profile/1');await expect(page.locator('.profile-name h1')).toContainText(fixture.usernames[1]);await page.getByRole('button',{name:'Feed',exact:true}).tap();await expect(page).toHaveURL(/\/profile\/1\/feed$/);await expect(page.locator('#feedMessage')).toBeVisible();
     await page.goto(fixture.origin+'/settings/settings');await expect(page.locator('#profileSettings')).toBeVisible();await page.locator('[name=fullName]').fill('Mobile author');await page.locator('#profileSettings button[type=submit]').tap();await expect(page.locator('.production-toast')).toBeVisible();await page.reload();await expect(page.locator('[name=fullName]')).toHaveValue('Mobile author');
     await page.getByRole('button',{name:'Open navigation',exact:true}).tap();await expect(page.locator('.settings-sidebar.drawer')).toBeVisible();await page.locator('.settings-sidebar').getByRole('button',{name:'Security',exact:true}).tap();await expect(page).toHaveURL(/\/settings\/security$/);await expect(page.locator('#profileEnable2fa,#profileDisable2fa')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
   });
