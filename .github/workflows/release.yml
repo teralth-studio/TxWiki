@@ -234,6 +234,7 @@ jobs:
 
   codeql:
     name: Category 2 - CodeQL source analysis
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
     needs: category1_complete
     runs-on: ubuntu-latest
     permissions:
@@ -348,6 +349,7 @@ jobs:
 
   njsscan:
     name: Category 2 - NJS-Scan source analysis
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
     needs: category1_complete
     runs-on: ubuntu-latest
     permissions:
@@ -396,7 +398,7 @@ jobs:
 
   osv_scan:
     name: Category 2 - OSV-Scanner
-    if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
     needs: category1_complete
     permissions:
       actions: read
@@ -411,7 +413,7 @@ jobs:
 
   osv_scan_pr:
     name: Category 2 - OSV-Scanner PR comparison
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     needs: category1_complete
     permissions:
       actions: read
@@ -438,6 +440,7 @@ jobs:
 
   secret_scan:
     name: Category 2 - Git history secret scan
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
     needs: category1_complete
     runs-on: ubuntu-latest
     permissions:
@@ -489,6 +492,7 @@ jobs:
 
   dependency_audit:
     name: Category 2 - npm dependency vulnerability audit
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
     needs: category1_complete
     runs-on: ubuntu-latest
     permissions:
@@ -544,6 +548,7 @@ jobs:
 
   workflow_security:
     name: Category 2 - GitHub Actions security analysis
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
     needs: category1_complete
     runs-on: ubuntu-latest
     permissions:
@@ -608,6 +613,7 @@ jobs:
 
   playwright_plan:
     name: Category 3 - plan Playwright shards
+    if: ${{ always() && !cancelled() && needs.security_complete.result == 'success' }}
     needs: security_complete
     runs-on: ubuntu-latest
     permissions:
@@ -639,6 +645,7 @@ jobs:
 
   playwright:
     name: Playwright (${{ matrix.project }}, shard ${{ matrix.shard }}/${{ matrix.shard_total }}, ${{ matrix.test_count }} tests)
+    if: ${{ always() && !cancelled() && needs.security_complete.result == 'success' && needs.playwright_plan.result == 'success' }}
     needs:
       - security_complete
       - playwright_plan

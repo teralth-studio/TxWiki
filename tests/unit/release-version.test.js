@@ -87,9 +87,10 @@ test('release workflow stages categories and retains bounded Playwright shards',
   assert.deepEqual(needs('release_environment'), []);
   assert.deepEqual(needs('package_prepare'), []);
   assert.deepEqual(needs('category1_complete'), ['prepare', 'release_environment', 'package_prepare']);
-  assert.deepEqual(needs('codeql'), ['category1_complete']);
-  for (const job of ['njsscan', 'osv_scan', 'osv_scan_pr', 'secret_scan', 'dependency_audit', 'workflow_security'])
+  for (const job of ['codeql', 'njsscan', 'osv_scan', 'osv_scan_pr', 'secret_scan', 'dependency_audit', 'workflow_security']) {
     assert.deepEqual(needs(job), ['category1_complete']);
+    assert.match(jobs[job].if, /always\(\).*needs\.category1_complete\.result == 'success'/);
+  }
   assert.deepEqual(needs('osv_complete'), ['osv_scan', 'osv_scan_pr']);
   assert.deepEqual(needs('security_complete'), [
     'category1_complete', 'codeql', 'njsscan', 'osv_scan', 'osv_scan_pr',
@@ -97,6 +98,8 @@ test('release workflow stages categories and retains bounded Playwright shards',
   ]);
   assert.deepEqual(needs('playwright_plan'), ['security_complete']);
   assert.deepEqual(needs('playwright'), ['security_complete', 'playwright_plan']);
+  assert.match(jobs.playwright_plan.if, /always\(\).*needs\.security_complete\.result == 'success'/);
+  assert.match(jobs.playwright.if, /always\(\).*needs\.security_complete\.result == 'success'.*needs\.playwright_plan\.result == 'success'/);
   assert.equal(jobs.playwright.strategy['fail-fast'], true);
   assert.deepEqual(needs('category3_complete'), ['security_complete', 'playwright_plan', 'playwright']);
   assert.match(workflow, /tags:\s*\n\s*- 'beta\*'\s*\n\s*- 'release\*'\s*\n\s*- 'v\*'/);
