@@ -20,12 +20,24 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   const query = async (sql, args = []) => (await pool.execute(sql, args))[0];
   for (const sql of fs.readFileSync('databases/schemas/schema.sqlite.sql', 'utf8').split(';').map(s => s.trim()).filter(Boolean)) await pool.query(sql);
   await ensureProfileSchema(pool); await ensurePasskeySchema(pool);
-  const password = 'Test-passkey-Password1!', passwordHash = await bcrypt.hash(password, 4);
+  const password = crypto.randomBytes(24).toString('base64url'), passwordHash = await bcrypt.hash(password, 4);
   const usernames = Object.fromEntries([1, 2].map(id => [id, `fixture${id}${crypto.randomBytes(4).toString('hex')}`]));
   for (const id of [1, 2]) await query('INSERT INTO users (id,email,username,password_hash,verified_at,two_factor_secret) VALUES (?,?,?,?,CURRENT_TIMESTAMP,?)', [id, `user${id}@example.test`, usernames[id], passwordHash, 'encrypted-test-totp']);
   const securityNotifications = [];
   const app = express(); app.use(express.json({ limit: '64kb' }));
-  app.use(session({ secret: 'passkey-fixture-secret-never-used-in-production', resave: false, saveUninitialized: false }));
+  app.use(session({ // njsscan-ignore: cookie_session_no_domain, cookie_session_no_secure
+    name: 'teralth.sid',
+    secret: crypto.randomBytes(32).toString('hex'),
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      secure: false,
+      sameSite: 'strict',
+      maxAge: 60 * 60 * 1000,
+      path: '/'
+    }
+  }));
   const token = () => crypto.randomBytes(32).toString('hex');
   const userView = user => ({ id: user.id, username: user.username, email: user.email, role: 'user', twoFactorEnabled: !!user.two_factor_secret });
   const source = fs.readFileSync('server.js', 'utf8').replace(/\r\n/g, '\n');
