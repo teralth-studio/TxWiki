@@ -31,7 +31,9 @@ export default defineConfig({
   /* Let CI use half of the runner's available logical CPU cores. */
   workers: process.env.CI ? '50%' : undefined,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-  reporter: 'html',
+  reporter: process.env.GITHUB_ACTIONS === 'true'
+    ? [['github'], ['html', { open: 'never' }]]
+    : 'html',
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('')`. */
@@ -63,12 +65,20 @@ export default defineConfig({
 
     {
       name: 'mobile-chromium',
-      testMatch: '**/mobile/**/*.spec.js',
+      testMatch: [
+        '**/mobile/**/*.spec.js',
+        '**/public-localization.spec.js',
+        '**/public-navigation.spec.js',
+      ],
       use: { ...devices['Pixel 7'], browserName: 'chromium' },
     },
     {
       name: 'mobile-webkit',
-      testMatch: '**/mobile/**/*.spec.js',
+      testMatch: [
+        '**/mobile/**/*.spec.js',
+        '**/public-localization.spec.js',
+        '**/public-navigation.spec.js',
+      ],
       use: { ...devices['iPhone 13'], browserName: 'webkit' },
     },
 

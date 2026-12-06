@@ -15,7 +15,7 @@ const {
 } = require('../../scripts/updates/github-releases');
 
 function release(tag, overrides = {}) {
-  const version = tag.replace(/^v/, '').replace(/-release$/, '');
+  const version = tag.replace(/^(?:release|v)[-_]?/, '').replace(/-release$/, '');
   return {
     tag_name: tag,
     draft: false,
@@ -39,7 +39,7 @@ test('latest release lookup selects the newest published stable release and coun
     fetchCalls.push([String(url), options]);
     return new Response(
       JSON.stringify([
-        release('v1.4.0'),
+        release('release_1.4.0'),
         release('v1.5.0-rc.1'),
         release('v1.3.8'),
         release('v2.0.0', { draft: true }),
@@ -48,7 +48,7 @@ test('latest release lookup selects the newest published stable release and coun
     );
   });
 
-  assert.equal(latest.tag, 'v1.4.0');
+  assert.equal(latest.tag, 'release_1.4.0');
   assert.equal(latest.version, '1.4.0');
   assert.equal(latest.asset.name, '1.4.0-release.zip');
   assert.equal(countVersionsBehind(latest, '1.2.0'), 2);
@@ -78,6 +78,8 @@ test('newest published stable release wins when release numbering is reset', asy
   assert.equal(isReleaseNewerThan(latest, 'v0.1.1', '0.1.1'), false);
   assert.equal(countVersionsBehind(latest, '2.2.7'), 3);
   assert.equal(parseVersion('v1.3.1-release')?.join('.'), '1.3.1');
+  for (const tag of ['release-1.3.1', 'release1.3.1', 'release_1.3.1', 'v-1.3.1', 'v_1.3.1'])
+    assert.equal(parseVersion(tag)?.join('.'), '1.3.1');
 });
 
 test('release lookup rejects malformed and oversized GitHub responses', async () => {

@@ -3,7 +3,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { syncReleaseVersion, versionFromReleaseTag } = require('../../scripts/sync-release-version');
+const {
+  releaseTagDetails,
+  syncReleaseVersion,
+  versionFromReleaseTag,
+} = require('../../scripts/sync-release-version');
 
 test('release tag version is synchronized into both npm manifests', () => {
   const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-release-version-'));
@@ -28,17 +32,21 @@ test('release tag version is synchronized into both npm manifests', () => {
 });
 
 test('release version parser rejects malformed tags', () => {
-  assert.equal(versionFromReleaseTag('1.6.5'), '1.6.5');
-  for (const tag of ['v01.7.8', 'latest', 'v1.7', 'beta-latest', 'beta-1.8.0'])
+  for (const tag of ['1.6.5', 'v01.7.8', 'latest', 'v1.7', 'beta-latest', 'beta-1.8.0', 'release-1.02.3'])
     assert.throws(() => versionFromReleaseTag(tag), /RELEASE_TAG_INVALID/);
 });
 
 test('release version parser accepts beta and official tag formats', () => {
   for (const tag of ['beta12', 'beta-12', 'beta_12'])
     assert.equal(versionFromReleaseTag(tag), 'beta.12');
-  assert.throws(() => versionFromReleaseTag('beta-01'), /RELEASE_TAG_INVALID/);
-  for (const tag of ['v1.0.0', '1.0.0', 'v1.0.0-release', '1.0.0-release'])
+  assert.equal(versionFromReleaseTag('beta-0012'), 'beta.0012');
+  for (const tag of [
+    'release-1.0.0', 'release1.0.0', 'release_1.0.0',
+    'v1.0.0', 'v-1.0.0', 'v_1.0.0',
+  ])
     assert.equal(versionFromReleaseTag(tag), '1.0.0');
+  assert.deepEqual(releaseTagDetails('beta_12'), { type: 'beta', version: '12' });
+  assert.deepEqual(releaseTagDetails('release-1.0.0'), { type: 'official', version: '1.0.0' });
 });
 
 test('release workflow synchronizes tag version before packaging dependencies', () => {
@@ -64,28 +72,57 @@ test('beta and normal releases publish for the current main commit without overw
   assert.doesNotMatch(publishJob, /gh release upload .*--clobber/);
 });
 
-test('beta and normal tags publish releases and Playwright CI shards Firefox and WebKit safely', () => {
+test('release workflow stages categories and retains bounded Playwright shards', () => {
+  const yaml = require('yaml');
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
   const playwright = fs.readFileSync(path.join(__dirname, '..', '..', 'playwright.config.js'), 'utf8');
-  const playwrightWorkflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'playwright.yml'), 'utf8');
-  const keyValidation = workflow.slice(workflow.indexOf('\n  release_environment:'), workflow.indexOf('\n  unit_tests:'));
+  const workflowFiles = fs.readdirSync(path.join(__dirname, '..', '..', '.github', 'workflows'))
+    .filter(file => /\.ya?ml$/i.test(file));
+  const parsedWorkflow = yaml.parse(workflow);
+  const jobs = parsedWorkflow.jobs;
+  const needs = job => [].concat(jobs[job].needs || []);
   const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
 
-  assert.match(workflow, /- 'beta\*\*'/);
-  assert.match(workflow, /\^beta\[-_\]\?/);
-  assert.match(keyValidation, /needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
-  assert.match(publishJob, /needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
-  assert.match(workflow, /Synchronize version for release validation[\s\S]*?if: needs\.prepare\.outputs\.release_type == 'official' \|\| needs\.prepare\.outputs\.release_type == 'beta'/);
+  assert.deepEqual(workflowFiles, ['release.yml']);
+  assert.deepEqual(needs('package_prepare'), ['prepare', 'release_environment']);
+  assert.deepEqual(needs('category1_complete'), ['prepare', 'release_environment', 'package_prepare']);
+  assert.deepEqual(needs('codeql'), ['category1_complete']);
+  assert.deepEqual(needs('njsscan'), ['codeql']);
+  assert.deepEqual(needs('osv_scan'), ['njsscan']);
+  assert.deepEqual(needs('osv_scan_pr'), ['njsscan']);
+  assert.deepEqual(needs('osv_complete'), ['njsscan', 'osv_scan', 'osv_scan_pr']);
+  assert.deepEqual(needs('secret_scan'), ['osv_complete']);
+  assert.deepEqual(needs('dependency_audit'), ['secret_scan']);
+  assert.deepEqual(needs('workflow_security'), ['dependency_audit']);
+  assert.deepEqual(needs('security_complete'), [
+    'category1_complete', 'codeql', 'njsscan', 'osv_scan', 'osv_scan_pr',
+    'osv_complete', 'secret_scan', 'dependency_audit', 'workflow_security',
+  ]);
+  assert.deepEqual(needs('playwright_plan'), ['security_complete']);
+  assert.deepEqual(needs('playwright'), ['security_complete', 'playwright_plan']);
+  assert.equal(jobs.playwright.strategy['fail-fast'], true);
+  assert.deepEqual(needs('category3_complete'), ['security_complete', 'playwright_plan', 'playwright']);
+  assert.match(workflow, /tags:\s*\n\s*- 'beta\*'\s*\n\s*- 'release\*'\s*\n\s*- 'v\*'/);
+  assert.match(workflow, /releaseTagDetails/);
+  assert.match(workflow, /UPDATE_SIGNING_KEY/);
+  assert.match(workflow, /npm run test:unit/);
+  assert.match(workflow, /github\/codeql-action\/upload-sarif/);
+  assert.match(workflow, /njsscan-results\.sarif/);
+  assert.match(workflow, /osv-scanner-reusable/);
+  assert.match(workflow, /gitleaks-results\.sarif/);
+  assert.match(workflow, /npm-audit\.sarif/);
+  assert.match(workflow, /advanced-security: \$\{\{ github\.event_name != 'pull_request'/);
+  assert.match(workflow, /name: Generate 100-test shard matrix/);
+  assert.match(workflow, /matrix: \$\{\{ fromJSON\(needs\.playwright_plan\.outputs\.matrix\) \}\}/);
+  assert.match(workflow, /Upload Playwright report/);
+  assert.match(workflow, /Upload Playwright test results/);
+  assert.match(workflow, /needs\.category3_complete\.result == 'success'/);
   assert.match(publishJob, /beta-\$\{RELEASE_VERSION\}\.zip/);
   assert.match(publishJob, /--prerelease/);
-  assert.match(workflow, /npm audit --audit-level=high/);
   assert.match(playwright, /timeout: process\.env\.CI \? 60_000 : 30_000/);
   assert.match(playwright, /timeout: process\.env\.CI \? 10_000 : 5_000/);
-  assert.match(workflow, /name: Generate 100-test shard matrix/);
-  assert.match(workflow, /matrix: \$\{\{ needs\.playwright_plan\.outputs\.matrix \}\}/);
   assert.match(playwright, /workers: process\.env\.CI \? '50%' : undefined/);
-  assert.match(playwrightWorkflow, /matrix: \$\{\{ fromJSON\(inputs\.matrix\) \}\}/);
-  assert.match(playwrightWorkflow, /PLAYWRIGHT_TEST_LIST: \$\{\{ matrix\.test_list \}\}/);
-  assert.match(playwrightWorkflow, /--test-list=playwright-shard\.list/);
-  assert.doesNotMatch(`${workflow}\n${playwrightWorkflow}`, /--workers=/);
+  assert.match(playwright, /process\.env\.GITHUB_ACTIONS === 'true'[\s\S]*?github[\s\S]*?html/);
+  assert.match(workflow, /--test-list=playwright-shard\.list/);
+  assert.doesNotMatch(workflow, /--workers=/);
 });

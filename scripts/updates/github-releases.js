@@ -16,14 +16,15 @@ const allowedDownloadHosts = new Set([
 
 function parseVersion(value) {
   if (typeof value !== 'string' || value.length > 64) return null;
-  const match = /^(?:v)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-release)?$/.exec(value || '');
+  const match = /^(?:(?:release|v)[-_]?)?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-release)?$/.exec(value || '');
   return match && match.slice(1).every((part) => part.length <= 18)
     ? match.slice(1).map(BigInt)
     : null;
 }
 
 function releaseVersion(tag) {
-  return String(tag).replace(/^v/, '').replace(/-release$/, '');
+  const version = parseVersion(String(tag));
+  return version ? version.join('.') : String(tag);
 }
 
 function compareReleaseVersions(left, right) {
