@@ -105,6 +105,9 @@ test('release workflow stages categories and retains bounded Playwright shards',
   assert.match(workflow, /npm run test:unit/);
   assert.match(workflow, /github\/codeql-action\/upload-sarif/);
   assert.match(workflow, /njsscan-results\.sarif/);
+  assert.match(workflow, /njsscan==0\.4\.3/);
+  assert.match(workflow, /libsast==3\.2\.0/);
+  assert.match(workflow, /njsscan \. --sarif --output njsscan-results\.sarif/);
   assert.match(workflow, /osv-scanner-reusable/);
   assert.match(workflow, /gitleaks-results\.sarif/);
   assert.match(workflow, /npm-audit\.sarif/);
