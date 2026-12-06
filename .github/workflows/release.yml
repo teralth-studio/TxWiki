@@ -33,6 +33,7 @@ jobs:
     outputs:
       release_type: ${{ steps.verify.outputs.release_type }}
       release_version: ${{ steps.verify.outputs.release_version }}
+      release_sha: ${{ steps.verify.outputs.release_sha }}
     steps:
       - name: Check out source and history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,6 +72,7 @@ jobs:
           if [[ "$IS_TAG_EVENT" != "true" ]]; then
             echo "release_type=none" >> "$GITHUB_OUTPUT"
             echo "release_version=" >> "$GITHUB_OUTPUT"
+            echo "release_sha=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -100,6 +102,7 @@ jobs:
             echo "Release tag $RELEASE_TAG must point to the current HEAD of main." >&2
             exit 1
           fi
+          echo "release_sha=$tag_commit" >> "$GITHUB_OUTPUT"
 
   release_environment:
     name: Category 1 - verify signing keys
@@ -232,389 +235,10 @@ jobs:
     steps:
       - run: echo "Validation, signing-key checks, package preparation, and unit tests passed."
 
-  codeql:
-    name: Category 2 - CodeQL source analysis
-    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
-    needs: category1_complete
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          persist-credentials: false
-
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          languages: javascript-typescript
-          build-mode: none
-          queries: security-extended
-          config-file: ./.github/codeql/codeql-config.yml
-
-      - name: Analyze and upload CodeQL results
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          upload: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'always' || 'never' }}
-          output: ${{ runner.temp }}/codeql-results
-
-      - name: Fail if CodeQL reports unreviewed security findings
-        env:
-          SARIF_DIRECTORY: ${{ runner.temp }}/codeql-results
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          import pathlib
-          import re
-          import sys
-          from urllib.parse import unquote, urlparse
-
-          directory = pathlib.Path(os.environ["SARIF_DIRECTORY"])
-          workspace = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve()
-          sarif_files = sorted(directory.rglob("*.sarif")) if directory.exists() else []
-          if not sarif_files:
-              sys.exit("CodeQL did not produce SARIF results; refusing to publish.")
-
-          def has_source_annotation(artifact, line, rule_id):
-              parsed = urlparse(artifact)
-              if parsed.scheme and parsed.scheme != "file":
-                  return False
-              source_name = unquote(parsed.path) if parsed.scheme == "file" else unquote(artifact)
-              source_path = pathlib.Path(source_name)
-              if not source_path.is_absolute():
-                  source_path = workspace / source_path
-              source_path = source_path.resolve()
-              try:
-                  source_path.relative_to(workspace)
-              except ValueError:
-                  return False
-              if not source_path.is_file():
-                  return False
-
-              lines = source_path.read_text(encoding="utf-8").splitlines()
-              try:
-                  finding_line = int(line)
-              except (TypeError, ValueError):
-                  return False
-              marker = re.compile(
-                  r"(?:^|\s)//\s*codeql\[" + re.escape(rule_id) + r"\](?:\s|$)"
-              )
-              return any(
-                  marker.search(lines[index])
-                  for index in (finding_line - 2, finding_line - 1)
-                  if 0 <= index < len(lines)
-              )
-
-          findings = []
-          source_suppressions = []
-          for sarif_file in sarif_files:
-              report = json.loads(sarif_file.read_text(encoding="utf-8"))
-              for run in report.get("runs", []):
-                  rules = {
-                      rule.get("id"): rule.get("name", rule.get("id", "unknown"))
-                      for rule in run.get("tool", {}).get("driver", {}).get("rules", [])
-                  }
-                  for result in run.get("results", []):
-                      suppression = any(
-                          item.get("kind") == "inSource" and item.get("status") == "accepted"
-                          for item in result.get("suppressions", [])
-                      )
-                      location = (result.get("locations") or [{}])[0]
-                      physical = location.get("physicalLocation", {})
-                      artifact = physical.get("artifactLocation", {}).get("uri", "unknown")
-                      line = physical.get("region", {}).get("startLine", "?")
-                      rule_id = result.get("ruleId", "unknown")
-                      if suppression:
-                          source_suppressions.append(f"{artifact}:{line}: {rule_id} (SARIF inSource)")
-                          continue
-                      if has_source_annotation(artifact, line, rule_id):
-                          source_suppressions.append(f"{artifact}:{line}: {rule_id} (reviewed source annotation)")
-                          continue
-                      findings.append(f"{artifact}:{line}: {rules.get(rule_id, rule_id)}")
-
-          if source_suppressions:
-              print("Reviewed in-source CodeQL suppressions:")
-              print("\n".join(source_suppressions))
-          if findings:
-              print("CodeQL findings must be resolved before a release:", file=sys.stderr)
-              print("\n".join(findings), file=sys.stderr)
-              sys.exit(1)
-          print("CodeQL produced no unreviewed security findings.")
-          PY
-
-  njsscan:
-    name: Category 2 - NJS-Scan source analysis
-    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
-    needs: category1_complete
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          persist-credentials: false
-
-      - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.11'
-
-      - name: Run NJS-Scan
-        id: scan
-        continue-on-error: true
-        run: |
-          python -m pip install --disable-pip-version-check --no-input 'njsscan==0.4.3' 'libsast==3.2.0'
-          njsscan . --sarif --output njsscan-results.sarif
-
-      - name: Upload NJS-Scan SARIF
-        if: ${{ always() && hashFiles('njsscan-results.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          sarif_file: njsscan-results.sarif
-          category: njsscan
-
-      - name: Fail if NJS-Scan reports findings or fails
-        if: ${{ always() }}
-        env:
-          SCAN_OUTCOME: ${{ steps.scan.outcome }}
-        run: |
-          if [[ ! -s njsscan-results.sarif ]]; then
-            echo "NJS-Scan did not produce a SARIF report." >&2
-            exit 1
-          fi
-          if [[ "$SCAN_OUTCOME" != "success" ]]; then
-            echo "NJS-Scan reported findings or failed to complete." >&2
-            exit 1
-          fi
-
-  osv_scan:
-    name: Category 2 - OSV-Scanner
-    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' && github.event_name != 'pull_request' && github.event_name != 'merge_group' }}
-    needs: category1_complete
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
-    with:
-      scan-args: |-
-        -r
-        ./
-      upload-sarif: true
-
-  osv_scan_pr:
-    name: Category 2 - OSV-Scanner PR comparison
-    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
-    needs: category1_complete
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
-    with:
-      scan-args: |-
-        -r
-        ./
-      upload-sarif: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-
-  osv_complete:
-    name: Category 2 - OSV-Scanner complete
-    if: ${{ always() && !cancelled() && ((needs.osv_scan.result == 'success' && needs.osv_scan_pr.result == 'skipped' && github.event_name != 'pull_request' && github.event_name != 'merge_group') || (needs.osv_scan.result == 'skipped' && needs.osv_scan_pr.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group'))) }}
-    needs:
-      - osv_scan
-      - osv_scan_pr
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - run: echo "OSV-Scanner completed without findings."
-
-  secret_scan:
-    name: Category 2 - Git history secret scan
-    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
-    needs: category1_complete
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    steps:
-      - name: Check out full history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.25.x'
-          cache: false
-
-      - name: Scan tracked Git history for leaked secrets
-        id: scan
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          go install github.com/zricethezav/gitleaks/v8@v8.30.1
-          "$(go env GOPATH)/bin/gitleaks" git --log-opts=--all --config=.gitleaks.toml --redact --exit-code 1 --report-format sarif --report-path gitleaks-results.sarif
-
-      - name: Upload Gitleaks SARIF
-        if: ${{ always() && hashFiles('gitleaks-results.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          sarif_file: gitleaks-results.sarif
-          category: gitleaks
-
-      - name: Fail if Gitleaks reports findings or fails
-        if: ${{ always() }}
-        env:
-          SCAN_OUTCOME: ${{ steps.scan.outcome }}
-        run: |
-          if [[ ! -s gitleaks-results.sarif ]]; then
-            echo "Gitleaks did not produce a SARIF report." >&2
-            exit 1
-          fi
-          if [[ "$SCAN_OUTCOME" != "success" ]]; then
-            echo "Gitleaks reported findings or failed to complete." >&2
-            exit 1
-          fi
-
-  dependency_audit:
-    name: Category 2 - npm dependency vulnerability audit
-    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
-    needs: category1_complete
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    steps:
-      - name: Check out dependency manifests
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Audit production and development dependencies
-        id: audit
-        continue-on-error: true
-        run: |
-          set +e
-          npm audit --audit-level=low --json > npm-audit.json
-
-      - name: Convert npm audit results to SARIF
-        id: sarif
-        continue-on-error: true
-        run: node scripts/security/npm-audit-to-sarif.js npm-audit.json npm-audit.sarif
-
-      - name: Upload npm audit SARIF
-        if: ${{ always() && hashFiles('npm-audit.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          sarif_file: npm-audit.sarif
-          category: npm-audit
-
-      - name: Fail if npm audit reports vulnerabilities or fails
-        if: ${{ always() }}
-        env:
-          AUDIT_OUTCOME: ${{ steps.audit.outcome }}
-          SARIF_OUTCOME: ${{ steps.sarif.outcome }}
-        run: |
-          if [[ "$SARIF_OUTCOME" != "success" ]]; then
-            echo "npm audit results could not be converted to SARIF." >&2
-            exit 1
-          fi
-          if [[ "$AUDIT_OUTCOME" != "success" ]]; then
-            echo "npm audit reported vulnerabilities or failed to complete." >&2
-            exit 1
-          fi
-
-  workflow_security:
-    name: Category 2 - GitHub Actions security analysis
-    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
-    needs: category1_complete
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-      security-events: write
-    steps:
-      - name: Check out workflow definitions
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          persist-credentials: false
-
-      - name: Analyze workflows with zizmor and upload SARIF
-        id: zizmor
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          inputs: .github/workflows
-          version: 1.33.1
-          persona: auditor
-          min-severity: unknown
-          strict-collection: true
-          advanced-security: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-          annotations: false
-        continue-on-error: true
-
-      - name: Upload zizmor SARIF when findings fail the scan
-        if: ${{ always() && steps.zizmor.outcome == 'failure' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
-        with:
-          sarif_file: ${{ runner.temp }}/zizmor
-          category: zizmor
-
-      - name: Fail if zizmor reports findings or fails
-        if: ${{ always() }}
-        env:
-          SCAN_OUTCOME: ${{ steps.zizmor.outcome }}
-        run: |
-          if [[ "$SCAN_OUTCOME" != "success" ]]; then
-            echo "zizmor reported findings or failed to complete." >&2
-            exit 1
-          fi
-
-  security_complete:
-    name: Category 2 - security complete
-    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' && needs.codeql.result == 'success' && needs.njsscan.result == 'success' && needs.osv_complete.result == 'success' && needs.secret_scan.result == 'success' && needs.dependency_audit.result == 'success' && needs.workflow_security.result == 'success' && ((needs.osv_scan.result == 'success' && needs.osv_scan_pr.result == 'skipped' && github.event_name != 'pull_request' && github.event_name != 'merge_group') || (needs.osv_scan.result == 'skipped' && needs.osv_scan_pr.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group'))) }}
-    needs:
-      - category1_complete
-      - codeql
-      - njsscan
-      - osv_scan
-      - osv_scan_pr
-      - osv_complete
-      - secret_scan
-      - dependency_audit
-      - workflow_security
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - run: echo "Security scans completed without findings."
-
   playwright_plan:
     name: Category 3 - plan Playwright shards
-    if: ${{ always() && !cancelled() && needs.security_complete.result == 'success' }}
-    needs: security_complete
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' }}
+    needs: category1_complete
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -645,9 +269,9 @@ jobs:
 
   playwright:
     name: Playwright (${{ matrix.project }}, shard ${{ matrix.shard }}/${{ matrix.shard_total }}, ${{ matrix.test_count }} tests)
-    if: ${{ always() && !cancelled() && needs.security_complete.result == 'success' && needs.playwright_plan.result == 'success' }}
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' && needs.playwright_plan.result == 'success' }}
     needs:
-      - security_complete
+      - category1_complete
       - playwright_plan
     strategy:
       fail-fast: true
@@ -727,9 +351,9 @@ jobs:
 
   category3_complete:
     name: Category 3 - Playwright complete
-    if: ${{ always() && !cancelled() && needs.security_complete.result == 'success' && needs.playwright_plan.result == 'success' && needs.playwright.result == 'success' }}
+    if: ${{ always() && !cancelled() && needs.category1_complete.result == 'success' && needs.playwright_plan.result == 'success' && needs.playwright.result == 'success' }}
     needs:
-      - security_complete
+      - category1_complete
       - playwright_plan
       - playwright
     runs-on: ubuntu-latest
@@ -738,18 +362,50 @@ jobs:
     steps:
       - run: echo "All Playwright shards passed."
 
+  external_security_gate:
+    name: Category 4 - external security workflows complete
+    if: ${{ always() && !cancelled() && needs.category3_complete.result == 'success' && (needs.prepare.outputs.release_type == 'official' || needs.prepare.outputs.release_type == 'beta') }}
+    needs:
+      - prepare
+      - category3_complete
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Wait for all required security workflows
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ needs.prepare.outputs.release_sha }}
+          RELEASE_REF: ${{ inputs.release_tag || github.ref_name }}
+          ALLOW_MAIN_FALLBACK: ${{ github.event_name == 'workflow_dispatch' }}
+        run: node scripts/check-release-workflows.cjs
+
   publish:
     name: Category 4 - finalize and publish release
-    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result == 'success' && needs.package_prepare.result == 'success' && needs.category1_complete.result == 'success' && needs.security_complete.result == 'success' && needs.playwright_plan.result == 'success' && needs.playwright.result == 'success' && needs.category3_complete.result == 'success' && (needs.prepare.outputs.release_type == 'official' || needs.prepare.outputs.release_type == 'beta') }}
+    if: ${{ always() && !cancelled() && needs.prepare.result == 'success' && needs.release_environment.result == 'success' && needs.package_prepare.result == 'success' && needs.category1_complete.result == 'success' && needs.category3_complete.result == 'success' && needs.external_security_gate.result == 'success' && (needs.prepare.outputs.release_type == 'official' || needs.prepare.outputs.release_type == 'beta') }}
     needs:
       - prepare
       - release_environment
       - package_prepare
       - category1_complete
-      - security_complete
       - playwright_plan
       - playwright
       - category3_complete
+      - external_security_gate
     runs-on: ubuntu-latest
     environment: release
     permissions:

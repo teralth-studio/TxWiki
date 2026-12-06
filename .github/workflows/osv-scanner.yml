@@ -20,6 +20,7 @@ on:
     - cron: '36 14 * * 4'
   push:
     branches: [ "main" ]
+    tags: [ "beta*", "release*", "v*" ]
 
 permissions:
   # Require writing security events to upload SARIF file to security tab

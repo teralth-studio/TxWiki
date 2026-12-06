@@ -11,6 +11,7 @@ name: njsscan sarif
 on:
   push:
     branches: [ "main" ]
+    tags: [ "beta*", "release*", "v*" ]
   pull_request:
     # The branches below must be a subset of the branches above
     branches: [ "main" ]
@@ -30,13 +31,36 @@ jobs:
     name: njsscan code scanning
     steps:
     - name: Checkout the code
-      uses: actions/checkout@v4
-    - name: nodejsscan scan
-      id: njsscan
-      uses: ajinabraham/njsscan-action@7237412fdd36af517e2745077cedbf9d6900d711
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        args: '. --sarif --output results.sarif || true'
+        ref: ${{ github.ref }}
+        persist-credentials: false
+    - name: Set up Python
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.11'
+    - name: Run NJS-Scan
+      id: scan
+      continue-on-error: true
+      run: |
+        python -m pip install --disable-pip-version-check --no-input 'njsscan==0.4.3' 'libsast==3.2.0'
+        njsscan . --sarif --output results.sarif
     - name: Upload njsscan report
+      if: ${{ always() && hashFiles('results.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
       uses: github/codeql-action/upload-sarif@v3
       with:
         sarif_file: results.sarif
+        category: njsscan
+    - name: Fail if NJS-Scan reports findings or fails
+      if: ${{ always() }}
+      env:
+        SCAN_OUTCOME: ${{ steps.scan.outcome }}
+      run: |
+        if [[ ! -s results.sarif ]]; then
+          echo "NJS-Scan did not produce a SARIF report." >&2
+          exit 1
+        fi
+        if [[ "$SCAN_OUTCOME" != "success" ]]; then
+          echo "NJS-Scan reported findings or failed to complete." >&2
+          exit 1
+        fi

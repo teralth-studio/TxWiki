@@ -8,6 +8,11 @@ const {
   syncReleaseVersion,
   versionFromReleaseTag,
 } = require('../../scripts/sync-release-version');
+const {
+  REQUIRED_WORKFLOWS,
+  matchingRun,
+  workflowRunState,
+} = require('../../scripts/check-release-workflows.cjs');
 
 test('release tag version is synchronized into both npm manifests', () => {
   const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-release-version-'));
@@ -72,54 +77,61 @@ test('beta and normal releases publish for the current main commit without overw
   assert.doesNotMatch(publishJob, /gh release upload .*--clobber/);
 });
 
-test('release workflow stages categories and retains bounded Playwright shards', () => {
+test('release workflow gates publishing on separate security workflows', () => {
   const yaml = require('yaml');
-  const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const projectRoot = path.join(__dirname, '..', '..');
+  const workflow = fs.readFileSync(path.join(projectRoot, '.github', 'workflows', 'release.yml'), 'utf8');
+  const securityWorkflow = fs.readFileSync(path.join(projectRoot, '.github', 'workflows', 'security-checks.yml'), 'utf8');
   const playwright = fs.readFileSync(path.join(__dirname, '..', '..', 'playwright.config.js'), 'utf8');
-  const workflowFiles = fs.readdirSync(path.join(__dirname, '..', '..', '.github', 'workflows'))
-    .filter(file => /\.ya?ml$/i.test(file));
   const parsedWorkflow = yaml.parse(workflow);
+  const parsedSecurityWorkflow = yaml.parse(securityWorkflow);
   const jobs = parsedWorkflow.jobs;
   const needs = job => [].concat(jobs[job].needs || []);
   const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
 
-  assert.deepEqual(workflowFiles, ['release.yml']);
   assert.deepEqual(needs('release_environment'), []);
   assert.deepEqual(needs('package_prepare'), []);
   assert.deepEqual(needs('category1_complete'), ['prepare', 'release_environment', 'package_prepare']);
-  for (const job of ['codeql', 'njsscan', 'osv_scan', 'osv_scan_pr', 'secret_scan', 'dependency_audit', 'workflow_security']) {
-    assert.deepEqual(needs(job), ['category1_complete']);
-    assert.match(jobs[job].if, /always\(\).*needs\.category1_complete\.result == 'success'/);
-  }
-  assert.deepEqual(needs('osv_complete'), ['osv_scan', 'osv_scan_pr']);
-  assert.deepEqual(needs('security_complete'), [
-    'category1_complete', 'codeql', 'njsscan', 'osv_scan', 'osv_scan_pr',
-    'osv_complete', 'secret_scan', 'dependency_audit', 'workflow_security',
-  ]);
-  assert.deepEqual(needs('playwright_plan'), ['security_complete']);
-  assert.deepEqual(needs('playwright'), ['security_complete', 'playwright_plan']);
-  assert.match(jobs.playwright_plan.if, /always\(\).*needs\.security_complete\.result == 'success'/);
-  assert.match(jobs.playwright.if, /always\(\).*needs\.security_complete\.result == 'success'.*needs\.playwright_plan\.result == 'success'/);
+  for (const job of ['codeql', 'njsscan', 'osv_scan', 'osv_scan_pr', 'osv_complete', 'workflow_security', 'security_complete', 'secret_scan', 'dependency_audit'])
+    assert.equal(jobs[job], undefined, `${job} must remain outside the release workflow`);
+  assert.equal(jobs.playwright_plan.name, 'Category 3 - plan Playwright shards');
+  assert.deepEqual(needs('playwright_plan'), ['category1_complete']);
+  assert.deepEqual(needs('playwright'), ['category1_complete', 'playwright_plan']);
   assert.equal(jobs.playwright.strategy['fail-fast'], true);
-  assert.deepEqual(needs('category3_complete'), ['security_complete', 'playwright_plan', 'playwright']);
+  assert.equal(jobs.category3_complete.name, 'Category 3 - Playwright complete');
+  assert.deepEqual(needs('category3_complete'), ['category1_complete', 'playwright_plan', 'playwright']);
+  assert.match(jobs.category3_complete.if, /needs\.playwright\.result == 'success'/);
+  assert.deepEqual(needs('external_security_gate'), ['prepare', 'category3_complete']);
+  assert.match(jobs.external_security_gate.if, /needs\.category3_complete\.result == 'success'/);
+  assert.match(jobs.external_security_gate.steps.at(-1).run, /scripts\/check-release-workflows\.cjs/);
+  assert.equal(jobs.publish.name, 'Category 4 - finalize and publish release');
+  assert.ok(needs('publish').includes('external_security_gate'));
+  assert.match(jobs.publish.if, /needs\.external_security_gate\.result == 'success'/);
   assert.match(workflow, /tags:\s*\n\s*- 'beta\*'\s*\n\s*- 'release\*'\s*\n\s*- 'v\*'/);
   assert.match(workflow, /releaseTagDetails/);
   assert.match(workflow, /UPDATE_SIGNING_KEY/);
   assert.match(workflow, /npm run test:unit/);
-  assert.match(workflow, /github\/codeql-action\/upload-sarif/);
-  assert.match(workflow, /njsscan-results\.sarif/);
-  assert.match(workflow, /njsscan==0\.4\.3/);
-  assert.match(workflow, /libsast==3\.2\.0/);
-  assert.match(workflow, /njsscan \. --sarif --output njsscan-results\.sarif/);
-  assert.match(workflow, /osv-scanner-reusable/);
-  assert.match(workflow, /gitleaks-results\.sarif/);
-  assert.match(workflow, /npm-audit\.sarif/);
-  assert.match(workflow, /advanced-security: \$\{\{ github\.event_name != 'pull_request'/);
+  assert.doesNotMatch(workflow, /gitleaks|npm audit/i);
+  assert.match(securityWorkflow, /gitleaks-results\.sarif/);
+  assert.match(securityWorkflow, /gitleaks\/v8@v8\.30\.1/);
+  assert.match(securityWorkflow, /npm audit --audit-level=low --json/);
+  assert.match(securityWorkflow, /npm-audit\.sarif/);
+  assert.deepEqual(Object.keys(parsedSecurityWorkflow.jobs).sort(), ['gitleaks', 'npm_audit']);
+  assert.deepEqual(REQUIRED_WORKFLOWS, [
+    'codeql.yml',
+    'dependency-review.yml',
+    'njsscan.yml',
+    'osv-scanner.yml',
+    'security-checks.yml',
+  ]);
+  for (const workflowName of REQUIRED_WORKFLOWS) {
+    const externalWorkflow = fs.readFileSync(path.join(projectRoot, '.github', 'workflows', workflowName), 'utf8');
+    assert.match(externalWorkflow, /tags:\s*\[\s*"beta\*"\s*,\s*"release\*"\s*,\s*"v\*"\s*\]|tags:\s*\n\s*- 'beta\*'\s*\n\s*- 'release\*'\s*\n\s*- 'v\*'/, `${workflowName} must run on release tags`);
+  }
   assert.match(workflow, /name: Generate 100-test shard matrix/);
   assert.match(workflow, /matrix: \$\{\{ fromJSON\(needs\.playwright_plan\.outputs\.matrix\) \}\}/);
   assert.match(workflow, /Upload Playwright report/);
   assert.match(workflow, /Upload Playwright test results/);
-  assert.match(workflow, /needs\.category3_complete\.result == 'success'/);
   assert.match(publishJob, /beta-\$\{RELEASE_VERSION\}\.zip/);
   assert.match(publishJob, /--prerelease/);
   assert.match(playwright, /timeout: process\.env\.CI \? 60_000 : 30_000/);
@@ -128,4 +140,47 @@ test('release workflow stages categories and retains bounded Playwright shards',
   assert.match(playwright, /process\.env\.GITHUB_ACTIONS === 'true'[\s\S]*?github[\s\S]*?html/);
   assert.match(workflow, /--test-list=playwright-shard\.list/);
   assert.doesNotMatch(workflow, /--workers=/);
+});
+
+test('release security gate matches only successful runs for the release SHA and ref', () => {
+  const baseRun = {
+    event: 'push',
+    head_sha: 'release-sha',
+    head_branch: 'beta-17',
+    status: 'completed',
+    conclusion: 'success',
+    run_number: 4,
+  };
+  assert.equal(matchingRun([baseRun], 'release-sha', 'beta-17'), baseRun);
+  const tagRunWithoutBranch = { ...baseRun, head_branch: null };
+  assert.equal(matchingRun([tagRunWithoutBranch], 'release-sha', 'beta-17'), tagRunWithoutBranch);
+  assert.equal(matchingRun([baseRun], 'different-sha', 'beta-17'), null);
+  assert.equal(matchingRun([baseRun], 'release-sha', 'beta-18'), null);
+  assert.equal(workflowRunState(baseRun), 'success');
+  assert.equal(workflowRunState({ ...baseRun, conclusion: 'failure' }), 'failure');
+  assert.equal(workflowRunState({ ...baseRun, status: 'in_progress' }), 'pending');
+});
+
+test('manual release validation may reuse checks for the exact current main commit', () => {
+  const mainRun = {
+    event: 'push',
+    head_sha: 'main-sha',
+    head_branch: 'main',
+    status: 'completed',
+    conclusion: 'success',
+    run_number: 9,
+  };
+  assert.equal(matchingRun([mainRun], 'main-sha', 'beta-17'), null);
+  assert.equal(matchingRun([mainRun], 'main-sha', 'beta-17', true), mainRun);
+});
+
+test('CodeQL excludes test-only fixtures from its security analysis', () => {
+  const projectRoot = path.join(__dirname, '..', '..');
+  const yaml = require('yaml');
+  const workflow = yaml.parse(fs.readFileSync(path.join(projectRoot, '.github', 'workflows', 'codeql.yml'), 'utf8'));
+  const config = yaml.parse(fs.readFileSync(path.join(projectRoot, '.github', 'codeql', 'codeql-config.yml'), 'utf8'));
+  const initStep = workflow.jobs.analyze.steps.find(step => step.name === 'Initialize CodeQL');
+
+  assert.equal(initStep.with['config-file'], './.github/codeql/codeql-config.yml');
+  assert.ok(config['paths-ignore'].includes('tests/**'));
 });
