@@ -63,6 +63,25 @@ test('theme bootstrap is external and applies the saved light theme', () => {
   assert.equal(dataset.theme, 'light');
 });
 
+test('production frontend module is served without obfuscation', async t => {
+  const app = express();
+  app.use(publicScripts);
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(() => new Promise((resolve, reject) =>
+    server.close(error => error ? reject(error) : resolve()),
+  ));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/public/shared/frontend.js`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /javascript/);
+  assert.equal(
+    await response.text(),
+    fs.readFileSync(require('../../scripts/project-layout').publicFile(path.join('public', 'shared', 'frontend.js')), 'utf8'),
+  );
+});
+
 test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded', async () => {
   const app = express();
   app.use(publicScripts);
@@ -1164,7 +1183,7 @@ test('public JavaScript uses production builds and source files and maps are not
       assert.match(response.headers.get('content-type'), /javascript/);
       assert.equal(response.headers.get('cache-control'), 'no-cache');
       const body = await response.text();
-      if (url === '/vendor/react-toastify/react-toastify.min.js') assert.equal(body, source, url);
+      if (url === '/vendor/react-toastify/react-toastify.min.js' || url === '/public/shared/frontend.js') assert.equal(body, source, url);
       else assert.notEqual(body, source, url);
       if (url === '/public/shared/frontend.js') assert.match(body, /@license React/);
       assert.ok(!body.includes('sourceMappingURL'));

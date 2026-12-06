@@ -234,7 +234,12 @@ async function compiledAsset(file, type) {
       }
       if (type === 'css')
         return lightningcss.transform({ filename: file, code: source, minify: true }).code.toString('utf8');
-      if (file === path.join('vendor','yaml','yaml.min.js') || file === path.join('vendor','react-toastify','react-toastify.min.js') || file.startsWith(path.join('vendor','wiki')+path.sep)) return source.toString('utf8');
+      if (
+        file === path.join('vendor', 'yaml', 'yaml.min.js') ||
+        file === path.join('vendor', 'react-toastify', 'react-toastify.min.js') ||
+        file.startsWith(path.join('vendor', 'wiki') + path.sep) ||
+        file === scripts.get('/public/shared/frontend.js')
+      ) return source.toString('utf8');
       return obfuscateScript(source.toString('utf8'), !file.startsWith('vendor'));
     })();
     const entry = { signature, compilation };
