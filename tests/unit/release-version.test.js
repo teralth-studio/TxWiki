@@ -67,6 +67,7 @@ test('beta and normal releases publish for the current main commit without overw
 test('beta and normal tags publish releases and Playwright CI shards Firefox and WebKit safely', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'release.yml'), 'utf8');
   const playwright = fs.readFileSync(path.join(__dirname, '..', '..', 'playwright.config.js'), 'utf8');
+  const playwrightWorkflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'playwright.yml'), 'utf8');
   const keyValidation = workflow.slice(workflow.indexOf('\n  release_environment:'), workflow.indexOf('\n  unit_tests:'));
   const publishJob = workflow.slice(workflow.indexOf('\n  publish:'));
 
@@ -80,13 +81,11 @@ test('beta and normal tags publish releases and Playwright CI shards Firefox and
   assert.match(workflow, /npm audit --audit-level=high/);
   assert.match(playwright, /timeout: process\.env\.CI \? 60_000 : 30_000/);
   assert.match(playwright, /timeout: process\.env\.CI \? 10_000 : 5_000/);
-  assert.match(workflow, /- project: firefox[\s\S]*?- project: firefox/);
-  assert.match(workflow, /- project: webkit[\s\S]*?- project: webkit/);
-  assert.match(workflow, /shard_args="--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ matrix\.shard_total \}\}"/);
-  assert.match(workflow, /- project: firefox[\s\S]*?workers: 5/);
-  assert.match(workflow, /- project: webkit[\s\S]*?workers: 5/);
-  assert.match(workflow, /HOME: \/root/);
-  assert.match(workflow, /- name: Run Playwright tests\r?\n        shell: bash\r?\n        run: \|/);
-  assert.match(workflow, /npx playwright test --project=\$\{\{ matrix\.project \}\} --workers=\$\{\{ matrix\.workers \}\} \$shard_args/);
-  assert.doesNotMatch(playwright, /name: 'mobile-webkit',[\s\S]*?workers:/);
+  assert.match(workflow, /name: Generate 100-test shard matrix/);
+  assert.match(workflow, /matrix: \$\{\{ needs\.playwright_plan\.outputs\.matrix \}\}/);
+  assert.match(playwright, /workers: process\.env\.CI \? '50%' : undefined/);
+  assert.match(playwrightWorkflow, /matrix: \$\{\{ fromJSON\(inputs\.matrix\) \}\}/);
+  assert.match(playwrightWorkflow, /PLAYWRIGHT_TEST_LIST: \$\{\{ matrix\.test_list \}\}/);
+  assert.match(playwrightWorkflow, /--test-list=playwright-shard\.list/);
+  assert.doesNotMatch(`${workflow}\n${playwrightWorkflow}`, /--workers=/);
 });

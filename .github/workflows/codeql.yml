@@ -1,0 +1,127 @@
+name: CodeQL source analysis
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Existing release or beta tag to analyze
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  codeql:
+    name: CodeQL source analysis
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+          config-file: ./.github/codeql/codeql-config.yml
+
+      - name: Analyze with CodeQL
+        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          upload: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'always' || 'never' }}
+          output: ${{ runner.temp }}/codeql-results
+
+      - name: Fail if CodeQL reports unreviewed security findings
+        env:
+          SARIF_DIRECTORY: ${{ runner.temp }}/codeql-results
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import sys
+          from urllib.parse import unquote, urlparse
+
+          directory = pathlib.Path(os.environ["SARIF_DIRECTORY"])
+          workspace = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+          sarif_files = sorted(directory.rglob("*.sarif")) if directory.exists() else []
+          if not sarif_files:
+              sys.exit("CodeQL did not produce SARIF results; refusing to publish.")
+
+          def has_source_annotation(artifact, line, rule_id):
+              parsed = urlparse(artifact)
+              if parsed.scheme and parsed.scheme != "file":
+                  return False
+              source_name = unquote(parsed.path) if parsed.scheme == "file" else unquote(artifact)
+              source_path = pathlib.Path(source_name)
+              if not source_path.is_absolute():
+                  source_path = workspace / source_path
+              source_path = source_path.resolve()
+              try:
+                  source_path.relative_to(workspace)
+              except ValueError:
+                  return False
+              if not source_path.is_file():
+                  return False
+
+              lines = source_path.read_text(encoding="utf-8").splitlines()
+              try:
+                  finding_line = int(line)
+              except (TypeError, ValueError):
+                  return False
+              marker = re.compile(
+                  r"(?:^|\s)//\s*codeql\[" + re.escape(rule_id) + r"\](?:\s|$)"
+              )
+              return any(
+                  marker.search(lines[index])
+                  for index in (finding_line - 2, finding_line - 1)
+                  if 0 <= index < len(lines)
+              )
+
+          findings = []
+          source_suppressions = []
+          for sarif_file in sarif_files:
+              report = json.loads(sarif_file.read_text(encoding="utf-8"))
+              for run in report.get("runs", []):
+                  rules = {
+                      rule.get("id"): rule.get("name", rule.get("id", "unknown"))
+                      for rule in run.get("tool", {}).get("driver", {}).get("rules", [])
+                  }
+                  for result in run.get("results", []):
+                      suppression = any(
+                          item.get("kind") == "inSource" and item.get("status") == "accepted"
+                          for item in result.get("suppressions", [])
+                      )
+                      location = (result.get("locations") or [{}])[0]
+                      physical = location.get("physicalLocation", {})
+                      artifact = physical.get("artifactLocation", {}).get("uri", "unknown")
+                      line = physical.get("region", {}).get("startLine", "?")
+                      rule_id = result.get("ruleId", "unknown")
+                      if suppression:
+                          source_suppressions.append(f"{artifact}:{line}: {rule_id} (SARIF inSource)")
+                          continue
+                      if has_source_annotation(artifact, line, rule_id):
+                          source_suppressions.append(f"{artifact}:{line}: {rule_id} (reviewed source annotation)")
+                          continue
+                      findings.append(f"{artifact}:{line}: {rules.get(rule_id, rule_id)}")
+
+          if source_suppressions:
+              print("Reviewed in-source CodeQL suppressions:")
+              print("\n".join(source_suppressions))
+          if findings:
+              print("CodeQL findings must be resolved before a release:", file=sys.stderr)
+              print("\n".join(findings), file=sys.stderr)
+              sys.exit(1)
+          print("CodeQL produced no unreviewed security findings.")
+          PY

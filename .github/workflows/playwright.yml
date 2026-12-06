@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   playwright:
-    name: Step 3 - Playwright (${{ matrix.project }}, shard ${{ matrix.shard }}/${{ matrix.shard_total }})
+    name: Step 3 - Playwright (${{ matrix.project }}, shard ${{ matrix.shard }}/${{ matrix.shard_total }}, ${{ matrix.test_count }} tests)
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.matrix) }}
@@ -51,13 +51,12 @@ jobs:
       - name: Run Playwright tests
         shell: bash
         env:
-          PWTEST_SHARD_WEIGHTS: ${{ matrix.weights }}
           PLAYWRIGHT_PROJECT: ${{ matrix.project }}
-          PLAYWRIGHT_SHARD: ${{ matrix.shard }}
-          PLAYWRIGHT_SHARD_TOTAL: ${{ matrix.shard_total }}
+          PLAYWRIGHT_TEST_LIST: ${{ matrix.test_list }}
         run: |
           set -euo pipefail
-          npx playwright test --project="$PLAYWRIGHT_PROJECT" --workers=2 --shard="$PLAYWRIGHT_SHARD/$PLAYWRIGHT_SHARD_TOTAL"
+          printf '%s\n' "$PLAYWRIGHT_TEST_LIST" > playwright-shard.list
+          npx playwright test --project="$PLAYWRIGHT_PROJECT" --test-list=playwright-shard.list
 
       - name: Upload Playwright report
         if: ${{ !cancelled() }}

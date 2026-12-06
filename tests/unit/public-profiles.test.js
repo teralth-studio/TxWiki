@@ -52,7 +52,7 @@ test('public profiles enforce privacy, feed rules, ownership, pagination, replie
   await login(2);assert.equal((await request('/api/users/1/feed','POST',{body:'Not followed by owner'})).status,403);
   await login(1);assert.equal((await request('/api/users/2/follow','POST',{})).status,200);
   await login(2);res=await request('/api/users/1/feed','POST',{body:'<script>untrusted text</script>'});assert.equal(res.status,201);const post=(await res.json()).id;
-  const [baseUser]=await fixture.query('SELECT password_hash FROM users WHERE id=1');await fixture.query('INSERT INTO users (id,email,username,password_hash,verified_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',[3,'user3@example.test','user3',baseUser.password_hash]);
+  const [baseUser]=await fixture.query('SELECT password_hash FROM users WHERE id=1');await fixture.query('INSERT INTO users (id,email,username,password_hash,verified_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',[3,'user3@example.test',fixture.usernames[2]+'third',baseUser.password_hash]);
   await login(3);assert.equal((await request('/api/users/1/feed/'+post,'DELETE')).status,403);
   await login(1);await request('/api/users/2/follow','DELETE',{});await login(2);assert.equal((await request('/api/users/1/feed','POST',{body:'Permission revoked'})).status,403);await login(1);await request('/api/users/2/follow','POST',{});
   await login(1);res=await request('/api/users/1/feed','POST',{body:'Owner reply',parentId:post});assert.equal(res.status,201);const reply=(await res.json()).id;
@@ -71,7 +71,7 @@ test('public profiles enforce privacy, feed rules, ownership, pagination, replie
   for(const url of ['/api/users/1','/api/users/1/feed','/api/users/1/followers','/api/users/1/activity',banner,image])assert.equal((await request(url)).status,404,url);
   await login(2);assert.equal((await request('/api/users/1/feed/'+post,'DELETE')).status,404);
   await login(1);await set(settings({show_activity:true,show_followers:true}));
-  const followList=await(await request('/api/users/1/followers')).json();assert.equal(followList.users[0].username,'user2');
+  const followList=await(await request('/api/users/1/followers')).json();assert.equal(followList.users[0].username,fixture.usernames[2]);
   await login(2);await set(settings({is_public:false}));await login(1);assert.equal((await(await request('/api/users/1/followers')).json()).users[0].private,true);
   const privateFollowing=(await(await request('/api/users/1/following')).json()).users[0];assert.equal(privateFollowing.private,true);assert.equal(privateFollowing.id,2);
   await login(3);assert.equal((await(await request('/api/users/1/following')).json()).users[0].id,undefined);await login(1);assert.equal((await request('/api/users/2/follow','DELETE',{})).status,200);assert.equal((await(await request('/api/users/1/following')).json()).total,0);
