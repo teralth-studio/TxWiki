@@ -7,7 +7,7 @@ const { pipeline } = require('node:stream/promises');
 const yazl = require('yazl');
 const { readRegularFileNoFollow } = require('./safe-file');
 
-const ARCHIVE_NAME = 'default.zip';
+const ARCHIVE_NAME = 'templates_default.zip';
 const MAX_SOURCE_FILE_BYTES = 5 * 1024 * 1024;
 const ARCHIVE_README = `Teralth Wiki — Default page source
 

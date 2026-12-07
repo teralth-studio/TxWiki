@@ -6,7 +6,7 @@ HTML, CSS and JavaScript. The application also carries a verified internal
 fallback under `scripts/default-theme/`, so removing the template directories
 does not remove the built-in interface.
 
-`templates/default.zip` is the editable, installable starter template. It contains
+`templates/templates_default.zip` is the editable, installable starter template. It contains
 `settings.json` and `theme.css` at the ZIP root, plus the public HTML and CSS
 reference files in `source/public/`. Edit the theme settings and stylesheet,
 give the theme a name other than `Default`, then upload the ZIP in the

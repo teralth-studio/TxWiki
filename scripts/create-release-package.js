@@ -11,7 +11,7 @@ const includedRootFiles = new Set([
   '.gitignore',
   'themes/README.md',
   'themes/default.zip',
-  'custom/templates/default.zip',
+  'custom/templates/templates_default.zip',
   'version.json',
   'PTERODACTYL-INSTALL.txt',
   'launcher.js',

@@ -21,7 +21,7 @@
   - tests
   - playwright-report
   - test-results
-  - custom/templates/default.zip
+  - custom/templates/templates_default.zip
   - custom/templates/default/public/vendor
   - custom/templates/default/public/public/shared/reference
   - custom/templates/default/css/assets/dist

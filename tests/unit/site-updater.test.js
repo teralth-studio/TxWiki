@@ -411,6 +411,8 @@ test('one signed release package carries verified installer files and update fil
     await fs.promises.mkdir(path.join(projectRoot, 'scripts', 'default-theme'), { recursive: true });
     await fs.promises.writeFile(path.join(projectRoot, 'scripts', 'default-theme', 'settings.json'), '{}');
     await fs.promises.writeFile(path.join(projectRoot, 'scripts', 'default-theme', 'theme.css'), 'body {}');
+    await fs.promises.mkdir(path.join(projectRoot, 'custom', 'templates'), { recursive: true });
+    await fs.promises.writeFile(path.join(projectRoot, 'custom', 'templates', 'templates_default.zip'), Buffer.from([0x50, 0x4b, 0x03, 0x04]));
     await fs.promises.writeFile(path.join(projectRoot, 'themes', 'README.md'), 'editable theme source');
     await fs.promises.writeFile(path.join(projectRoot, 'themes', 'default.zip'), 'theme archive');
     await fs.promises.writeFile(path.join(projectRoot, '.github', 'modernize', 'board.md'), 'local workflow state');
@@ -430,6 +432,7 @@ test('one signed release package carries verified installer files and update fil
     assert.ok(installationFiles.includes('scripts/backup/backup-crypto.js'));
     assert.ok(installationFiles.includes('scripts/default-theme/settings.json'));
     assert.ok(installationFiles.includes('scripts/default-theme/theme.css'));
+    assert.ok(installationFiles.includes('custom/templates/templates_default.zip'));
 
     const packagePath = await createReleasePackage({
       version: '1.0.1',
@@ -461,8 +464,10 @@ test('one signed release package carries verified installer files and update fil
     assert.ok(pkg.files.some(file => file.path === 'schema.sql'));
     assert.ok(pkg.installation.some(file => file.path === 'themes/README.md'));
     assert.ok(pkg.installation.some(file => file.path === 'themes/default.zip'));
+    assert.ok(pkg.installation.some(file => file.path === 'custom/templates/templates_default.zip'));
     assert.ok(pkg.files.some(file => file.path === 'themes/README.md'));
     assert.ok(pkg.files.some(file => file.path === 'themes/default.zip'));
+    assert.equal(safeInstallationPath('custom/templates/templates_default.zip'), true);
     assert.ok(!pkg.installation.some(file => file.path === '.env'));
     assert.ok(!pkg.installation.some(file => file.path.includes('update-private.pem')));
     assert.equal(

@@ -99,7 +99,7 @@ function safeFilePath(value) {
     /^scripts\/default-theme\/(?:settings\.json|theme\.css)$/.test(value) ||
     value === 'themes/README.md' ||
     value === 'themes/default.zip' ||
-    value === 'custom/templates/default.zip' ||
+    value === 'custom/templates/templates_default.zip' ||
     /^custom\/(?:templates|panel_templates)\/default\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|txt)$/.test(value) ||
     /^installer\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|json|svg|png|woff2?|ttf|txt)$/.test(value) ||
     /^installer\/fonts\/LICENSE-IBM-Plex-(?:sans|mono)$/.test(value) ||
@@ -436,7 +436,7 @@ async function preflightUpdatePackage(pkg, { root, connection, onProgress = () =
       throw new UpdateError('El paquete contiene un archivo no válido.');
     requiredBytes += file.content.length;
     const extension = path.extname(file.path).toLowerCase();
-    const binary = /\.(?:png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/i.test(file.path) || ['themes/default.zip', 'custom/templates/default.zip'].includes(file.path);
+    const binary = /\.(?:png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/i.test(file.path) || ['themes/default.zip', 'custom/templates/templates_default.zip'].includes(file.path);
     let text;
     try {
       text = binary ? '' : new TextDecoder('utf-8', { fatal: true }).decode(file.content);
