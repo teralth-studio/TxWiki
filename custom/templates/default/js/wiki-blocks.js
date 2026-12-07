@@ -232,9 +232,9 @@
         path = node.dataset.path || '/';
       node.setAttribute('aria-label', method + ' endpoint ' + path);
       const target = (node.dataset.baseUrl || '') + path;
-      header.append(button(t('Copiar URL', 'Copy URL'), (control) => copy(target, control)));
+      (options.publicContent ? node : header).append(button(t('Copiar URL', 'Copy URL'), (control) => copy(target, control)));
     });
-    const headings = [...root.querySelectorAll('h1,h2,h3,h4')];
+    const headings = [...root.querySelectorAll('h1,h2,h3,h4,h5,h6')];
     schema.assignHeadingIds(headings);
     for (const heading of headings) {
       for (const alias of (heading.dataset.anchorAliases || '')

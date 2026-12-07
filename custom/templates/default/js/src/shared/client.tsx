@@ -85,7 +85,7 @@ export function cleanHTML(value: unknown) {
   box.innerHTML = html;
   box.querySelectorAll("[data-internal]").forEach((node) => node.remove());
   box.querySelectorAll('input').forEach(input => {
-    if (input.type !== 'checkbox' || !input.closest('[data-reader-tasks]')) { input.remove(); return; }
+    if (input.type !== 'checkbox' || !input.closest('[data-reader-tasks],.wiki-reader-tasks')) { input.remove(); return; }
     for (const attribute of Array.from(input.attributes))
       if (!['type','checked','disabled'].includes(attribute.name)) input.removeAttribute(attribute.name);
   });

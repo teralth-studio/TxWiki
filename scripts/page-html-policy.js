@@ -1,5 +1,20 @@
 'use strict';
 const blockSchema = require(require('./project-layout').publicFile('wiki-block-schema.js'));
+const textBlockStyles = {
+  'text-align': [/^(left|center|right|justify)$/],
+  'line-height': [/^(1|1\.2|1\.5|1\.8|2|2\.5|3)$/],
+  'padding-left': [/^(?:0|40|80|120|160|200|240|280|320)px$/],
+};
+const cellStyles = {
+  border: [/^(?:0|none)$/i, /^(?:0|1|2|3|4|5|6|7|8)px\s+(?:none|solid|dashed|dotted|double)\s+#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i],
+  'text-align': textBlockStyles['text-align'],
+  'vertical-align': [/^(top|middle|bottom)$/],
+  'background-color': [/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i],
+  'border-color': [/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i],
+  'border-style': [/^(none|solid|dashed|dotted|double)$/],
+  'border-width': [/^(?:0|1|2|3|4|5|6|7|8)px$/],
+  padding: [/^(?:0|2|4|6|8|10|12|14|16|20|24)px$/],
+};
 const policy = {
   nestingLimit: 50,
   allowedTags: [
@@ -59,12 +74,15 @@ const policy = {
     details: ['open'],
     img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
     input: ['type', 'checked', 'disabled'],
-    td: ['colspan', 'rowspan'],
-    th: ['colspan', 'rowspan', 'scope'],
+    td: ['colspan', 'rowspan', 'style'],
+    th: ['colspan', 'rowspan', 'scope', 'style'],
+    ul: ['style'], ol: ['style','start'],
+    table: ['style'],
     iframe: ['src', 'title', 'width', 'height', 'loading', 'allow', 'allowfullscreen', 'sandbox', 'referrerpolicy'],
     time: ['datetime'],
     span: ['data-language', 'style'],
     p: ['style'],
+    h1: ['style'], h2: ['style'], h3: ['style'], h4: ['style'], h5: ['style'], h6: ['style'],
     div: ['style'],
   },
   allowedStyles: {
@@ -77,7 +95,12 @@ const policy = {
         /^(Arial|Courier New|Georgia|Lucida Sans Unicode|Tahoma|Times New Roman|Trebuchet MS|Verdana|inherit)$/i,
       ],
     },
-    p: { 'text-align': [/^(left|center|right|justify)$/], 'line-height': [/^(1|1\.2|1\.5|1\.8|2|2\.5|3)$/] },
+    p: textBlockStyles,
+    ul: { 'list-style-type': [/^(disc|circle|square|none)$/], 'padding-left': textBlockStyles['padding-left'] },
+    ol: { 'list-style-type': [/^(decimal|lower-alpha|upper-alpha|lower-roman|upper-roman|lower-greek)$/], 'padding-left': textBlockStyles['padding-left'] },
+    td: cellStyles, th: cellStyles,
+    table: { 'border-collapse': [/^(collapse|separate)$/], width: [/^(?:[1-9]\d?|100)%$/], border: cellStyles.border, 'border-color': cellStyles['border-color'], 'border-style': cellStyles['border-style'], 'border-width': cellStyles['border-width'] },
+    h1: textBlockStyles, h2: textBlockStyles, h3: textBlockStyles, h4: textBlockStyles, h5: textBlockStyles, h6: textBlockStyles,
     div: {
       'text-align': [/^(left|center|right|justify)$/],
       width: [/^(?:1[2-9]\d|[2-9]\d{2}|1\d{3})px$/],
@@ -92,8 +115,9 @@ const policy = {
   transformTags: {
     '*': (tagName, attributes) => ({ tagName, attribs: blockSchema.filterAttributes(attributes) }),
     details: (tagName, attributes) => { const attribs = blockSchema.filterAttributes(attributes); if (attribs['data-open'] === 'true') attribs.open = ''; else delete attribs.open; return { tagName, attribs }; },
-    td: (tagName, attributes) => ({ tagName, attribs: Object.fromEntries(Object.entries(attributes).filter(([name, value]) => ['colspan', 'rowspan'].includes(name) && /^(?:[1-9]\d?|100)$/.test(value))) }),
-    th: (tagName, attributes) => ({ tagName, attribs: Object.fromEntries(Object.entries(attributes).filter(([name, value]) => name === 'scope' ? ['row', 'col', 'rowgroup', 'colgroup'].includes(value) : ['colspan', 'rowspan'].includes(name) && /^(?:[1-9]\d?|100)$/.test(value))) }),
+    td: (tagName, attributes) => ({ tagName, attribs: Object.fromEntries(Object.entries(attributes).filter(([name, value]) => name === 'style' || (['colspan', 'rowspan'].includes(name) && /^(?:[1-9]\d?|100)$/.test(value)))) }),
+    th: (tagName, attributes) => ({ tagName, attribs: Object.fromEntries(Object.entries(attributes).filter(([name, value]) => name === 'style' || (name === 'scope' ? ['row', 'col', 'rowgroup', 'colgroup'].includes(value) : ['colspan', 'rowspan'].includes(name) && /^(?:[1-9]\d?|100)$/.test(value)))) }),
+    ol: (tagName, attributes) => { const attribs=blockSchema.filterAttributes(attributes); if(attribs.start&&!/^[1-9]\d{0,4}$/.test(attribs.start))delete attribs.start; return {tagName,attribs}; },
     a: (tagName, attributes) => { const attribs=blockSchema.filterAttributes(attributes);if(attribs.href&&!blockSchema.safeHref(attribs.href))delete attribs.href;return {tagName,attribs:{...attribs,...(attributes.target==='_blank'?{rel:'noopener noreferrer'}:{})}}; },
     iframe: (tagName, attributes) => ({ tagName, attribs: { src: attributes.src, title: attributes.title || 'Embedded content', loading: 'lazy', sandbox: 'allow-scripts allow-same-origin allow-presentation', referrerpolicy: 'no-referrer', allowfullscreen: '' } }),
   },

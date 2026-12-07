@@ -6077,6 +6077,13 @@ function editorHtmlFromMarkup(source) {
       'time',
       'kbd',
     ]);
+  const canonicalStyleColor = value => {
+    const rgb = value.match(/^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(0|1|0?\.\d+))?\s*\)$/);
+    if (!rgb) return value;
+    const channels = rgb.slice(1,4).map(Number), alpha = rgb[4] === undefined ? 1 : Number(rgb[4]);
+    if (channels.some(channel => channel > 255) || alpha < 0 || alpha > 1) return value;
+    return '#' + [...channels,...(alpha < 1 ? [Math.round(alpha * 255)] : [])].map(channel => channel.toString(16).padStart(2,'0')).join('');
+  };
   const copySafe = (node) => {
     if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.nodeValue || '');
     if (node.nodeType !== Node.ELEMENT_NODE) return document.createDocumentFragment();
@@ -6093,7 +6100,7 @@ function editorHtmlFromMarkup(source) {
       [...node.childNodes].forEach((child) => fragment.append(copySafe(child)));
       return fragment;
     }
-    const out = document.createElement(tag);
+    const out = document.createElement(tag), safeStyles = new Map();
     if(tag==='time'&&Number.isFinite(Date.parse(node.getAttribute('datetime'))))out.setAttribute('datetime',new Date(node.getAttribute('datetime')).toISOString());
     if(window.TxWikiBlockSchema) for(const attribute of [...node.attributes]) if(TxWikiBlockSchema.valid(attribute.name,attribute.value))out.setAttribute(attribute.name,attribute.value);
     if(tag==='details'&&node.dataset.open==='true')out.setAttribute('open','');
@@ -6136,10 +6143,12 @@ function editorHtmlFromMarkup(source) {
     }
     if (['span', 'p', 'div'].includes(tag) && node.hasAttribute('style')) {
       for (const property of ['color', 'background-color', 'font-family', 'font-style', 'text-align', 'width', 'max-width']) {
-        const rawStyle = node.getAttribute('style') || '',
-          value =
+        const rawStyle = node.getAttribute('style') || '';
+        let value =
             (rawStyle.match(new RegExp('(?:^|;)\\s*' + property + '\\s*:\\s*([^;]+)', 'i')) ||
               [])[1]?.trim() || node.style.getPropertyValue(property).trim();
+        if (property === 'font-family') value = value.replace(/^(['"])(.*)\1$/, '$2');
+        if (['color','background-color'].includes(property)) value = canonicalStyleColor(value);
         if (
           property === 'font-family'
             ? /^(Arial|Courier New|Georgia|Lucida Sans Unicode|Tahoma|Times New Roman|Trebuchet MS|Verdana|inherit)$/i.test(
@@ -6159,7 +6168,7 @@ function editorHtmlFromMarkup(source) {
                   ? /^(#[0-9a-f]{3,8}|transparent)$/i.test(value)
                   : /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)
         )
-          out.style.setProperty(property, value);
+          safeStyles.set(property, value);
       }
     }
     if (
@@ -6168,11 +6177,39 @@ function editorHtmlFromMarkup(source) {
       /^[a-z0-9_-]{1,24}$/i.test(node.getAttribute('data-language'))
     )
       out.dataset.language = node.getAttribute('data-language');
+    if (tag === 'ol' && /^[1-9]\d{0,4}$/.test(node.getAttribute('start') || '')) out.setAttribute('start', node.getAttribute('start'));
+    const formattingRules = {};
+    if (['p','h1','h2','h3','h4','h5','h6','td','th'].includes(tag)) formattingRules['text-align'] = /^(left|center|right|justify)$/;
+    if (['p','h1','h2','h3','h4','h5','h6'].includes(tag)) formattingRules['line-height'] = /^(1|1\.2|1\.5|1\.8|2|2\.5|3)$/;
+    if (['p','h1','h2','h3','h4','h5','h6','ul','ol'].includes(tag)) formattingRules['padding-left'] = /^(?:0|40|80|120|160|200|240|280|320)px$/;
+    if (tag === 'span') formattingRules['font-size'] = /^(12|14|16|18|20|24|28|32|36|48)px$/;
+    if (tag === 'ul') formattingRules['list-style-type'] = /^(disc|circle|square|none)$/;
+    if (tag === 'ol') formattingRules['list-style-type'] = /^(decimal|lower-alpha|upper-alpha|lower-roman|upper-roman|lower-greek)$/;
+    if (['td','th','table'].includes(tag)) {
+      formattingRules['border-color'] = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+      formattingRules['border-style'] = /^(none|solid|dashed|dotted|double)$/;
+      formattingRules['border-width'] = /^(?:0|1|2|3|4|5|6|7|8)px$/;
+    }
+    if (['td','th'].includes(tag)) {
+      formattingRules['vertical-align'] = /^(top|middle|bottom)$/;
+      formattingRules['background-color'] = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+      formattingRules.padding = /^(?:0|2|4|6|8|10|12|14|16|20|24)px$/;
+    }
+    if (tag === 'table') {
+      formattingRules.width = /^(?:[1-9]\d?|100)%$/;
+      formattingRules['border-collapse'] = /^(collapse|separate)$/;
+    }
+    for (const [property, pattern] of Object.entries(formattingRules)) {
+      let value = ((node.getAttribute('style') || '').match(new RegExp('(?:^|;)\\s*' + property + '\\s*:\\s*([^;]+)', 'i')) || [])[1]?.trim() || node.style.getPropertyValue(property).trim();
+      if (['background-color','border-color'].includes(property)) value = canonicalStyleColor(value);
+      if (pattern.test(value)) safeStyles.set(property, value);
+    }
     if (tag === 'input' && node.getAttribute('type') === 'checkbox') {
       out.type = 'checkbox';
       out.disabled = true;
       if (node.hasAttribute('checked')) out.checked = true;
     }
+    if (safeStyles.size) out.setAttribute('style', [...safeStyles].map(([property,value]) => property + ':' + value).join(';'));
     [...node.childNodes].forEach((child) => out.append(copySafe(child)));
     return out;
   };

@@ -1,0 +1,20 @@
+import {test,expect} from '../helpers/editor-browser';
+test('TinyMCE serializes the supported heading, list and cell appearance through the server sanitizer',async({page,wiki})=>{
+ await wiki.edit();
+ await wiki.set('<h2 style="text-align:right">Heading</h2><p style="padding-left:40px;line-height:1.8">Indented text</p><p><span style="font-family:Courier New;font-size:24px;color:#112233;background-color:#ffeeaa">Formatted sample</span></p><ol style="list-style-type:upper-roman" start="3"><li>Third</li></ol><table><tr><td style="text-align:right;vertical-align:middle;padding:12px;border-style:dashed;border-width:2px;border-color:#112233;background-color:#ffeeaa"><span style="color:#112233">Cell</span></td></tr></table>');
+ const saved=await page.evaluate(()=> (window as any).tinymce.get('editContent').getContent());
+ for(const value of ['text-align: right','padding-left: 40px','line-height: 1.8','list-style-type: upper-roman','vertical-align: middle','padding: 12px','border: 2px dashed #112233'])expect(saved).toContain(value);
+ const frame=await wiki.preview();
+ await expect(frame.locator('h2')).toHaveCSS('text-align','right');
+ await expect(frame.locator('p').filter({hasText:'Indented text'})).toHaveCSS('padding-left','40px');
+ await expect(frame.locator('ol')).toHaveCSS('list-style-type','upper-roman');
+ await expect(frame.locator('td')).toHaveCSS('padding','12px');
+ await expect(frame.locator('td')).toHaveCSS('background-color','rgb(255, 238, 170)');
+ await expect(frame.locator('td')).toHaveCSS('border-top-color','rgb(17, 34, 51)');
+ await expect(frame.locator('td span')).toHaveCSS('color','rgb(17, 34, 51)');
+ const formatted=frame.getByText('Formatted sample',{exact:true});
+ await expect(formatted).toHaveCSS('font-family',/Courier New/i);
+ await expect(formatted).toHaveCSS('font-size','24px');
+ await expect(formatted).toHaveCSS('color','rgb(17, 34, 51)');
+ await expect(formatted).toHaveCSS('background-color','rgb(255, 238, 170)');
+});

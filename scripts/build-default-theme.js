@@ -83,7 +83,8 @@ function build() {
   for (const [source, target] of generatedFiles) {
     const destination = path.join(generatedRoot, ...target.split('/'));
     fs.mkdirSync(path.dirname(destination), { recursive: true });
-    const content = fs.readFileSync(path.join(themeRoot, ...source.split('/')), 'utf8');
+    let content = fs.readFileSync(path.join(themeRoot, ...source.split('/')), 'utf8');
+    if (source === 'public/view.css') content += '\n' + fs.readFileSync(path.join(themeRoot, 'public/document.css'), 'utf8');
     fs.writeFileSync(destination, source.endsWith('.css') ? updateFontUrls(content) : content);
   }
   esbuild.buildSync({

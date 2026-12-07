@@ -203,6 +203,20 @@ export default function Wiki() {
     if (!content.current || !page) return;
     let disposed = false;
     const root = content.current;
+    // Enhancers add controls and replace source nodes. Rebuild from the saved
+    // document before changing language instead of enhancing generated UI twice.
+    root.innerHTML = html;
+    root.querySelectorAll('.wiki-code-tabs').forEach(group => {
+      if (group.querySelector(':scope > .wiki-code-file') && !group.closest('.wiki-code-group'))
+        group.classList.replace('wiki-code-tabs','wiki-code-group');
+    });
+    root.querySelectorAll<HTMLElement>('p,h1,h2,h3,h4,h5,h6,ul,ol').forEach(node => {
+      const indent = node.style.paddingLeft;
+      if (/^(?:0|40|80|120|160|200|240|280|320)px$/.test(indent)) {
+        node.classList.add('wiki-indented');
+        node.style.setProperty('--wiki-indent', indent);
+      }
+    });
     root.querySelectorAll('table').forEach(table => {
       if (table.parentElement?.classList.contains('table-scroll')) return;
       const wrapper = document.createElement('div');
@@ -265,16 +279,22 @@ export default function Wiki() {
       const highlight = async () => {
         await script("/vendor/prism/prism.js");
         if (!disposed) (window as any).Prism?.highlightAllUnder(root);
+        return (window as any).Prism;
       };
       const dispose = (window as any).TxWikiBlocks?.enhance(root, {
         t: (es: string, en: string) => t(en || es),
         space,
+        language: lang,
+        publicContent: true,
+        request: api,
+        assetUrl,
         pageHref: (p: any) => pageUrl(space, p.slug),
         highlight,
         codeBlock: (window as any).TxWikiEditorConfig?.codeBlock,
       });
       if (typeof dispose === "function") cleanups.push(dispose);
       root.querySelectorAll("pre").forEach((pre) => {
+        if (pre.closest('.wiki-code-group') || pre.matches('[data-diagram]')) return;
         const existing = pre.querySelector<HTMLButtonElement>("[data-copy-document-code]");
         const button = existing || document.createElement("button");
         button.type = "button";
@@ -282,15 +302,17 @@ export default function Wiki() {
         button.className = "document-copy";
         button.textContent = t("Copy");
         button.setAttribute("aria-label", t("Copy code"));
-        button.onclick = () =>
+        button.onclick = () => {
+          const source = (pre.querySelector('code') || pre).cloneNode(true) as HTMLElement;
+          source.querySelectorAll('button,[data-wiki-ui]').forEach(control => control.remove());
           navigator.clipboard
-            ?.writeText(
-              pre.querySelector("code")?.textContent || pre.textContent || "",
-            )
+            ?.writeText(source.textContent || "")
             .then(() => notify(t("Copied")))
             .catch(() => notify(t("Could not copy the code."), true));
+        };
         pre.append(button);
       });
+      if (root.querySelector('pre code,.wiki-code-group')) await highlight();
     })().catch((e) => {
       if (!disposed) notify(e.message, true);
     });
@@ -304,6 +326,7 @@ export default function Wiki() {
     const node = document.getElementById(id);
     for (let p = node?.parentElement; p; p = p.parentElement) {
       if (p.tagName === "DETAILS") (p as HTMLDetailsElement).open = true;
+      (p as any).wikiActivate?.();
     }
     node?.scrollIntoView({
       block: "start",
@@ -511,7 +534,10 @@ export default function Wiki() {
                   dangerouslySetInnerHTML={{ __html: html }}
                 />
                 {!Number(page.is_wip) && (
-                  <section className="feedback" aria-label={t("Page feedback")}>
+                  <section
+                    className={`feedback${previous || next ? "" : " feedback-without-nav"}`}
+                    aria-label={t("Page feedback")}
+                  >
                     <span>{t("Was this page helpful?")}</span>
                     <div className="flex gap-2">
                       {[

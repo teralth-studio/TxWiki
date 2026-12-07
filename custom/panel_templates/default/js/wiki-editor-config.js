@@ -11,10 +11,13 @@ window.TxWikiEditorConfig = Object.freeze({
   font_family_formats:
     'Arial=Arial;Courier New=Courier New;Georgia=Georgia;Lucida Sans Unicode=Lucida Sans Unicode;Tahoma=Tahoma;Times New Roman=Times New Roman;Trebuchet MS=Trebuchet MS;Verdana=Verdana',
   valid_elements:
-    'a[href|target|rel|class],address,article,aside,b,strong,blockquote[class],br,caption,code[class],del,details[class|open],div[class|style],em,figcaption,figure[class],h1,h2,h3,h4,h5,h6,hr,i[class],img[src|alt|title|width|height|loading],li,ol,p[style],pre[class],s,small,span[class|style|data-language],sub,summary,sup,table,tbody,td[colspan|rowspan],th[colspan|rowspan|scope],thead,tfoot,tr,u,ul,input[type|checked|disabled],iframe[src|title|loading|allowfullscreen]',
+    'a[href|target|rel|class],address,article,aside,b,strong,blockquote[class],br,caption,code[class],del,details[class|open],div[class|style],em,figcaption,figure[class],h1[style],h2[style],h3[style],h4[style],h5[style],h6[style],hr,i[class],img[src|alt|title|width|height|loading],li,ol[style|start],p[style],pre[class],s,small,span[class|style|data-language],sub,summary,sup,table[style],tbody,td[colspan|rowspan|style],th[colspan|rowspan|scope|style],thead,tfoot,tr,u,ul[style],input[type|checked|disabled],iframe[src|title|loading|allowfullscreen]',
   valid_styles: {
     span: 'color background-color font-family font-style font-size',
-    p: 'text-align line-height',
+    ...Object.fromEntries(['p','h1','h2','h3','h4','h5','h6'].map(tag => [tag, 'text-align line-height padding-left'])),
+    ...Object.fromEntries(['ul','ol'].map(tag => [tag, 'list-style-type padding-left'])),
+    ...Object.fromEntries(['td','th'].map(tag => [tag, 'text-align vertical-align background-color border border-color border-style border-width padding'])),
+    table: 'width border-collapse border border-color border-style border-width',
     div: 'text-align width max-width',
   },
   iframe: { allowedDomains: ['www.youtube-nocookie.com'] },

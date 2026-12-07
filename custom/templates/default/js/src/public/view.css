@@ -55,6 +55,7 @@ body[data-tx-frontend] .search-result p { font-size: 12px; color: var(--muted-fo
 body[data-tx-frontend] .author-pill { text-decoration: none; }
 body[data-tx-frontend] .tag { cursor: pointer; }
 body[data-tx-frontend] .feedback { flex-wrap: wrap; gap: 14px; }
+body[data-tx-frontend] .feedback-without-nav { margin-bottom: 42px; }
 body[data-tx-frontend] .feedback button[aria-pressed=true] { border-color: var(--ring); background: var(--accent); }
 body[data-tx-frontend] .support-card[style] :is(h4,p) { color: inherit; }
 body[data-tx-frontend] .document-content :is(.wiki-tabs,.wiki-code-group,.wiki-api,.wiki-faq,details,.wiki-page-embed,.wiki-iframe,.wiki-file-tree) { margin-block: 24px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--card); }
@@ -86,7 +87,7 @@ body[data-tx-frontend] .document-content .wiki-before-after { position: relative
 body[data-tx-frontend] .document-content .wiki-before-after img:nth-of-type(2) { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--wiki-compare,50%)); }
 body[data-tx-frontend] .wiki-lightbox { max-width: 94vw; max-height: 94dvh; padding: 20px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); border-radius: 6px; }
 body[data-tx-frontend] .wiki-lightbox img { max-width: 85vw; max-height: 75dvh; object-fit: contain; }
-body[data-tx-frontend] .document-content .wiki-variables { display: none; }
+body[data-tx-frontend] .document-content .wiki-variables { display: block; }
 body[data-tx-frontend] .document-content :is(.wiki-diagram-surface,.wiki-math-render) { overflow: auto; max-width: 100%; }
 body[data-tx-frontend] .search-result.highlighted { background: var(--accent); }
 @media(min-width:768px) and (max-width:1199px) {

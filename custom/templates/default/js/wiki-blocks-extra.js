@@ -1,13 +1,13 @@
 (() => {
   'use strict';
   const libraries = {};
-  const load = (name) =>
+  const load = (name, assetUrl) =>
     (libraries[name] ||= new Promise((resolve, reject) => {
       const globals = { math: 'TxWikiMath', diagram: 'TxWikiDiagram' };
       if (window[globals[name]]) return resolve(window[globals[name]]);
       const script = document.createElement('script'),
         url = '/vendor/wiki/' + name + '.min.js';
-      script.src = typeof localAssetUrl === 'function' ? localAssetUrl(url) : url;
+      script.src = assetUrl ? assetUrl(url) : typeof localAssetUrl === 'function' ? localAssetUrl(url) : url;
       script.onload = () => resolve(window[globals[name]]);
       script.onerror = () => {
         delete libraries[name];
@@ -198,7 +198,7 @@
           return;
         const copyButton = button(t('Copiar', 'Copy'), () => copy(text(node)));
         copyButton.classList.add('wiki-copy-block');
-        (node.tagName === 'DETAILS' ? node.querySelector('summary') || node : node).append(copyButton);
+        (node.tagName === 'DETAILS' && !options.publicContent ? node.querySelector('summary') || node : node).append(copyButton);
       });
     const groups = [...root.querySelectorAll('.wiki-tabs')],
       syncs = new Map();
@@ -286,15 +286,17 @@
       node.tabIndex = 0;
       node.setAttribute('aria-describedby', tip.id);
       node.append(tip);
+      let pinned = false;
       const show = () => (tip.hidden = false),
-        hide = () => (tip.hidden = true);
+        hide = () => { pinned = false; tip.hidden = true; };
       on(node, 'mouseenter', show);
-      on(node, 'mouseleave', hide);
+      on(node, 'mouseleave', () => { if (!pinned) tip.hidden = true; });
       on(node, 'focus', show);
       on(node, 'blur', hide);
-      on(node, 'click', () => (tip.hidden = !tip.hidden));
+      on(node, 'click', () => { pinned = !pinned; tip.hidden = !pinned; });
       on(node, 'keydown', (event) => {
         if (event.key === 'Escape') hide();
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pinned = !pinned; tip.hidden = !pinned; }
       });
     });
     root.querySelectorAll('[data-spoiler]').forEach((node) => {
@@ -309,7 +311,7 @@
       control.setAttribute('aria-expanded', 'false');
       node.append(control, content);
     });
-    root.querySelectorAll('[data-reader-tasks]').forEach((list, index) => {
+    root.querySelectorAll('[data-reader-tasks],.wiki-reader-tasks').forEach((list, index) => {
       const key = pageKey + ':tasks:' + (list.id || index),
         saved = recall(key),
         inputs = [...list.querySelectorAll('input[type="checkbox"]')];
@@ -373,7 +375,7 @@
       const source = node.textContent;
       node.dataset.wikiSource = source;
       node.setAttribute('aria-label', source);
-      load('math')
+      load('math', options.assetUrl)
         .then((runtime) => {
           if (!alive || !node.isConnected) return;
           try {
@@ -388,7 +390,7 @@
             const link = doc.createElement('link');
             link.rel = 'stylesheet';
             link.href =
-              typeof localAssetUrl === 'function'
+              options.assetUrl ? options.assetUrl('/vendor/wiki/katex.min.css') : typeof localAssetUrl === 'function'
                 ? localAssetUrl('/vendor/wiki/katex.min.css')
                 : '/vendor/wiki/katex.min.css';
             if (!scope.querySelector('link[href="' + link.getAttribute('href') + '"]'))
@@ -423,11 +425,11 @@
       const render = async () => {
         const current = ++stamp;
         try {
-          const runtime = await load('diagram'),
+          const runtime = await load('diagram', options.assetUrl),
             svg =
               node.dataset.diagram === 'plantuml'
                 ? runtime.sanitizeSVG(
-                    (await api('/api/diagram/plantuml', { method: 'POST', body: JSON.stringify({ source }) }))
+                    (await (options.request || api)('/api/diagram/plantuml', { method: 'POST', body: JSON.stringify({ source }) }))
                       .svg,
                     node.dataset.title,
                     node.dataset.description,
@@ -590,22 +592,24 @@
       node.querySelectorAll('[data-hotspot-x]').forEach((point, index) => {
         const explanation = point.textContent;
         point.textContent = '';
-        const control = button(String(index + 1), () => (tip.hidden = !tip.hidden)),
+        let pinned = false;
+        const control = button(String(index + 1), () => { pinned = !pinned; tip.hidden = !pinned; control.setAttribute('aria-expanded',String(pinned)); }),
           tip = ui('span', 'wiki-hotspot-tip');
         tip.textContent = explanation;
         tip.hidden = true;
         tip.id = 'wiki-point-' + index + '-' + Math.random().toString(36).slice(2);
         control.setAttribute('aria-label', t('Punto', 'Point') + ' ' + (index + 1));
         control.setAttribute('aria-describedby', tip.id);
+        control.setAttribute('aria-expanded', 'false');
         point.style.left = Math.max(0, Math.min(100, Number(point.dataset.hotspotX))) + '%';
         point.style.top = Math.max(0, Math.min(100, Number(point.dataset.hotspotY))) + '%';
         point.append(control, tip);
         on(control, 'focus', () => (tip.hidden = false));
         on(control, 'mouseenter', () => (tip.hidden = false));
-        on(control, 'mouseleave', () => (tip.hidden = true));
-        on(control, 'blur', () => (tip.hidden = true));
+        on(control, 'mouseleave', () => { if (!pinned) tip.hidden = true; });
+        on(control, 'blur', () => { pinned = false; tip.hidden = true; control.setAttribute('aria-expanded','false'); });
         on(control, 'keydown', (event) => {
-          if (event.key === 'Escape') tip.hidden = true;
+          if (event.key === 'Escape') { pinned = false; tip.hidden = true; control.setAttribute('aria-expanded','false'); }
         });
       });
     });
@@ -687,7 +691,7 @@
       control.textContent = '';
       control.setAttribute('aria-label', t('Copiar enlace del bloque', 'Copy block link'));
       if (node.tagName === 'IMG') node.after(control);
-      else if (node.tagName === 'DETAILS') (node.querySelector('summary') || node).append(control);
+      else if (node.tagName === 'DETAILS') (options.publicContent ? node : node.querySelector('summary') || node).append(control);
       else node.append(control);
     }
     const reveal = () => {
