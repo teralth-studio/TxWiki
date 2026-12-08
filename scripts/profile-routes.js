@@ -216,7 +216,7 @@ function registerProfileRoutes(app, deps) {
   app.get('/auth/oauth/:provider/callback', noStore, (req, res) => {
     if (!Object.hasOwn(providers, req.params.provider)) return res.sendStatus(404);
     // Load a same-origin document before completion so Strict session cookies remain protected.
-    res.set('Referrer-Policy', 'no-referrer').type('html').send('<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Completing sign-in</title><link rel="stylesheet" href="/errors.css"><script src="/oauth-complete.js" defer></script></head><body><main class="tx-error-screen" role="status">Completing sign-in…</main></body></html>');
+    res.set('Referrer-Policy', 'no-referrer').type('html').send(require('./public-frontend').wikiDocument());
   });
   app.get('/auth/oauth/:provider/finish', limiter, noStore, wrap(async (req, res) => {
     res.set('Referrer-Policy', 'no-referrer');

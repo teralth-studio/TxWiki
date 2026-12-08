@@ -2,7 +2,6 @@ const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'node:path';
-import { delaySweetAlertDidOpen } from './helpers/sweetalert.js';
 
 let server, origin;
 const image = '/media/abcdefghijklmnop.webp';
@@ -18,7 +17,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => { if (server) await new Promise(resolve => server.close(resolve)); });
 
 for (const theme of ['light', 'dark']) test(`categories create and edit preserve translations and all three brand modes in ${theme}`, async ({ page }) => {
-  await delaySweetAlertDidOpen(page);
   await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
   const categories = [], requests = [];
   let rejectParent = false;
@@ -42,11 +40,14 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
   });
   await page.goto(origin + '/admin/categories');
   await page.getByRole('button', { name: 'Add category', exact: true }).click();
-  const dialog = page.locator('.tx-dialog');
+  const editor = page.locator('.admin-inline-editor');
+  const picker = page.locator('.tx-dialog');
+  await expect(page.locator('#categoryRows')).toBeHidden();
+  await expect(picker).toHaveCount(0);
   const checkParentLayout = async () => {
-    await expect(dialog.locator('.brand-fields')).toBeVisible();
-    await expect(dialog.locator('#categoryParent')).toBeVisible();
-    const { brand, parent, expanded } = await dialog.evaluate(element => {
+    await expect(editor.locator('.brand-fields')).toBeVisible();
+    await expect(editor.locator('#categoryParent')).toBeVisible();
+    const { brand, parent, expanded } = await editor.evaluate(element => {
       const bounds = selector => element.querySelector(selector).getBoundingClientRect().toJSON();
       return { brand: bounds('.brand-fields'), parent: bounds('#categoryParent'), expanded: bounds('.category-open-default') };
     });
@@ -56,21 +57,21 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
     expect(expanded.y).toBeGreaterThanOrEqual(parent.y + parent.height);
   };
   await checkParentLayout();
-  await page.screenshot({ path: test.info().outputPath('category-dialog.png') });
-  await expect(dialog.locator('.dialog-footer')).toContainText('Cancel');
-  await expect(dialog.locator('.dialog-footer')).toContainText('Create category');
+  await page.screenshot({ path: test.info().outputPath('category-editor.png') });
+  await expect(editor.locator('.admin-inline-actions')).toContainText('Cancel');
+  await expect(editor.locator('.admin-inline-actions')).toContainText('Create category');
   await page.locator('#newCategoryName').fill('Guide');
-  await dialog.locator('.dialog-confirm').click();
-  await expect(dialog.locator('.dialog-validation')).toContainText('every active language');
+  await editor.locator('button[type=submit]').click();
+  await expect(editor.locator('[role=alert]')).toContainText('every active language');
   await page.locator('#newCategoryLanguage').selectOption('es');
   await page.locator('#newCategoryName').fill('Guía');
   await page.locator('#newCategoryLanguage').selectOption('en');
   await expect(page.locator('#newCategoryName')).toHaveValue('Guide');
   await page.locator('#categoryBrandMode').selectOption('none');
-  await expect(dialog.locator('[data-brand-disabled]')).toBeDisabled();
-  await expect(dialog.locator('[data-brand-preview]')).toBeHidden();
-  await dialog.locator('.dialog-confirm').click();
-  await expect(dialog).toBeHidden();
+  await expect(editor.locator('[data-brand-disabled]')).toBeDisabled();
+  await expect(editor.locator('[data-brand-preview]')).toBeHidden();
+  await editor.locator('button[type=submit]').click();
+  await expect(editor).toBeHidden();
   expect(categories[0]).toMatchObject({ names: { en: 'Guide', es: 'Guía' }, icon: 'none' });
 
   await page.locator('.edit-category').click();
@@ -80,37 +81,35 @@ for (const theme of ['light', 'dark']) test(`categories create and edit preserve
   await page.locator('#newCategoryLanguage').selectOption('es');
   await expect(page.locator('#newCategoryName')).toHaveValue('Guía');
   await page.locator('#categoryBrandMode').selectOption('icon');
-  const dialogBackground = await dialog.evaluate(element => getComputedStyle(element).backgroundColor);
-  await dialog.locator('[data-brand-pick]').click();
-  await expect(dialog.getByRole('heading', { name: 'Choose icon', exact: true })).toBeVisible();
-  await expect(dialog).toHaveCSS('background-color', dialogBackground);
-  await dialog.locator('.dialog-cancel').click();
+  await editor.locator('[data-brand-pick]').click();
+  await expect(picker.getByRole('heading', { name: 'Choose icon', exact: true })).toBeVisible();
+  await picker.locator('.dialog-cancel').click();
   await expect(page.locator('#newCategoryName')).toHaveValue('Guía');
-  await dialog.locator('[data-brand-pick]').click();
-  await dialog.locator('[data-icon-name="book"]').click();
-  await expect(dialog.getByRole('heading', { name: 'Edit category', exact: true })).toBeVisible();
+  await editor.locator('[data-brand-pick]').click();
+  await picker.locator('[data-icon-name="book"]').click();
+  await expect(editor.getByRole('heading', { name: 'Edit category', exact: true })).toBeVisible();
   await expect(page.locator('#newCategoryName')).toHaveValue('Guía');
-  await expect(dialog.locator('[data-brand-preview] .fa-book')).toBeVisible();
+  await expect(editor.locator('[data-brand-preview] .fa-book')).toBeVisible();
   rejectParent = true;
-  await dialog.locator('.dialog-confirm').click();
-  await expect(dialog.locator('.dialog-validation')).toContainText('The request could not be completed.');
+  await editor.locator('button[type=submit]').click();
+  await expect(editor.locator('[role=alert]')).toContainText('The request could not be completed.');
   rejectParent = false;
-  await dialog.locator('.dialog-confirm').click();
-  await expect(dialog).toBeHidden();
+  await editor.locator('button[type=submit]').click();
+  await expect(editor).toBeHidden();
   expect(categories[0].icon).toBe('fa-solid fa-book');
 
   await page.locator('.edit-category').click();
   await page.locator('#categoryBrandMode').selectOption('image');
-  await dialog.locator('[data-brand-file]').setInputFiles({ name: 'category.png', mimeType: 'image/png', buffer: pixel });
-  await expect(dialog.locator('[data-brand-preview] img')).toHaveAttribute('src', image);
-  await dialog.locator('.dialog-confirm').click();
-  await expect(dialog).toBeHidden();
+  await editor.locator('[data-brand-file]').setInputFiles({ name: 'category.png', mimeType: 'image/png', buffer: pixel });
+  await expect(editor.locator('[data-brand-preview] img')).toHaveAttribute('src', image);
+  await editor.locator('button[type=submit]').click();
+  await expect(editor).toBeHidden();
   expect(categories[0].icon).toBe(image);
   await expect(page.locator('.category-row img')).toHaveAttribute('src', image);
   await page.locator('.edit-category').click();
   await expect(page.locator('#categoryBrandMode')).toHaveValue('image');
-  await expect(dialog.locator('[data-brand-preview] img')).toHaveAttribute('src', image);
-  await dialog.locator('.dialog-cancel').click();
+  await expect(editor.locator('[data-brand-preview] img')).toHaveAttribute('src', image);
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(requests).not.toContain('/api/pages');
   expect(requests).not.toContain('/api/admin/pages');
 });

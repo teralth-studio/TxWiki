@@ -44,20 +44,14 @@ test('prepared assets negotiate compression, retain validators across encodings,
   assert.equal(plain.headers['content-encoding'], undefined);
   assert.deepEqual(plain.body, identity.body);
   const html = (await request('/')).body.toString();
-  const versionedCss = '/public/shared/migration-ui-' + html.match(/data-asset-revision="([a-f0-9]{16})"/)?.[1] + '.css';
+  const versionedCss = html.match(/href="(\/wiki-assets\/index-[\w-]+\.css)"/)?.[1];
   assert.ok(versionedCss, 'CSS must use a new filename after an asset revision');
   const currentCss = await request(versionedCss);
   assert.equal(currentCss.status, 200);
   assert.match(currentCss.headers['cache-control'], /immutable/);
-  assert.match(currentCss.body.toString(), /body\[data-tx-frontend\]/);
-  const staleCss = await request('/public/shared/migration-ui-0000000000000000.css');
-  assert.equal(staleCss.status, 200);
-  assert.match(staleCss.headers['cache-control'], /no-store/);
-  assert.deepEqual(staleCss.body, currentCss.body);
-  assert.doesNotMatch(html, /(?:src|href)=["']\/(?:error-screen\.js|errors\.css)/);
-  const template = fs.readFileSync(require('../../scripts/project-layout').publicFile('index.html'), 'utf8');
-  assert.doesNotMatch(template, /(?:src|href)=["']\/(?:error-screen\.js|errors\.css)/);
-  assert.match(html, /src=["']\/app-[a-f0-9]{16}\.js/);
+  assert.match(currentCss.body.toString(), /\.tx-prose/);
+  assert.equal((await request('/wiki-assets/index-00000000.css')).status, 404);
+  assert.match(html, /src="\/wiki-assets\/index-[\w-]+\.js"/);
 });
 
 const source = fs.readFileSync(require.resolve('../../server.js'), 'utf8').replace(/\r\n/g, '\n');

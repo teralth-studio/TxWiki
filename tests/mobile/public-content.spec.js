@@ -1,1 +1,2 @@
-import '../public-content.spec.js';
+import { registerPublicContentTests } from '../helpers/public-content-browser.js';
+registerPublicContentTests();

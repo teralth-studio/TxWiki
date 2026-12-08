@@ -1,43 +1,29 @@
 import { test, expect } from '@playwright/test';
 import express from 'express';
-import { createRequire } from 'node:module';
-import path from 'node:path';
+import { publicScripts } from '../scripts/public-scripts.js';
+import { wikiDocument, isWikiAsset } from '../scripts/public-frontend.js';
+import { createUpdateMaintenance } from '../scripts/updates/update-maintenance.js';
 
-const require = createRequire(path.join(process.cwd(), 'playwright.config.js'));
-const { publicScripts } = require(path.join(process.cwd(), 'scripts', 'public-scripts.js'));
-let server;
-let origin;
-
-test.beforeAll(async () => {
+test('maintenance screen uses the new design and updates progress through the existing API', async ({ page }) => {
   const app = express();
+  const maintenance = createUpdateMaintenance({ page: wikiDocument('maintenance'), publicAsset: isWikiAsset });
+  maintenance.set('preparing', 1);
+  app.use(maintenance.middleware);
   app.use(publicScripts);
-  app.get('/', (req, res) => res.send('<!doctype html><html><body></body></html>'));
-  await new Promise((resolve) => {
-    server = app.listen(0, '127.0.0.1', resolve);
-  });
-  origin = `http://127.0.0.1:${server.address().port}`;
-});
-
-test.afterAll(async () => {
-  await new Promise((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-  });
-});
-
-test('maintenance screen initializes and updates progress', async ({ page }) => {
-  await page.goto(origin);
-  await page.addScriptTag({ url: `${origin}/maintenance.js` });
-  await expect
-    .poll(() => page.evaluate(() => typeof window.TeralthMaintenance?.enter))
-    .toBe('function');
-  await page.evaluate(() => window.TeralthMaintenance.enter());
-  await expect(page.locator('#maintenancePercent')).toHaveText('0%');
-  await expect(page.locator('#maintenanceStage')).toHaveText('Preparing the environment…');
-  await expect(page.locator('.maintenance-phases li')).toHaveCount(4);
-  await page.evaluate(() =>
-    window.TeralthMaintenance.setProgress(56, 'staging', 'installation', 34),
-  );
-  await expect(page.locator('#maintenancePercent')).toHaveText('56%');
-  await expect(page.locator('#maintenanceCurrentPhase')).toHaveText('Installation');
-  await expect(page.locator('#maintenanceCurrentPhaseBar')).toHaveAttribute('aria-valuenow', '34');
+  app.get('/api/updates/progress', maintenance.progress);
+  app.get('/', (_req, res) => res.send('Ready'));
+  const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  try {
+    const response = await page.goto(`http://127.0.0.1:${server.address().port}`);
+    expect(response.status()).toBe(503);
+    await expect(page.getByRole('heading', { name: /maintenance/i })).toBeVisible();
+    const progress = page.getByRole('progressbar');
+    await expect(progress).toHaveAttribute('value', '1');
+    maintenance.set('staging', 56, 34);
+    await expect(progress).toHaveAttribute('value', '56');
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    maintenance.clear();
+  }
 });

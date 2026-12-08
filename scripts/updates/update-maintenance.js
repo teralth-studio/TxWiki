@@ -1,6 +1,6 @@
 'use strict';
 
-function createUpdateMaintenance({ page, reopenDelay = 10000 }) {
+function createUpdateMaintenance({ page, reopenDelay = 10000, publicAsset = () => false }) {
   const state = {
     active: false,
     progress: 0,
@@ -64,7 +64,7 @@ function createUpdateMaintenance({ page, reopenDelay = 10000 }) {
     if (!state.active) return next();
     if (
       (req.method === 'GET' && req.path === '/api/updates/progress') ||
-      (['GET', 'HEAD'].includes(req.method) && ['/maintenance.js', '/maintenance.css', '/buttons.css'].includes(req.path))
+      (['GET', 'HEAD'].includes(req.method) && publicAsset(req.path))
     )
       return next();
     return res

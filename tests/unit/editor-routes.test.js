@@ -22,11 +22,16 @@ test('editor conversions and page writes are rate limited before expensive work'
     editorCapabilities: async () => ({ sourceCode: true, internalNotes: false }),
   });
   app.put('/api/admin/pages/example', (_req, res) => res.sendStatus(204));
+  app.post('/api/admin/pages/preview', (_req, res) => res.sendStatus(204));
   const server = await new Promise((resolve) => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
   });
   const origin = 'http://127.0.0.1:' + server.address().port;
   try {
+    for (let index = 0; index < 61; index++) {
+      const response = await fetch(origin + '/api/admin/pages/preview', { method: 'POST' });
+      assert.equal(response.status, 204);
+    }
     for (let index = 0; index < 30; index++)
       assert.equal(
         (

@@ -1370,5 +1370,10 @@
   "Administrator": "Administrator",
   "Author": "Author",
   "Moderator": "Moderator",
-  "Reader": "Reader"
+  "Reader": "Reader",
+  "Link copied successfully": "Link copied successfully",
+  "Content copied successfully": "Content copied successfully",
+  "Copied!": "Copied!",
+  "Create an account to join the documentation workspace.": "Create an account to join the documentation workspace.",
+  "Choose a new password to regain access to your account.": "Choose a new password to regain access to your account."
 }

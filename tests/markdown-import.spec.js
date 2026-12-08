@@ -75,6 +75,8 @@ for (const mode of ['new', 'edit']) {
         const request = route.request();
         const endpoint = new URL(request.url()).pathname;
         let data = { ok: true };
+        if (endpoint === '/api/admin/pages/preview')
+          return route.fulfill({ json: { html: require('../scripts/editor-content').cleanContent(request.postDataJSON().html) } });
         if (endpoint === '/api/auth/me')
           data = {
             user: { id: 1, username: 'Admin', role: 'administrator', isPrimaryAdmin: true },
@@ -179,7 +181,7 @@ for (const mode of ['new', 'edit']) {
       await expect(page.locator('#editContent pre code')).toContainText(
         'const example = "<script>";',
       );
-      await expect(page.locator('#pageEditorOutlineLinks')).toContainText('Configuration');
+      await expect(page.locator('.wiki-editor-preview')).toContainText('Configuration');
       expect(await page.evaluate(() => !!window.mdExecuted)).toBe(false);
       await page.locator('#editLanguage').selectOption('es');
       await expect(page.locator('#editContent')).toContainText('Texto conservado');

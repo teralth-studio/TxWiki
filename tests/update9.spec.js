@@ -32,9 +32,27 @@ test.beforeEach(async({page})=>{
 });
 for(const width of [390,768,1440])for(const theme of ['light','dark']){
   test(`public navigation, tags and modal search work at ${width}px in ${theme}`,async({page})=>{
- await page.setViewportSize({width,height:900});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await page.goto(origin);await expect(page.locator('#article h1')).toHaveText('Home');await expect(page.locator('#accountLink img')).toHaveAttribute('src',new RegExp(avatar));await expect(page.locator('#themeToggle svg')).toBeVisible();
- await page.keyboard.press('ControlOrMeta+k');const popup=page.locator('#searchDialog');await expect(popup).toBeVisible();await expect(page.locator('#searchInput')).toBeFocused();await page.locator('#searchInput').fill('Home');await expect(page.locator('#searchSuggestions a')).toHaveCount(1);await page.getByRole('button',{name:'API',exact:true}).click();await expect(page.locator('#searchSuggestions')).toContainText('No results.');await page.getByRole('button',{name:'API',exact:true}).click();await expect(page.locator('#searchSuggestions a')).toHaveCount(1);const box=await popup.boundingBox();expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width);await page.keyboard.press('Escape');await expect(popup).toHaveCount(0);
- if(width<1200)await page.locator('.mobile-wiki-bar').getByRole('button',{name:'On this page',exact:true}).click();await page.locator('[data-article-tag=Guide]').click();await expect(popup).toBeVisible();await expect(page.locator('[data-search-tag=Guide]')).toHaveAttribute('aria-pressed','true');await page.locator('#searchInput').fill('Home');await expect(page.locator('#searchSuggestions a')).toHaveCount(1);await page.locator('#searchInput').press('Enter');await expect(page).toHaveURL(/\/home$/);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await page.goto(origin);
+    await expect(page.getByRole('article')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Account menu:/ }).locator('img')).toHaveAttribute('src', avatar);
+    await page.keyboard.press('Control+k');
+    const popup = page.getByRole('dialog'), field = popup.getByRole('combobox');
+    await expect(field).toBeFocused();
+    await field.fill('Home');
+    await expect(popup.getByRole('option')).toHaveCount(1);
+    await popup.getByRole('button', { name: 'API', exact: true }).click();
+    await expect(popup.getByRole('option')).toHaveCount(0);
+    await popup.getByRole('button', { name: 'API', exact: true }).click();
+    await expect(popup.getByRole('option')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    if (width < 1280) await page.locator('article summary').first().click();
+    const outline = width < 1280 ? page.getByRole('article') : page.getByTestId('wiki-outline-scroll');
+    await outline.getByRole('button', { name: /Guide/ }).click();
+    await expect(popup.getByRole('button', { name: 'Guide', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
  });
 }
 test('editor saves tags, drafts and WIP and can publish a saved draft',async({page})=>{
@@ -71,25 +89,25 @@ test('maintenance content supports separate languages in WIP settings',async({pa
 });
 test('WIP articles display maintenance content and hide article reactions',async({page})=>{
   await page.route('**/api/pages',route=>route.fulfill({json:{pages:[{id:1,slug:'home',titles:{en:'Home'}}],categories:[],homePageSlug:'home',page:{id:1,slug:'home',titles:{en:'Home'},content:{en:'<h1>Under maintenance</h1>'},is_wip:1,tags:[]},reactions:[]}}));
-  await page.goto(origin);await expect(page.locator('#article h1')).toHaveText('Under maintenance');await expect(page.locator('#reactions')).toBeHidden();
+  await page.goto(origin);await expect(page.getByRole('article').getByRole('heading', { name: 'Under maintenance' })).toBeVisible();await expect(page.getByRole('group', { name: 'Was this page helpful?' })).toHaveCount(0);
 });
 test('tags remain available on an article without headings or editing metadata',async({page})=>{
   await page.route('**/api/pages',route=>route.fulfill({json:{pages:[{id:1,slug:'home',titles:{en:'Home'}}],categories:[],homePageSlug:'home',page:{id:1,slug:'home',titles:{en:'Home'},content:{en:'<p>A plain article.</p>'},tags:['Guide']},reactions:[]}}));
-  await page.goto(origin);await expect(page.locator('.toc')).toBeVisible();await expect(page.locator('[data-article-tag="Guide"]')).toBeVisible();
+  await page.goto(origin);await expect(page.getByTestId('wiki-outline-scroll').getByRole('button', { name: /Guide/ })).toBeVisible();
 });
-test('search controls follow the selected interface language',async({page})=>{await page.addInitScript(()=>localStorage.setItem('wiki-language','es'));await page.goto(origin);await expect(page.locator('#article')).toBeVisible();await page.keyboard.press('ControlOrMeta+k');await expect(page.getByRole('dialog',{name:'Buscar documentación'})).toBeVisible();await page.getByRole('dialog').getByRole('button',{name:'Cerrar diálogo'}).click();await expect(page.getByRole('dialog')).toHaveCount(0);});
+test('search controls follow the selected interface language',async({page})=>{await page.addInitScript(()=>localStorage.setItem('wiki-language','es'));await page.goto(origin);await expect(page.getByRole('article')).toBeVisible();await page.keyboard.press('Control+k');await expect(page.getByRole('dialog',{name:'Buscar en la documentación'})).toBeVisible();await page.getByRole('dialog').getByRole('combobox').press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);});
 test('empty search does not select an article that is not displayed',async({page})=>{
-  await page.goto(origin);await expect(page.locator('#article')).toBeVisible();await page.keyboard.press('Control+k');await expect(page.locator('#searchSuggestions')).toContainText('Start typing to search.');await page.locator('#searchInput').press('Enter');await expect(page.locator('#searchDialog')).toBeVisible();await expect(page).toHaveURL(origin+'/');
+  await page.goto(origin);await expect(page.getByRole('article')).toBeVisible();await page.keyboard.press('Control+k');await expect(page.getByRole('dialog')).toContainText(/type to search|search by title/i);await page.getByRole('dialog').getByRole('combobox').press('Enter');await expect(page.getByRole('dialog')).toBeVisible();await expect(page).toHaveURL(origin+'/');
 });
 
 test('Enter waits for the current search response before opening its result',async({page})=>{
-  await page.goto(origin);await expect(page.locator('#article')).toBeVisible();await page.keyboard.press('Control+k');
+  await page.goto(origin);await expect(page.getByRole('article')).toBeVisible();await page.keyboard.press('Control+k');
   let release;
   await page.route('**/api/search?**',async route=>{if(new URL(route.request().url()).searchParams.get('q')!=='Home')return route.fulfill({json:{tags:[],results:[]}});await new Promise(resolve=>release=resolve);await route.fulfill({json:{tags:[],results:[{slug:'home',title:'Home',excerpt:'Documentation.'}]}});});
-  await page.locator('#searchInput').fill('Home');await page.locator('#searchInput').press('Enter');
-  try{await expect.poll(()=>typeof release).toBe('function');await expect(page.locator('#searchDialog')).toBeVisible();}
+  await page.getByRole('dialog').getByRole('combobox').fill('Home');await page.getByRole('dialog').getByRole('combobox').press('Enter');
+  try{await expect.poll(()=>typeof release).toBe('function');await expect(page.getByRole('dialog')).toBeVisible();}
   finally{release?.();}
-  await expect(page.locator('#searchDialog')).toBeHidden();await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByRole('dialog')).toBeHidden();await expect(page).toHaveURL(/\/home$/);
 });
 
 for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
@@ -115,12 +133,12 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     await page.locator('#editTags').fill('Preview tag');
     await page.locator('#addPageTag').click();
     await expect(page.locator('.tag-chip')).toContainText('Preview tag');
-    await page.getByRole('tab',{name:'Edit',exact:true}).click();await page.locator('#editContent').fill('Previewed content');
-    await page.locator('#pageLevelTabs').getByRole('tab',{name:'View',exact:true}).click();await expect(page.locator('.wiki-editor-preview')).toContainText('Previewed content');
-    await page.locator('#pageLevelTabs').getByRole('tab',{name:'Edit',exact:true}).click();
+    await page.locator('#editContent').fill('Previewed content');
+    await expect(page.locator('.wiki-editor-preview')).toContainText('Previewed content');
+
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
     if (width === 1440) {
-      await expect(page.locator('.admin-editor-outline')).toBeVisible();
+      await expect(page.locator('.wiki-live-reader')).toBeVisible();
     }
     await page.locator('#pageEditorSettingsPanel').scrollIntoViewIfNeeded();
     await page.screenshot({path:test.info().outputPath(`txwiki-update9-${width}-${theme}.png`),fullPage:true});
@@ -129,13 +147,27 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
 
 test('header link editor retains translated titles and supports optional icons', async ({page}) => {
   let saved;
+  const id = '11111111-1111-1111-1111-111111111111';
   await page.route('**/api/admin/header-links', route => {
-    if(route.request().method()==='GET')return route.fulfill({json:{links:[]}});
+    if(route.request().method()==='GET')return route.fulfill({json:{links:saved ? [{id,...saved}] : []}});
     saved=route.request().postDataJSON();
     return route.fulfill({json:{links:[{id:'11111111-1111-1111-1111-111111111111',...saved}]}});
   });
+  await page.route('**/api/admin/header-links/' + id, route => {
+    expect(route.request().method()).toBe('PUT');
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { links: [{id, ...saved}] } });
+  });
   await page.goto(origin+'/admin/header-links');
   await page.getByRole('button',{name:'Add link',exact:true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('#headerLinkRows')).toBeHidden();
+  await page.locator('#navigationTitle').fill('Discard this');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('#headerLinkRows')).toBeVisible();
+  expect(saved).toBeUndefined();
+  await page.getByRole('button',{name:'Add link',exact:true}).click();
+  await expect(page.locator('#navigationTitle')).toHaveValue('');
   await expect(page.locator('#navigationBrandMode option')).toHaveCount(2);
   await expect(page.locator('#navigationBrandMode')).toHaveValue('none');
   await page.locator('#navigationTitle').fill('Help');
@@ -145,14 +177,55 @@ test('header link editor retains translated titles and supports optional icons',
   await expect(page.locator('#navigationTitle')).toHaveValue('Help');
   await page.locator('#navigationBrandMode').selectOption('icon');
   await page.locator('#navigationBrandFields [data-brand-pick]').click();
-  await expect(page.locator('.brand-icon-grid button')).toHaveCount(20);
+  await expect(page.locator('#navigationBrandIconOptions button')).toHaveCount(20);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.locator('[data-icon-name="link"]').click();
   await page.locator('#navigationRoute').fill('https://example.test/help');
-  await page.locator('.dialog-confirm').click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('#headerLinkRows')).toContainText('Help');
   expect(saved.titles).toEqual({en:'Help',es:'Ayuda'});
   expect(saved.icon).toBe('fa-solid fa-link');
-await page.route('**/api/config',route=>route.fulfill({json:{site:{name:'Wiki'},spaces:[{slug:'main',name:'Documentation'}],languages:['en'],headerLinks:[{url:'https://example.test/help',titles:{en:'Help'},icon:'fa-solid fa-link',external:true}]}}));await page.goto(origin);const headerLink=page.locator('#headerLinks a').first();await expect(headerLink).toHaveText('Help');await expect(headerLink.locator('i')).toHaveClass('fa-solid fa-link');expect(await headerLink.evaluate(node=>parseFloat(getComputedStyle(node).columnGap))).toBeGreaterThanOrEqual(6);});
+  await page.getByRole('button', { name: 'Edit Help' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.locator('#navigationTitle').fill('Help center');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#headerLinkRows')).toContainText('Help center');
+  expect(saved.titles).toEqual({en:'Help center',es:'Ayuda'});
+await page.route('**/api/config',route=>route.fulfill({json:{site:{name:'Wiki'},spaces:[{slug:'main',name:'Documentation'}],languages:['en'],headerLinks:[{url:'https://example.test/help',titles:{en:'Help'},icon:'fa-solid fa-link',external:true}]}}));await page.goto(origin);const headerLink=page.getByRole('navigation',{name:'Site links'}).getByRole('link',{name:/Help/});await expect(headerLink).toContainText('Help');await expect(headerLink.locator('svg').first()).toBeVisible();await expect.poll(()=>headerLink.evaluate(node=>{
+  const icon=node.querySelector('svg');
+  const text=[...node.childNodes].find(child=>child.nodeType===Node.TEXT_NODE&&child.textContent.trim());
+  const range=document.createRange();range.selectNodeContents(text);
+  return range.getBoundingClientRect().left-icon.getBoundingClientRect().right;
+})).toBeGreaterThanOrEqual(5.5);});
+
+test('Navigation creates a content page with translated bodies', async ({page}) => {
+  let saved;
+  await page.route('**/api/admin/header-links', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { links: [] } });
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { links: [{
+      id: '11111111-1111-1111-1111-111111111111',
+      url: '/navigation/11111111-1111-1111-1111-111111111111',
+      ...saved,
+    }] } });
+  });
+  await page.goto(origin + '/admin/header-links');
+  await page.getByRole('button', { name: 'Add link', exact: true }).click();
+  await page.locator('#navigationTitle').fill('About');
+  await page.locator('#navigationType').selectOption('page');
+  await expect(page.locator('#navigationContentPane')).toHaveAttribute('aria-busy', 'false');
+  const body = page.locator('#navigationContent[contenteditable=true]');
+  await body.fill('About the company');
+  await page.locator('#navigationLanguage').selectOption('es');
+  await page.locator('#navigationTitle').fill('Acerca de');
+  await body.fill('Sobre la empresa');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#headerLinkRows')).toContainText('About');
+  expect(saved.type).toBe('page');
+  expect(saved.content.en).toContain('About the company');
+  expect(saved.content.es).toContain('Sobre la empresa');
+  await expect.poll(() => page.evaluate(() => Boolean(window.tinymce?.get('navigationContent')))).toBe(false);
+});
 
 test('installed updates paginate five at a time and keep the current version', async ({page})=>{
   await page.route('**/api/admin/updates*', route => {
@@ -188,7 +261,7 @@ test('space dialogs keep localized names and validate shared slugs', async ({pag
   await page.locator('#navigationRoute').fill('api guide');
   await expect(page.locator('#navigationRoute')).toHaveValue('api-guide');
   await page.locator('#navigationRoute').fill('bad/route');
-  await page.locator('.dialog-confirm').click();
+  await page.locator('.admin-inline-editor button[type=submit]').click();
   expect(saved).toBeUndefined();
   await page.locator('#navigationRoute').fill('api-guide');
   await page.locator('#navigationBrandMode').selectOption('icon');
@@ -200,17 +273,24 @@ test('space dialogs keep localized names and validate shared slugs', async ({pag
   await page.locator('#navigationBrandFields [data-brand-pick]').click();
   await page.locator('[data-icon-name="book"]').click();
   await expect(page.getByRole('heading',{name:'Add space',exact:true})).toBeVisible();
-  await page.locator('.dialog-confirm').click();
+  await page.locator('.admin-inline-editor button[type=submit]').click();
   await expect(page.locator('#spaceRows .navigation-row')).toHaveCount(2);
   expect(saved.titles).toEqual({en:'API guide',es:'Guía API'});
   expect(saved.icon).toBe('fa-solid fa-book');
   await page.goto(origin);
-  await page.locator('#spaceDropdownButton').click();
-  await expect(page.locator('#spaceDropdownMenu .space-dropdown-item')).toHaveCount(2);
-  await expect(page.locator('#spaceDropdownMenu small')).toHaveCount(0);
-  const trigger=await page.locator('#spaceDropdownButton').boundingBox();
-  const menu=await page.locator('#spaceDropdownMenu').boundingBox();
-  expect(menu.y-trigger.y-trigger.height).toBeLessThan(12);
+  const picker=page.getByRole('button',{name:/Switch space:/});
+  await expect(picker).toBeVisible();
+  await picker.click();
+  const spaceMenu = page.getByRole('menu');
+  await expect(spaceMenu.getByRole('menuitem', { name: /API guide/ })).toHaveAttribute('href','/api-guide');
+  await expect(spaceMenu.getByRole('menuitem', { name: /Browse spaces|Explore spaces/i })).toHaveAttribute('href','/spaces');
+  await expect(page.getByRole('menu').locator('small')).toHaveCount(0);
+  await expect.poll(()=>spaceMenu.evaluate(element=>{
+    const menu = element.getBoundingClientRect();
+    const trigger = document.querySelector('[data-testid="wiki-navigation-scroll"] button[aria-haspopup="menu"]')?.getBoundingClientRect();
+    if (!trigger) return Infinity;
+    return Math.abs(element.dataset.side === 'top' ? trigger.top - menu.bottom : menu.top - trigger.bottom);
+  })).toBeLessThan(12);
 });
 
 test('SMTP can be disabled without configuration and backup retention accepts zero',async({page})=>{

@@ -413,7 +413,6 @@ async function runUpdate({
   const phaseLabel = root.querySelector('#updateCurrentPhase');
   const phasePercent = root.querySelector('#updateCurrentPhasePercent');
   const errorBox = root.querySelector('.update-validation-error');
-  const standaloneUpdater = Boolean(document.querySelector('.standalone-updater-shell')?.isConnected);
   const stageLabels = {
     receiving: t('Preparando el paquete de actualización…', 'Preparing the update package…'),
     preparing: t('Preparando el entorno…', 'Preparing the environment…'),
@@ -515,33 +514,28 @@ async function runUpdate({
     if (!validated.token)
       throw new Error(t('El servidor no devolvió una autorización de instalación válida.', 'The server did not return a valid installation authorization.'));
     installationStarted = true;
-    if (standaloneUpdater) {
-      const pollUpdateProgress = async () => {
-        let hasSeenActiveUpdate = false;
-        while (document.body.contains(root)) {
-          try {
-            const status = await api('/api/updates/progress');
-            if (status.active) {
-              hasSeenActiveUpdate = true;
-              showProgress(status.progress, status.stage, status.phase, status.phaseProgress);
-            } else if (hasSeenActiveUpdate) {
-              window.location.assign('/admin/updates');
-              return;
-            }
-          } catch {
-            stage.textContent = t(
-              'Esperando que el servidor complete el reinicio…',
-              'Waiting for the server to finish restarting…',
-            );
+    const pollUpdateProgress = async () => {
+      let hasSeenActiveUpdate = false;
+      while (installationStarted && document.body.contains(root)) {
+        try {
+          const status = await api('/api/updates/progress');
+          if (status.active) {
+            hasSeenActiveUpdate = true;
+            showProgress(status.progress, status.stage, status.phase, status.phaseProgress);
+          } else if (hasSeenActiveUpdate) {
+            window.location.assign('/admin/updates');
+            return;
           }
-          await new Promise((resolve) => window.setTimeout(resolve, 600));
+        } catch {
+          stage.textContent = t(
+            'Esperando que el servidor complete el reinicio…',
+            'Waiting for the server to finish restarting…',
+          );
         }
-      };
-      pollUpdateProgress();
-    } else {
-      await loadMaintenanceAssets();
-      window.TeralthMaintenance.enter();
-    }
+        await new Promise((resolve) => window.setTimeout(resolve, 600));
+      }
+    };
+    pollUpdateProgress();
     await api('/api/admin/updates/install', {
       method: 'POST',
       body: JSON.stringify({ token: validated.token }),
@@ -550,21 +544,17 @@ async function runUpdate({
     validationPolling = false;
     await validationPoll;
     if (installationStarted) {
-      if (standaloneUpdater) {
-        showProgress(
-          Number(overallBar.getAttribute('aria-valuenow') || 0),
-          'failed',
-          updatePhases.find((phaseName) => root.querySelector(`[data-update-phase="${phaseName}"].is-active`)) ||
-            'preparation',
-          0,
-        );
-        errorBox.textContent = error.message;
-        errorBox.hidden = false;
-        button.disabled = false;
-      } else {
-        window.TeralthMaintenance.setProgress(0, 'failed');
-        window.setTimeout(() => window.location.reload(), 11000);
-      }
+      installationStarted = false;
+      showProgress(
+        Number(overallBar.getAttribute('aria-valuenow') || 0),
+        'failed',
+        updatePhases.find((phaseName) => root.querySelector(`[data-update-phase="${phaseName}"].is-active`)) ||
+          'preparation',
+        0,
+      );
+      errorBox.textContent = error.message;
+      errorBox.hidden = false;
+      button.disabled = false;
     } else {
       showProgress(
         Number(overallBar.getAttribute('aria-valuenow') || 0),
@@ -579,30 +569,6 @@ async function runUpdate({
       if (error.status >= 500) showError(root, error);
     }
   }
-}
-
-function loadMaintenanceAssets() {
-  const styles = document.querySelector('link[data-maintenance-style]')
-    ? Promise.resolve()
-    : new Promise((resolve, reject) => {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = '/maintenance.css';
-        link.dataset.maintenanceStyle = 'true';
-        link.onload = resolve;
-        link.onerror = () => reject(new Error('The maintenance screen could not be loaded.'));
-        document.head.append(link);
-      });
-  const script = window.TeralthMaintenance
-    ? Promise.resolve()
-    : new Promise((resolve, reject) => {
-        const element = document.createElement('script');
-        element.src = '/maintenance.js';
-        element.onload = resolve;
-        element.onerror = () => reject(new Error('The update progress display could not be loaded.'));
-        document.head.append(element);
-      });
-  return Promise.all([styles, script]);
 }
 
 function uploadPackage(form, csrf, onProgress) {

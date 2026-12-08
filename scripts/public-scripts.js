@@ -8,23 +8,19 @@ const { minify } = require('html-minifier-terser');
 const lightningcss = require('lightningcss');
 const { prismBundle } = require('./prism-bundle');
 const { publicFile } = require('./project-layout');
+const { withBootSkeleton } = require('./site/first-paint');
 
-const publicRoot = path.join(__dirname, '..', 'custom', 'templates', 'default', 'public');
+const panelRoot = path.join(__dirname, '..', 'custom', 'panel_templates', 'default', 'public');
+const { isWikiAsset, serveWikiAsset, wikiDocument } = require('./public-frontend');
 const scripts = new Map([
   ['/legacy-app.js', 'legacy-app.js'],
   ['/legacy-shell.js', 'legacy-shell.js'],
   ['/account-auth.js', 'account-auth.js'],
-  ['/public/shared/frontend.js', path.join('public','shared','frontend.js')],
-  ['/public/view/wiki.js', path.join('public','view','wiki.js')],
   ['/error-screen.js', 'error-screen.js'],
-  ['/public/user_settings/profile-ui.js', path.join('public', 'user_settings', 'profile-ui.js')],
-  ['/public/profile/public-profile.js', path.join('public', 'profile', 'public-profile.js')],
-  ['/oauth-complete.js', 'oauth-complete.js'],
   ['/theme-bootstrap.js', 'theme-bootstrap.js'],
   ['/notifications.js', 'notifications.js'],
   ['/file-upload.js', 'file-upload.js'],
   ['/pagination.js', 'pagination.js'],
-  ['/app.js', 'app.js'],
   ['/dialog.js', 'dialog.js'],
   ['/wiki-editor.js', 'wiki-editor.js'],
   ['/wiki-editor-config.js', 'wiki-editor-config.js'],
@@ -36,36 +32,26 @@ const scripts = new Map([
   ['/vendor/bootstrap/bootstrap.min.js', path.join('vendor', 'bootstrap', 'bootstrap.min.js')],
   ['/vendor/react-toastify/react-toastify.min.js', path.join('vendor', 'react-toastify', 'react-toastify.min.js')],
   ['/admin-updates.js', 'admin-updates.js'],
-  ['/maintenance.js', 'maintenance.js'],
   ['/installer.js', 'installer.js'],
 ]);
 const documents = new Map([
   ['/index.html', 'index.html'],
   ['/installer.html', 'installer.html'],
   ['/already_installed.html', 'already_installed.html'],
-  ['/maintenance.html', 'maintenance.html'],
-  ...['wiki', 'profile', 'settings', 'login', 'register', 'reset', 'verify', '2fa', 'admin'].map(name => ['/' + name + '.html', name + '.html']),
+  ['/admin.html', 'admin.html'],
 ]);
 const styles = new Map([
   ['/buttons.css', 'buttons.css'],
   ['/errors.css', 'errors.css'],
   ['/styles.css', 'styles.css'],
-  ['/public/shared/public-ui.css', path.join('public', 'shared', 'public-ui.css')],
-  ['/public/shared/migration-ui.css', path.join('public', 'shared', 'migration-ui.css')],
-  ['/public/view/view.css', path.join('public', 'view', 'view.css')],
-  ['/public/profile/profile.css', path.join('public', 'profile', 'profile.css')],
-  ['/public/user_settings/user-settings.css', path.join('public', 'user_settings', 'user-settings.css')],
   ['/switches.css', 'switches.css'],
   ['/wiki-blocks.css', 'wiki-blocks.css'],
   ['/vendor/wiki/katex.min.css', path.join('vendor','wiki','katex.min.css')],
   ['/vendor/bootstrap/dialog.css', path.join('vendor', 'bootstrap', 'dialog.css')],
-  ['/maintenance.css', 'maintenance.css'],
   ['/installer.css', 'installer.css'],
+  ['/updater-page.css', 'updater-page.css'],
   ['/vendor/fontawesome/css/all.min.css', path.join('vendor', 'fontawesome', 'css', 'all.min.css')],
   ['/vendor/flyonui/flyonui.css', path.join('vendor', 'flyonui', 'flyonui.css')],
-  ['/assets/dist/css/output.css', path.join('assets', 'dist', 'css', 'output.css')],
-  ['/assets/dist/css/auth-pages.css', path.join('assets', 'dist', 'css', 'auth-pages.css')],
-  ['/assets/dist/css/auth-form-tweaks.css', path.join('assets', 'dist', 'css', 'auth-form-tweaks.css')],
   ['/assets/dist/css/tx-react-toastify.css', path.join('assets', 'dist', 'css', 'tx-react-toastify.css')],
 ]);
 for (const file of fs.readdirSync(path.dirname(publicFile(path.join('wiki-editor','plugins','common.js'))))) {
@@ -92,11 +78,6 @@ collectTinyAssets(path.dirname(publicFile('vendor/wiki/math.min.js')), 'vendor/w
 for(const [url]of tinyAssets)if(url.startsWith('/vendor/wiki/')&&url.endsWith('.min.js')){scripts.set(url,url.slice(1).split('/').join(path.sep));tinyAssets.delete(url);}
 const cache = new Map();
 const assetTransformVersion = 'first-party-js-obfuscation-v1';
-const frontendChunks = path.dirname(publicFile(path.join('public', 'shared', 'chunks', 'entry.js')));
-if (fs.existsSync(frontendChunks)) for (const name of fs.readdirSync(frontendChunks)) {
-  if (/^[A-Za-z0-9_-]+\.js$/.test(name))
-    scripts.set('/public/shared/chunks/' + name, path.join('public','shared','chunks',name));
-}
 const encodedAssets = new Map();
 const gzip = promisify(zlib.gzip);
 const brotli = promisify(zlib.brotliCompress);
@@ -150,22 +131,10 @@ async function sendAsset(req, res, body) {
 async function preparePublicAssets({ installer = false } = {}) {
   const files = installer
     ? [['installer.html', 'html'], ['already_installed.html', 'html'], ['installer.js', 'js'], ['installer.css', 'css']]
-    : [[documents.get('/index.html'), 'html'], [scripts.get('/app.js'), 'js'], ['dialog.js', 'js'], ['notifications.js', 'js'], ['file-upload.js', 'js'], ['pagination.js', 'js'], [scripts.get('/vendor/bootstrap/bootstrap.min.js'), 'js'], [scripts.get('/vendor/react-toastify/react-toastify.min.js'), 'js'], [styles.get('/vendor/bootstrap/dialog.css'), 'css'], ['styles.css', 'css'], ['switches.css', 'css'], ['error-screen.js', 'js'], ['errors.css', 'css'], [styles.get('/vendor/fontawesome/css/all.min.css'), 'css'], [styles.get('/assets/dist/css/tx-react-toastify.css'), 'css'], [styles.get('/vendor/flyonui/flyonui.css'), 'css'], [styles.get('/assets/dist/css/output.css'), 'css'], [styles.get('/assets/dist/css/auth-pages.css'), 'css'], [styles.get('/assets/dist/css/auth-form-tweaks.css'), 'css']];
-  if(!installer)files.push(
-    ['wiki-blocks.css','css'],
-    ['wiki-block-schema.js','js'],
-    ['wiki-editor-config.js','js'],
-    ['wiki-editor-settings.js','js'],
-    ['wiki-blocks-extra.js','js'],
-    ['wiki-blocks.js','js'],
-    [styles.get('/public/shared/migration-ui.css'), 'css'],
-    [scripts.get('/public/user_settings/profile-ui.js'), 'js'],
-    [scripts.get('/public/profile/public-profile.js'), 'js'],
-    [styles.get('/public/shared/public-ui.css'), 'css'],
-    [styles.get('/public/view/view.css'), 'css'],
-    [styles.get('/public/profile/profile.css'), 'css'],
-    [styles.get('/public/user_settings/user-settings.css'), 'css'],
-  );
+    : [['admin.html', 'html'], ['legacy-shell.js', 'js'], ['styles.css', 'css'],
+      ['dialog.js', 'js'], ['notifications.js', 'js'], ['file-upload.js', 'js'], ['pagination.js', 'js'],
+      ['wiki-blocks.css', 'css'], ['wiki-block-schema.js', 'js']];
+  if (!installer) wikiDocument();
   await Promise.all(files.map(async ([file, type]) => {
     const body = await compiledAsset(file, type);
     if (type !== 'html' && Buffer.byteLength(body) >= 1024)
@@ -237,8 +206,7 @@ async function compiledAsset(file, type) {
       if (
         file === path.join('vendor', 'yaml', 'yaml.min.js') ||
         file === path.join('vendor', 'react-toastify', 'react-toastify.min.js') ||
-        file.startsWith(path.join('vendor', 'wiki') + path.sep) ||
-        file === scripts.get('/public/shared/frontend.js')
+        file.startsWith(path.join('vendor', 'wiki') + path.sep)
       ) return source.toString('utf8');
       return obfuscateScript(source.toString('utf8'), !file.startsWith('vendor'));
     })();
@@ -251,29 +219,13 @@ async function compiledAsset(file, type) {
   return cache.get(key).compilation;
 }
 
-async function appScriptVersion() {
-  const sources = await Promise.all([scripts.get('/app.js'), 'error-screen.js'].map(file => fs.promises.readFile(publicFile(file))));
-  const hash = crypto.createHash('sha256');
-  hash.update(assetTransformVersion).update('\0');
-  for (const source of sources) hash.update(source).update('\0');
-  return hash.digest('hex').slice(0, 16);
-}
-
 function sendPublicHtml(file, transformHtml) {
   if (![...documents.values()].includes(file)) throw new Error('Unknown public HTML file');
   return async (req, res, next) => {
     try {
-      const route = req.path || '';
-      const template = file !== 'index.html' ? file
-        : /^\/admin(?:\/|$)/.test(route) ? 'admin.html'
-        : /^\/(?:settings|account)(?:\/|$)/.test(route) ? 'settings.html'
-        : /^\/(?:profile|user)(?:\/|$)/.test(route) ? 'profile.html'
-        : /^\/login(?:\/|$)/.test(route) ? 'login.html'
-        : /^\/register(?:\/|$)/.test(route) ? 'register.html'
-        : /^\/(?:reset|change-password)(?:\/|$)/.test(route) ? 'reset.html'
-        : /^\/verify(?:\/|$)/.test(route) ? 'verify.html'
-        : /^\/two-factor(?:-setup)?(?:\/|$)/.test(route) ? '2fa.html' : file;
-      let body = await compiledAsset(template, 'html');
+      const admin = file === 'admin.html' || file === 'index.html' && /^\/admin(?:\/|$)/.test(req.path || '');
+      const publicApp = file === 'index.html' && !admin;
+      let body = publicApp ? wikiDocument() : await compiledAsset(admin ? 'admin.html' : file, 'html');
       if (transformHtml) {
         const transformed = await transformHtml(body, req);
         if (typeof transformed === 'string') body = transformed;
@@ -283,19 +235,15 @@ function sendPublicHtml(file, transformHtml) {
             res.status(transformed.status);
         }
       }
-      if (file === 'index.html') {
-        const version = await appScriptVersion();
-        let replaced = false;
-        body = body.replace(/src=(['"])\/app\.js(?:\?[^'"]*)?\1/i, (_match, quote) => {
-          replaced = true;
-          return `src=${quote}/app-${version}.js${quote}`;
-        });
-        if (!replaced) throw new Error('The public page template is missing its app script.');
+      if (publicApp) {
+        res.set('Cache-Control', 'no-store');
+        return res.type('html').send(body);
       }
+      if (admin && !body.includes('standalone-updater-page')) body = withBootSkeleton(body, 'admin');
       const revision = await publicAssetRevision();
       body = body.replace(/<html\b/i, `<html data-asset-revision="${revision}"`);
       body = body.replace(/\b(src|href)=(['"])([^'"]+)\2/gi, (match, attribute, quote, url) => {
-        if (url === '/app.js' || (!scripts.has(url) && !styles.has(url))) return match;
+        if (!scripts.has(url) && !styles.has(url)) return match;
         return `${attribute}=${quote}${revisionPath(url, revision)}${quote}`;
       });
       res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -307,10 +255,12 @@ function sendPublicHtml(file, transformHtml) {
 }
 
 function sendStandaloneUpdaterHtml() {
-  return sendPublicHtml('maintenance.html', (html) => {
+  return sendPublicHtml('admin.html', (html) => {
+    html = html.replace(/<script[^>]+src=["']\/legacy-shell\.js["'][^>]*>\s*<\/script>/i, '');
     const assets =
       '<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">' +
       '<link rel="stylesheet" href="/styles.css">' +
+      '<link rel="stylesheet" href="/updater-page.css">' +
       '<link rel="stylesheet" href="/vendor/flyonui/flyonui.css">' +
       '<link rel="stylesheet" href="/assets/dist/css/tx-react-toastify.css">' +
       '<link rel="stylesheet" href="/vendor/bootstrap/dialog.css">' +
@@ -354,14 +304,14 @@ function publicScripts(req, res, next) {
     return res.sendStatus(400);
   }
   if (invalidStaticPath(pathname)) return next();
+  if (isWikiAsset(pathname)) return serveWikiAsset(req, res, next, pathname, sendAsset);
   const key = pathname.toLowerCase();
   if (tinyAssets.has(key)) {
     res.set('Cache-Control', 'public, max-age=31536000, immutable');
     return res.sendFile(tinyAssets.get(key));
   }
   const original = originalAssetPath(key);
-  // The established /app-<contenthash>.js route has its own content fingerprint.
-  if (original && original !== '/app.js') {
+  if (original) {
     return publicAssetRevision().then(revision => {
       const handler = styles.has(original) ? publicStaticOnly : publicScripts;
       const url = req.url;
@@ -374,18 +324,6 @@ function publicScripts(req, res, next) {
       };
       handler(req, res, error => { req.url = url; next(error); });
     }).catch(next);
-  }
-  const versionedApp = key.match(/^\/app-([a-f0-9]{16})\.js$/);
-  if (versionedApp) {
-    return (async () => {
-      const version = await appScriptVersion(),
-        body = await compiledAsset(scripts.get('/app.js'), 'js');
-      res.set(
-        'Cache-Control',
-        versionedApp[1] === version ? 'public, max-age=31536000, immutable' : 'no-store, no-cache, must-revalidate',
-      );
-      return sendAsset(req, res.type('js'), body);
-    })().catch(next);
   }
   if (key === '/vendor/prism/prism.js') {
     if (!cache.has('prism-bundle')) {
@@ -428,6 +366,7 @@ function publicStaticOnly(req, res, next) {
   }
   if (invalidStaticPath(pathname)) return next();
   const html = documents.get(pathname);
+  if (pathname === '/assets/favicon.svg') return serveWikiAsset(req, res, next, '/wiki-brand.svg');
   if (pathname === '/assets/fonts/roboto-mono-400.ttf')
     return res.type('font/ttf').set('Cache-Control', 'public, max-age=86400').send(require('./error-font').data);
   if (pathname === '/assets/fonts/license-roboto-mono')
@@ -454,8 +393,7 @@ function publicStaticOnly(req, res, next) {
   if (
     ['/index.html', '/installer.html', '/installer.css', '/styles.css'].includes(pathname) ||
     pathname.startsWith('/assets/') ||
-    pathname.startsWith('/vendor/') ||
-    pathname === '/maintenance.css'
+    pathname.startsWith('/vendor/')
   ) {
     return publicStatic(req, res, error => error ? next(error) : internalStatic(req, res, next));
   }
@@ -463,7 +401,7 @@ function publicStaticOnly(req, res, next) {
 }
 
 const express = require('express');
-const publicStatic = express.static(publicRoot, {
+const publicStatic = express.static(panelRoot, {
   index: false,
   maxAge: process.env.NODE_ENV === 'production' ? '1y' : 0,
   immutable: process.env.NODE_ENV === 'production',
@@ -473,7 +411,7 @@ const publicStatic = express.static(publicRoot, {
     if (/\.(?:html|json)$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
   },
 });
-const internalStatic = express.static(path.join(__dirname, 'default-theme', 'runtime', 'custom', 'templates', 'default', 'public'), {
+const internalStatic = express.static(path.join(__dirname, 'default-theme', 'runtime', 'custom', 'panel_templates', 'default', 'public'), {
   index: false, dotfiles: 'deny', etag: true,
   setHeaders(res) { res.setHeader('Cache-Control', 'no-cache'); },
 });

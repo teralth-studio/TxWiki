@@ -29,7 +29,7 @@ for (const width of [390,1440]) for (const theme of ['light','dark']) test(`inte
   await page.addInitScript(theme=>{localStorage.setItem('wiki-theme',theme); document.cookie='teralth_cookie_consent=accepted; path=/';},theme);
   await page.goto(origin+'/admin/pages/edit/1?space=main');
   await expect(page.locator('#savePage'),JSON.stringify(errors)).toBeEnabled();
-  await expect(page.getByRole('tab',{name:'Edit',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(page.locator('.wiki-live-split')).toBeVisible();
   await expect(page.locator('.topbar')).toBeVisible();
   await expect(page.locator('.editor-toolbar')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Bold',exact:true})).toBeVisible();
@@ -38,10 +38,10 @@ for (const width of [390,1440]) for (const theme of ['light','dark']) test(`inte
   await page.locator('#editContent').fill('Changed content');
   await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();
   await page.locator('#editLanguage').selectOption('es');
-  await page.getByRole('tab',{name:'Edit',exact:true}).click();
+
   await expect(page.locator('#editContent')).toContainText('Documentación');
   await page.locator('#editLanguage').selectOption('en');
-  await page.getByRole('tab',{name:'Edit',exact:true}).click();
+
   await expect(page.locator('#editContent')).toContainText('Changed content');
   expect(await editor()).toBe(id);
   await page.locator('#themeToggle').click();
@@ -64,7 +64,7 @@ for (const width of [390,1440]) for (const theme of ['light','dark']) test(`inte
 test('readers do not receive editing tabs or load the TinyMCE runtime', async ({page})=>{
   await page.route('**/api/auth/me',route=>route.fulfill({json:{user:null,csrfToken:'reader'}}));
   const runtime:string[]=[];page.on('request',req=>{if(req.url().includes('/vendor/tinymce/'))runtime.push(req.url());});
-  await page.goto(origin+'/home?tab=edit');await expect(page.locator('#article')).toBeVisible();
+  await page.goto(origin+'/home?tab=edit');await expect(page.getByRole('article')).toBeVisible();
   await expect(page.locator('#pageLevelTabs')).toHaveCount(0);expect(runtime).toEqual([]);
 });
 test('admin editor URLs keep the administration shell',async({page})=>{
@@ -95,8 +95,8 @@ for(const width of [390,1440])test(`toolbar stays pinned without drag controls a
   await expect(toolbar).toHaveClass(/is-floating/);expect((await toolbar.boundingBox())!.y).toBeGreaterThanOrEqual(0);
   await page.locator('#readingLayout').evaluate(element=>(element.scrollHeight>element.clientHeight?element:window).scrollTo({top:0,behavior:'instant'}));await expect(toolbar).not.toHaveClass(/is-floating/);
   await clickEditorTool(page,"Fullscreen");
-  await expect(page.locator('body')).toHaveClass(/wiki-editor-fullscreen/);
-  await page.keyboard.press('Escape');await expect(page.locator('body')).not.toHaveClass(/wiki-editor-fullscreen/);
+  await expect(page.locator('html > body')).toHaveClass(/wiki-editor-fullscreen/);
+  await page.keyboard.press('Escape');await expect(page.locator('html > body')).not.toHaveClass(/wiki-editor-fullscreen/);
   await expect(page.locator('.topbar')).toBeVisible();
 });
 for (const width of [320, 390]) for (const theme of ['light', 'dark']) test(`TinyMCE chrome is themed and fits ${width}px ${theme}`, async ({ page }) => {

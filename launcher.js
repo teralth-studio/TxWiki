@@ -13,6 +13,7 @@ const { rateLimit } = require('express-rate-limit');
 const { createSiteRateLimiter } = require('./scripts/site-rate-limit');
 const { senderEmailAddress, validEmailAddress } = require('./scripts/auth/email-address');
 const { publicScripts, publicStaticOnly, sendPublicHtml, preparePublicAssets } = require('./scripts/public-scripts');
+const { bootStyleHash } = require('./scripts/site/first-paint');
 const { saveInstallerImages } = require('./scripts/installer-images');
 
 const root = __dirname;
@@ -365,7 +366,7 @@ if (isConfigured) {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           scriptSrcAttr: ["'none'"],
-          styleSrc: ["'self'"],
+          styleSrc: ["'self'", bootStyleHash],
           imgSrc: ["'self'", 'data:', 'blob:'],
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],

@@ -50,10 +50,6 @@ async function prepareUpdatePage(page, latest) {
       window.confirmationOptions = options;
       return window.confirmationResult;
     } };
-    window.TeralthMaintenance = {
-      enter() { document.body.dataset.maintenanceEntered = 'true'; },
-      setProgress() {},
-    };
     window.backupNavigation = '';
     window.TeralthAdminUpdates.render(document.getElementById('updates'), {
       api: window.api,
@@ -93,7 +89,7 @@ test('updates page shows an official release and supports automatic and manual u
 
   await page.evaluate(() => { window.confirmationResult = { isDenied: false, isConfirmed: true }; });
   await page.locator('#applyAutomaticUpdate').click();
-  await expect(page.locator('body')).toHaveAttribute('data-maintenance-entered', 'true');
+  await expect.poll(() => page.evaluate(() => window.updateCalls)).toContain('/api/admin/updates/install');
   expect(await page.evaluate(() => window.updateCalls)).toContain('/api/admin/updates/automatic/validate');
   expect(await page.evaluate(() => window.updateCalls)).toContain('/api/admin/updates/install');
 });
@@ -121,12 +117,6 @@ async function prepareAdminUpdatePage(page, progressStatus = {
   phase: 'preparation',
   phaseProgress: 0,
 }) {
-  await page.addInitScript(() => {
-    window.TeralthMaintenance = {
-      enter() { document.body.dataset.maintenanceEntered = 'true'; },
-      setProgress() {},
-    };
-  });
   await page.route('**/api/auth/me', route => route.fulfill({
     json: {
       user: { username: 'Admin', role: 'administrator', permissions: ['updates.install'] },
@@ -255,7 +245,7 @@ test('update progress places phase cards left of the overall ring and tracks eac
   const mobileRing = await page.locator('#updateValidationBar').boundingBox();
   expect(mobileCards.y + mobileCards.height).toBeLessThanOrEqual(mobileRing.y);
   await page.evaluate(() => window.finishUpdateValidation());
-  await expect(page.locator('body')).toHaveAttribute('data-maintenance-entered', 'true');
+  await expect.poll(() => page.evaluate(() => window.updateCalls)).toContain('/api/admin/updates/install');
 });
 
 test('photo and general-file controls use their respective FlyonUI presets and preserve FormData', async ({ page }) => {

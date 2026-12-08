@@ -59,16 +59,7 @@
         popup?.classList.toggle('wiki-source-fullscreen');
         source?.focus();
       });
-      control(t('Copiar código', 'Copy code'), async () => {
-        try {
-          await navigator.clipboard.writeText(source?.getValue() || '');
-          review.hidden = false;
-          review.textContent = t('Copiado', 'Copied');
-        } catch {
-          review.hidden = false;
-          review.textContent = t('No se pudo copiar', 'Could not copy');
-        }
-      });
+      tools.append(c.clipboardButton(t('Copiar código', 'Copy code'), () => source?.getValue() || ''));
       control(t('Formatear código', 'Format code'), async () => {
         if (!source || busy) return;
         busy = true;

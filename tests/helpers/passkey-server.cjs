@@ -53,9 +53,10 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   const deps = { pool, query, auth, limiter: noop, bcrypt, uploadsRoot: path.join(directory, 'uploads'), sessionSecret: 'fixture secret for passkey handles', token, userView, invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, notifySecurityChange: async (...args) => { securityNotifications.push(args); }, origin: () => origin, ...(verification ? { verification } : {}) };
   registerPasskeyRoutes(app, { ...deps, limiter: limiters.limiter || noop, authLimiter: limiters.authLimiter || noop });
   registerExtra?.(app,deps);
-  const loginStart = source.indexOf("app.post('/api/auth/login',");
-  const loginEnd = source.indexOf("app.post('/api/auth/logout',", loginStart);
-  vm.runInNewContext(source.slice(loginStart, loginEnd), { app, loginLimiter: noop, loginAccountLimiter: noop, verifyCaptcha: async () => true, query, bcrypt, DUMMY_HASH: passwordHash, restoreExpiredTemporaryPassword: async () => {}, token, userView, credentialBinding, persistAuthenticatedSession, twoFactorBinding: binding, TWO_FACTOR_LIFETIME: LIFETIME, notifySuccessfulLogin: () => {}, Buffer });
+  const accountRoutes = fs.readFileSync('scripts/auth/account-routes.js', 'utf8');
+  const loginStart = accountRoutes.indexOf("app.post('/api/auth/login',");
+  const loginEnd = accountRoutes.indexOf("app.post('/api/auth/logout',", loginStart);
+  vm.runInNewContext(accountRoutes.slice(loginStart, loginEnd), { app, loginLimiter: noop, loginAccountLimiter: noop, verifyCaptcha: async () => true, query, bcrypt, DUMMY_HASH: passwordHash, restoreExpiredTemporaryPassword: async () => {}, token, userView, credentialBinding, persistAuthenticatedSession, twoFactorBinding: binding, TWO_FACTOR_LIFETIME: LIFETIME, notifySuccessfulLogin: () => {}, Buffer });
   registerProfileRoutes(app, { ...deps, requirePermission: () => noop, baseUrl: () => origin, publicUserView: async user => userView(user), enqueueMail: async () => {}, emailTemplate: () => ({ text: '' }), mediaRoot: directory, verifyCaptcha: async () => true, activeLanguages: async () => ['en', 'es'], resolveIdentity: async () => ({ subject: 'fixture-linked', displayName: 'Fixture' }) });
   app.get('/api/config', (_req, res) => res.json({ site: { name: 'Wiki', timeZone: 'UTC' }, spaces: [{ slug: 'main', name: 'Docs' }], languages: ['en', 'es'], captcha: { enabled: false } }));
   app.get('/api/pages', (_req, res) => res.json({ pages: [], categories: [] }));

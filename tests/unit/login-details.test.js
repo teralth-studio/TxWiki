@@ -46,9 +46,9 @@ test('uses the requested IP fallback and labels unrecognized clients', () => {
 });
 
 test('password login respects Remember Me and passes the request to its success notification', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts/auth/account-routes.js'), 'utf8');
   const start = source.indexOf("app.post('/api/auth/login'");
-  const end = source.indexOf("\napp.post('/api/auth/logout'", start);
+  const end = source.indexOf("\n  app.post('/api/auth/logout'", start);
   const user = { id: 8, password_hash: 'hash', verified_at: new Date(), two_factor_secret: null };
   for (const [rememberMe, expectedLifetime] of [
     [false, ANONYMOUS_SESSION_MS],
@@ -79,11 +79,11 @@ test('password login respects Remember Me and passes the request to its success 
 
 test('login shows only the Remember Me label and sends its checked state', () => {
   const root = path.join(__dirname, '..', '..');
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
-  assert.match(source, /id="rememberMe"[^>]*name="rememberMe"/);
-  assert.match(source, /t\('Recordarme', 'Remember Me'\)/);
-  assert.doesNotMatch(source, /rememberMeHelp|Stay signed in for up to 400 days|Mantén la sesión iniciada hasta por 400 días/);
-  assert.match(source, /payload\.rememberMe = form\.querySelector\('#rememberMe'\)\?\.checked === true/);
+  const source = fs.readFileSync(path.join(root, 'custom/templates/default/src/components/auth/screens.tsx'), 'utf8');
+  assert.match(source, /checked=\{remember\}/);
+  assert.match(source, /t\("Recordar sesión"\)/);
+  assert.doesNotMatch(source, /rememberMeHelp|Stay signed in for up to 400 days/);
+  assert.match(source, /rememberMe: remember/);
   const removedHelpText = 'Stay signed in for up to 400 days or until you clear your cookies. If unchecked, your session expires after 30 minutes of inactivity.';
   for (const locale of ['en', 'es', 'de', 'fr', 'pt-BR']) {
     const translations = JSON.parse(fs.readFileSync(path.join(root, 'languages', `language_${locale}.json`), 'utf8'));
@@ -102,13 +102,14 @@ test('login account limiter keys normalized identifiers without exposing them', 
   assert.equal(key, context.loginAccountLimitKey({ body: { email: 'user@example.test' } }));
   assert.notEqual(key, context.loginAccountLimitKey({ body: { email: 'other@example.test' } }));
   assert.doesNotMatch(key, /user|example/i);
-  assert.match(source.slice(source.indexOf("app.post('/api/auth/login'"), source.indexOf("\napp.post('/api/auth/logout'")), /loginLimiter,\s*loginAccountLimiter,/);
+  const routes = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts/auth/account-routes.js'), 'utf8');
+  assert.match(routes.slice(routes.indexOf("app.post('/api/auth/login'"), routes.indexOf("\n  app.post('/api/auth/logout'")), /loginLimiter,\s*loginAccountLimiter,/);
 });
 
 test('successful login notification renders and queues the request details', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8');
   const start = source.indexOf('function notifySuccessfulLogin(');
-  const end = source.indexOf("\napp.post('/api/auth/login'", start);
+  const end = source.indexOf("\nrequire('./scripts/auth/account-routes')", start);
   const renderStart = source.indexOf('const emailTemplate =');
   const renderEnd = source.indexOf('\nasync function notifySecurityChange', renderStart);
   assert.ok(start >= 0 && end > start && renderStart >= 0 && renderEnd > renderStart);

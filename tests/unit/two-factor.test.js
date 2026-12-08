@@ -208,7 +208,8 @@ test('pending sessions are guarded and translations cover the 2FA messages', () 
   assert.match(source, /if \(!req\.session\.pendingTwoFactor\) return next\(\)/);
   assert.match(source, /twoFactorSessionBinding\(req\.session\.user\.id, current\.two_factor_secret\)/);
   assert.match(source, /twoFactorLimiter[\s\S]*new MySqlRateLimitStore\('two-factor'\)/);
-  assert.equal((source.match(/if \(previousTwoFactorBinding\) req\.session\.twoFactorBinding = previousTwoFactorBinding/g) || []).length, 2);
+  const routes = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'auth', 'account-routes.js'), 'utf8');
+  assert.equal(((source + routes).match(/if \(previousTwoFactorBinding\) req\.session\.twoFactorBinding = previousTwoFactorBinding/g) || []).length, 2);
   for (const locale of ['en', 'es', 'de', 'fr', 'pt-BR']) {
     const strings = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'languages', `language_${locale}.json`), 'utf8'));
     for (const key of ['Enable 2FA', 'Disable 2FA', 'Recovery codes', 'The code is invalid or has already been used.', 'The 2FA session expired. Sign in again.']) {
@@ -218,7 +219,7 @@ test('pending sessions are guarded and translations cover the 2FA messages', () 
 });
 
 test('password login creates only a restricted second-factor session', async () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'auth', 'account-routes.js'), 'utf8').replace(/\r\n/g, '\n');
   const start = source.indexOf("app.post('/api/auth/login'");
   const end = source.indexOf("app.post('/api/auth/logout'", start);
   let handler;

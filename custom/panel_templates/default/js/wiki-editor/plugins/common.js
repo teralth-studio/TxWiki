@@ -17,10 +17,39 @@
     };
     const selected = (selector) =>
       editor.dom.getParent(editor.selection.getNode(), selector, editor.getBody());
+    const clipboardButton = (label, source) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'icon-button';
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      const icon = document.createElement('i');
+      icon.className = 'fa-solid fa-copy';
+      icon.setAttribute('aria-hidden', 'true');
+      button.append(icon);
+      let timer;
+      button.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(source());
+          window.TxNotify?.show(t('Contenido copiado exitosamente', 'Content copied successfully'), 'success');
+          clearTimeout(timer);
+          icon.className = 'fa-solid fa-check';
+          timer = setTimeout(() => { icon.className = 'fa-solid fa-copy'; }, 2000);
+        } catch {
+          window.TxNotify?.show(t('No se pudo copiar', 'Could not copy'), 'error');
+        }
+      };
+      return button;
+    };
     const exitableBlockSelector =
-      '[data-callout],.hint,blockquote,pre,table,.wiki-code-group,.wiki-page-embed,[data-page-embed],[data-diagram],[data-math],.wiki-columns,.wiki-column,.wiki-steps,.wiki-faq,.wiki-tabs,.wiki-spoiler,.wiki-api,.wiki-file-tree,.wiki-gallery,.wiki-attachment,.wiki-before-after,.wiki-hotspots,.wiki-changelog,.wiki-copyable,p[style*="line-height"]';
+      '[data-callout],.hint,blockquote,pre,table,.wiki-code-group,.wiki-page-embed,[data-page-embed],[data-diagram],[data-math],[data-spoiler],.wiki-columns,.wiki-column,.wiki-steps,.wiki-faq,.wiki-tabs,.wiki-spoiler,.wiki-api,.wiki-file-tree,.wiki-gallery,.wiki-attachment,.wiki-before-after,.wiki-hotspots,.wiki-changelog,.wiki-copyable,p[style*="line-height"]';
     let lastEnter = null,
       pendingEnter = null;
+    const protectCalloutHeaders = () => {
+      editor.getBody()?.querySelectorAll('[data-callout] > summary,[data-callout] > .wiki-callout-heading')
+        .forEach(header => header.setAttribute('contenteditable', 'false'));
+    };
+    editor.on('init SetContent Undo Redo', protectCalloutHeaders);
     const contextAtSelection = () =>
       editor.dom.getParent(editor.selection.getNode(), exitableBlockSelector, editor.getBody());
     const lineAtSelection = (context) =>
@@ -46,13 +75,38 @@
       editor.selection.setCursorLocation(paragraph, 0);
     };
     editor.on('keydown', (event) => {
+      if (event.isComposing || event.keyCode === 229 || !editor.selection.isCollapsed()) return;
+      const block = contextAtSelection();
+      const math = selected('[data-math]');
+      if (event.key === 'Enter' && math && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        if (event.shiftKey && math.dataset.math === 'block') {
+          editor.execCommand('InsertLineBreak');
+          lastEnter = null;
+        } else if (lastEnter?.context === math || event.shiftKey) {
+          lastEnter = null;
+          exitBlock(math);
+        } else lastEnter = { context: math };
+        return;
+      }
+      if (block && ['Delete', 'Backspace'].includes(event.key) &&
+          !block.textContent.trim() && !block.querySelector('img,iframe,input,[data-page-id]')) {
+        event.preventDefault();
+        const paragraph = editor.dom.create('p', {}, '<br data-mce-bogus="1">');
+        editor.undoManager.transact(() => {
+          block.replaceWith(paragraph);
+          editor.selection.setCursorLocation(paragraph, 0);
+        });
+        editor.dispatch('change');
+        return;
+      }
       if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
         lastEnter = null;
         pendingEnter = null;
         return;
       }
       if (event.isComposing || event.keyCode === 229 || !editor.selection.isCollapsed()) return;
-      const context = contextAtSelection();
+      const context = block;
       if (!context) {
         lastEnter = null;
         pendingEnter = null;
@@ -100,7 +154,20 @@
           }
         }
         if (node) editor.dom.setOuterHTML(node, html);
-        else editor.insertContent(html + '<p></p>');
+        else {
+          const lockedHeader = selected('.wiki-callout-heading, [data-callout] > summary');
+          const callout = lockedHeader?.closest('[data-callout]');
+          if (callout) {
+            const paragraph = editor.dom.create('p', {}, '<br data-mce-bogus="1">');
+            callout.after(paragraph);
+            editor.selection.setCursorLocation(paragraph, 0);
+          }
+          editor.insertContent(html + '<p></p>');
+        }
+        protectCalloutHeaders();
+        const fixedHeader = selected('.wiki-callout-heading, [data-callout] > summary');
+        const editableBody = fixedHeader?.closest('[data-callout]')?.querySelector(':scope > .hint-body > p');
+        if (editableBody) editor.selection.setCursorLocation(editableBody, 0);
         editor.nodeChanged();
         editor.dispatch('change');
       });
@@ -328,6 +395,7 @@
     };
     return {
       ...context,
+      clipboardButton,
       add,
       selected,
       replace,

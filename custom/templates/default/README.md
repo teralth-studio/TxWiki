@@ -1,12 +1,10 @@
-# Default public template
+# TxWiki public template
 
-The public wiki, public user profiles, personal settings and authentication pages live here.
+React, TanStack Router and Tailwind CSS. Vite compiles the approved design into same-origin assets for Express. All routes use the existing TxWiki API.
 
-- `css/`: browser stylesheets, grouped by page or shared component.
-- `js/`: browser scripts and generated bundles. `js/src/` contains the editable React sources.
-- `public/`: HTML pages, error pages, fonts and locally hosted third-party resources.
-- `settings.json`: template identity and editable settings.
+From the repository root:
 
-Run `npm run build:assets` from the project root after changing source files. The build also refreshes the internal fallback and the downloadable `custom/templates/templates_default.zip` template.
-
-The application serves explicitly registered assets. Source files, credentials and arbitrary uploaded JavaScript are not public asset routes. External themes are installed alongside `default`, never over it. User images belong in `uploads/` and are excluded from release packages.
+- `npm run dev:wiki` serves the frontend on port 8080 and forwards API requests to a TxWiki server on port 3000.
+- `npm run build:assets` builds the public assets, administration assets, installer, internal fallback and editable theme archive.
+- `npm run test:wiki` runs the template tests.
+- `npm run typecheck:wiki` checks the TypeScript sources.

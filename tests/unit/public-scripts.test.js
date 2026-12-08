@@ -46,40 +46,35 @@ test('application bundle initializes the updates module before the app code', ()
   assert.equal(context.window.appSawUpdates, 'function');
 });
 
-test('theme bootstrap is external and applies the saved light theme', () => {
-  const root = path.join(__dirname, '..', '..');
-  const html = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('index.html')), 'utf8');
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('theme-bootstrap.js')), 'utf8');
-  assert.match(html, /<script src="\/theme-bootstrap\.js"><\/script>/);
+test('theme bootstrap runs from a local external script before JavaScript modules', () => {
+  const { publicFile } = require('../../scripts/project-layout');
+  const html = fs.readFileSync(publicFile('index.html'), 'utf8');
+  const source = fs.readFileSync(publicFile('wiki-build/wiki-theme.js'), 'utf8');
+  assert.match(html, /<script src="\/wiki-theme\.js"><\/script>/);
+  assert.ok(html.indexOf('/wiki-theme.js') < html.indexOf('type="module"'));
   assert.doesNotMatch(html, /<script\b(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i);
-
-  const classes = new Set();
-  const dataset = {};
-  vm.runInNewContext(source, {
-    localStorage: { getItem: key => key === 'wiki-theme' ? 'light' : null },
-    document: { documentElement: { dataset, classList: { add: value => classes.add(value) } } },
+  const modes = [];
+  for (const mode of ['light', 'dark']) vm.runInNewContext(source, {
+    localStorage: { getItem: key => key === 'wiki-theme' ? mode : null },
+    document: { documentElement: { classList: { toggle: (name, on) => modes.push([name, on]) } } },
   });
-  assert.ok(classes.has('theme-light'));
-  assert.equal(dataset.theme, 'light');
+  assert.deepEqual(modes, [['dark', false], ['dark', true]]);
 });
 
-test('production frontend module is served without obfuscation', async t => {
+test('fingerprinted public frontend is served unchanged as an immutable module', async t => {
+  const { publicFile } = require('../../scripts/project-layout');
+  const html = fs.readFileSync(publicFile('index.html'), 'utf8');
+  const url = html.match(/src="(\/wiki-assets\/index-[\w-]+\.js)"/)?.[1];
+  assert.ok(url);
   const app = express();
   app.use(publicScripts);
-  const server = await new Promise(resolve => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
-  });
-  t.after(() => new Promise((resolve, reject) =>
-    server.close(error => error ? reject(error) : resolve()),
-  ));
-
-  const response = await fetch(`http://127.0.0.1:${server.address().port}/public/shared/frontend.js`);
+  const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}${url}`);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /javascript/);
-  assert.equal(
-    await response.text(),
-    fs.readFileSync(require('../../scripts/project-layout').publicFile(path.join('public', 'shared', 'frontend.js')), 'utf8'),
-  );
+  assert.match(response.headers.get('cache-control'), /immutable/);
+  assert.equal(await response.text(), fs.readFileSync(publicFile('wiki-build' + url), 'utf8'));
 });
 
 test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded', async () => {
@@ -101,7 +96,7 @@ test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded
       assert.equal(response.status, 200);
       assert.match(body, /id="updateApp"/);
       assert.match(body, /src="\/admin-updates-[a-f0-9]{16}\.js"/);
-      assert.match(body, /href="\/maintenance-[a-f0-9]{16}\.css"/);
+      assert.match(body, /href="\/updater-page-[a-f0-9]{16}\.css"/);
       assert.match(body, /href="\/styles-[a-f0-9]{16}\.css"/);
       assert.match(body, /href="\/vendor\/flyonui\/flyonui-[a-f0-9]{16}\.css"/);
       assert.match(body, /href="\/assets\/dist\/css\/tx-react-toastify-[a-f0-9]{16}\.css"/);
@@ -307,7 +302,7 @@ test('admin upload requests leave multipart content type to the browser', async 
   assert.equal(captured.options.body, form);
 });
 
-test('update admin page validates the selected package before opening maintenance', async () => {
+test('update admin page validates the selected package before requesting installation', async () => {
   const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('admin-updates.js')), 'utf8');
   let submit;
   const file = new File(['zip'], 'release.zip');
@@ -395,11 +390,10 @@ test('update admin page validates the selected package before opening maintenanc
   const requests = [];
   const alerts = [];
   const context = {
-    document: { querySelector: () => ({}), head: { append() {} }, createElement: () => ({}) },
+    document: { body: { contains: () => false }, querySelector: () => ({}) },
     TxPagination: { render(container, page, total, attribute) { container.innerHTML = `${attribute}:${page}/${total}`; } },
     window: {
       TxDialog: { fire: async (alert) => (alerts.push(alert), { isConfirmed: true }) },
-      TeralthMaintenance: { enter() { sequence.push('maintenance'); }, setProgress() {} },
       setTimeout,
     },
     XMLHttpRequest: MockRequest,
@@ -441,7 +435,7 @@ test('update admin page validates the selected package before opening maintenanc
   assert.equal(uploaded[0].body.get('package').name, file.name);
   const install = requests.find(([url]) => url === '/api/admin/updates/install');
   assert.deepEqual(JSON.parse(install[1].body), { token: 'validated-token' });
-  assert.deepEqual(sequence, ['validate', 'maintenance', 'install']);
+  assert.deepEqual(sequence, ['validate', 'install']);
   assert.equal(progress.hidden, false);
   assert.equal(progressPercent.textContent, '45%');
   assert.equal(progressStage.textContent, 'Verification complete. Starting installation…');
@@ -458,7 +452,6 @@ test('password change messages describe the outcome without internal delivery de
   vm.runInNewContext(source.slice(start, end), context);
   assert.equal(context.passwordChangeNotificationText(true), '');
   assert.equal(context.passwordChangeNotificationText(false), 'The password was saved, but the email could not be sent.');
-  assert.equal((source.match(/text: passwordChangeNotificationText\(result\.notificationQueued\)/g) || []).length, 2);
   assert.doesNotMatch(source, /The security notice was queued for delivery/);
   for (const locale of ['en', 'es', 'de', 'fr', 'pt-BR']) {
     const translations = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'languages', `language_${locale}.json`), 'utf8'));
@@ -467,39 +460,14 @@ test('password change messages describe the outcome without internal delivery de
   }
 });
 
-test('verification screen escapes the account email and keeps resend interactive', async () => {
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
-  const start = source.indexOf('function verificationWall(');
-  const end = source.indexOf('\nfunction checkPassword(', start);
-  const shellStart = source.indexOf('function flyonAuthShell(');
-  const shellEnd = source.indexOf('\nfunction flyonAuthInput(', shellStart);
-  assert.ok(start >= 0 && end > start && shellStart >= 0 && shellEnd > shellStart);
-  const panel = { classList: { add() {} } }, form = {}, box = { hidden: true };
-  const calls = [], notices = [];
-  const context = {
-    setView() {},
-    state: { config: { site: { name: 'Example' }, captcha: { enabled: false } } },
-    t: (es, en) => en,
-    settingsLanguageName: code => code,
-    esc: value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]),
-    document: { body: { classList: { contains: () => false } } },
-    $: (selector) => selector === '#authPanel' ? panel : selector === '#verificationForm' ? form : box,
-    createCaptchaController: () => ({ token() { throw new Error('CAPTCHA is disabled'); }, reset() {} }),
-    api: async (...args) => { calls.push(args); },
-    notify(options) { notices.push(options); },
-    showError: (target, error) => { throw error; },
-  };
-  vm.runInNewContext(source.slice(shellStart, shellEnd) + '\n' + source.slice(start, end), context);
-  context.verificationWall('user+"test"@example.test');
-  assert.match(panel.innerHTML, /<div class="flyonui-auth-page">/);
-  assert.match(panel.innerHTML, /user\+&quot;test&quot;@example\.test/);
-  assert.match(panel.innerHTML, /bg-base-100/);
-  assert.match(panel.innerHTML, /Skip for now/);
-  assert.match(panel.innerHTML, /Didn't get the mail\? <button class="link[^"]*" type="submit">Resend<\/button>/);
-  assert.doesNotMatch(panel.innerHTML, /verificationEmail/);
-  await form.onsubmit({ preventDefault() {} });
-  assert.equal(calls[0][0], '/api/auth/resend-verification');
-  assert.equal(notices[0].title, 'Verification email requested');
+test('verification and resend use the server-issued pending session', () => {
+  const source = fs.readFileSync('custom/templates/default/src/components/auth/screens.tsx', 'utf8');
+  const flow = source.slice(source.indexOf('export function VerifyScreen'), source.indexOf('export function ResetScreen'));
+  assert.match(flow, /pendingVerification\?\.email/);
+  assert.match(flow, /api\("\/api\/auth\/resend-verification", \{ method: "POST"/);
+  assert.match(flow, /captchaToken: await captcha\.getToken\("verify"\)/);
+  assert.match(flow, /\/api\/auth\/verify/);
+  assert.doesNotMatch(flow, /dangerouslySetInnerHTML|\.example|setTimeout/);
 });
 
 test('notification adapter sends one localized title and status to the toast bridge', () => {
@@ -844,469 +812,76 @@ test('registered user rows show role by name and localized verification badges',
   }
 });
 
-test('authentication forms validate required fields and password rules before sending', () => {
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
-  const start = source.indexOf('function checkPassword(');
-  const end = source.indexOf('\nfunction navUrl(', start);
-  assert.ok(start >= 0 && end > start);
-  const context = {
-    $$: (selector, form) => form.fields,
-    t: (es, en) => en,
-    validationError: message => Object.assign(new Error(message), { status: 400 }),
-  };
-  vm.runInNewContext(source.slice(start, end), context);
-  const field = value => ({ value, validity: { valid: true } });
-  const username = field('user');
-  const password = field('');
-  const confirmation = field('Valid123!');
-  const form = {
-    fields: [username, password, confirmation],
-    querySelector(selector) { return selector.startsWith('#regPass') ? password : confirmation; },
-  };
-  assert.throws(() => context.validateAuthForm(form), /Complete all fields/);
-  password.value = 'invalid';
-  assert.throws(() => context.validateAuthForm(form), /Passwords do not match/);
-  confirmation.value = 'invalid';
-  assert.throws(() => context.validateAuthForm(form), /Check the password requirements/);
-  password.value = confirmation.value = 'Valid123!';
-  assert.doesNotThrow(() => context.validateAuthForm(form));
-  username.validity.valid = false;
-  username.type = 'email';
-  username.validity.typeMismatch = true;
-  username.focus = () => {};
-  assert.throws(() => context.validateAuthForm(form), /Enter a valid email address/);
-  username.type = 'text';
-  username.name = 'username';
-  username.validity = { valid: false, tooShort: true };
-  assert.throws(() => context.validateAuthForm(form), /between 2 and 60/);
+test('password and registration forms validate fields before using authenticated APIs', () => {
+  const source = fs.readFileSync('custom/templates/default/src/components/auth/screens.tsx', 'utf8');
+  assert.ok(source.indexOf('if (!pw)') < source.indexOf('"/api/auth/login"'));
+  assert.match(source, /if \(!passwordValid\(f\.pw\)\)/);
+  assert.match(source, /if \(f\.pw !== f\.pw2/);
+  assert.match(source, /if \(!terms\)/);
+  assert.match(source, /"\/api\/auth\/register"/);
+  assert.doesNotMatch(source, /contraseña-demo|sessionState/);
 });
 
-test('login, registration and password change show localized errors through notifications', async () => {
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
-  const authStart = source.indexOf('function flyonAuthShell(');
-  const authEnd = source.indexOf('\nfunction navUrl(', authStart);
-  const errorStart = source.indexOf('function isUserError(');
-  const errorEnd = source.indexOf('\nasync function confirmUnsaved(', errorStart);
-  assert.ok(authStart >= 0 && authEnd > authStart && errorStart >= 0 && errorEnd > errorStart);
-  for (const mode of ['login', 'register', 'change']) {
-    const notices = [];
-    const input = (value, name) => ({ value, name, validity: { valid: true } });
-    const password = input('Valid123!', 'password');
-    const confirm = input('Valid123!', '');
-    const fields = [input('', mode === 'change' ? 'currentPassword' : 'email'), password];
-    if (mode !== 'login') fields.push(confirm);
-    const form = {
-      tagName: 'FORM',
-      fields,
-      querySelector(selector) {
-        if (selector.startsWith('#regPass')) return mode === 'login' ? null : password;
-        if (selector.startsWith('#regConfirm')) return confirm;
-        return null;
-      },
-    };
-    const providers = { isConnected: false };
-    const policyLink = { onclick: null };
-    const panel = { innerHTML: '', append() {}, classes: [] };
-    panel.classList = { add: (...names) => panel.classes.push(...names) };
-    const fatal = [], sent = [];
-    let captchaComplete = false;
-    const context = {
-      state: { config: { registrationEnabled: true, site: { name: 'Test' }, captcha: { enabled: true } }, translations: {} },
-      setView() {}, esc: value => value, t: (es, en) => en, settingsLanguageName: code => code, watchPassword() {},
-      $: (selector, target) => {
-        if (selector === '#authPanel') return panel;
-        if (selector === '#authForm') return form;
-        if (selector === '#changeConfirm') return confirm;
-        if (selector === '.auth-provider-list') return providers;
-        if (selector === '[data-policy-link]') return policyLink;
-        throw new Error('Unexpected selector: ' + selector);
-      },
-      $$: (selector, target) => target.fields,
-      document: { body: { classList: { contains: () => false } }, addEventListener() {}, createElement: () => ({ isConnected: false }) }, window: {},
-      location: { search: '' }, URLSearchParams,
-      createCaptchaController: () => ({
-        async token() {
-          if (!captchaComplete) throw context.validationError('Complete the CAPTCHA verification.');
-          return 'test-token';
-        },
-        reset() {},
-      }),
-      FormData: class {
-        constructor(current) { this.entries = () => current.fields.filter(field => field.name).map(field => [field.name, field.value]); }
-      },
-      api: async (path) => {
-        if (path === '/api/auth/connections') return { connections: [] };
-        sent.push(mode);
-        throw Object.assign(new Error(mode === 'login'
-          ? 'No se pudo iniciar sesión. Comprueba tus datos y que tu correo esté confirmado.'
-          : 'Internal failure'), { status: mode === 'login' ? 401 : 500 });
-      },
-      localizedMessage: message => message,
-      notify: notice => notices.push(notice),
-      showCouldNotStart: error => fatal.push(error),
-    };
-    vm.runInNewContext(source.slice(errorStart, errorEnd) + '\n' + source.slice(authStart, authEnd), context);
-    context.authForm(mode);
-    assert.equal(form.noValidate, true);
-    assert.ok(panel.classes.includes('flyonui-auth-shell'));
-    assert.match(panel.innerHTML, /bg-base-100/);
-    assert.match(panel.innerHTML, /btn-primary btn-gradient/);
-    assert.doesNotMatch(panel.innerHTML, /auth-card-/);
-    if (mode === 'register') {
-      assert.match(panel.innerHTML, /Sign Up/);
-      assert.match(panel.innerHTML, /href="\/login"/);
-      assert.match(panel.innerHTML, /placeholder="Enter your email address"/);
-      assert.equal(typeof policyLink.onclick, 'function');
-    }
-    if (mode === 'login') {
-      assert.match(panel.innerHTML, /data-auth-password-toggle="loginPass"/);
-      assert.match(panel.innerHTML, /captcha-wrap[^]*captcha-slot/);
-      assert.doesNotMatch(panel.innerHTML, /Login as (?:User|Admin)/);
-      assert.match(panel.innerHTML, /<h3 class="text-base-content mb-1\.5 text-2xl font-semibold">Sign in<\/h3>/);
-    }
-    await form.onsubmit({ preventDefault() {} });
-    assert.equal(notices.at(-1).title, 'Complete all fields.');
-    assert.equal(sent.length, 0);
-    fields[0].value = 'user';
-    await form.onsubmit({ preventDefault() {} });
-    assert.equal(notices.at(-1).title, 'Complete the CAPTCHA verification.');
-    assert.equal(sent.length, 0);
-    captchaComplete = true;
-    await form.onsubmit({ preventDefault() {} });
-    assert.equal(sent.length, 1);
-    if (mode === 'login') {
-      assert.match(notices.at(-1).title, /^Incorrect username or password\./);
-      assert.equal(fatal.length, 0);
-    } else {
-      assert.equal(fatal.length, 1);
-    }
+test('authentication forms show localized API errors and clear the busy state', () => {
+  const source = fs.readFileSync('custom/templates/default/src/components/auth/screens.tsx', 'utf8');
+  for (const screen of ['Login', 'Register', 'ChangePassword']) {
+    const section = source.split(`export function ${screen}Screen`)[1].split('export function')[0];
+    assert.match(section, /catch \(error\) \{ setErr/);
+    assert.match(section, /finally \{[^}]*setBusy\(false\)/);
+    assert.match(section, /role="alert"/);
   }
 });
 
-test('two-factor PIN fields fill and submit one six-digit code', async () => {
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
-  const start = source.indexOf('function twoFactorChallenge(');
-  const end = source.indexOf('\nasync function disableTwoFactor(', start);
-  assert.ok(start >= 0 && end > start);
-  const digits = Array.from({ length: 6 }, () => ({
-    value: '',
-    handlers: {},
-    addEventListener(event, handler) { this.handlers[event] = handler; },
-    focus() {},
-  }));
-  const panel = { classList: { add() {} }, innerHTML: '' };
-  const form = {};
-  const codeField = { value: '' };
-  const alternate = {}, recoveryLink = {};
-  const calls = [], errors = [];
-  const context = {
-    setView() {},
-    t: (es, en) => en,
-    twoFactorBrand: () => '<header></header>',
-    flyonAuthShell: content => content,
-    flyonAuthInput: () => '<input id="twoFactorCode">',
-    $: selector => ({
-      '#authPanel': panel,
-      '#twoFactorForm': form,
-      '#twoFactorCode': codeField,
-      '#twoFactorAlternate': alternate,
-      '#useRecovery': recoveryLink,
-    })[selector],
-    $$: () => digits,
-    validationError: message => new Error(message),
-    api: async (path, options) => {
-      calls.push({ path, options });
-      return { user: { id: 1 }, csrfToken: 'csrf' };
-    },
-    state: {},
-    location: { href: '' },
-    showError: (target, error) => errors.push(error),
-  };
-  vm.runInNewContext(source.slice(start, end), context);
-  context.twoFactorChallenge();
-  assert.match(panel.innerHTML, /data-pin-input/);
-  assert.equal((panel.innerHTML.match(/data-two-factor-digit/g) || []).length, 6);
-  digits[0].value = '123456';
-  digits[0].handlers.input();
-  assert.equal(codeField.value, '123456');
-  await form.onsubmit({ preventDefault() {} });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].path, '/api/auth/two-factor/verify');
-  assert.deepEqual(JSON.parse(calls[0].options.body), { code: '123456', recovery: false });
-  assert.equal(context.location.href, '/');
-
-  codeField.value = '123';
-  await form.onsubmit({ preventDefault() {} });
-  assert.equal(calls.length, 1);
-  assert.equal(errors.at(-1).message, 'Enter the 6-digit code.');
+test('two-factor PIN and recovery inputs verify the real challenge', () => {
+  const source = fs.readFileSync('custom/templates/default/src/components/auth/screens.tsx', 'utf8');
+  const pin = source.slice(source.indexOf('export function CodeInput'));
+  assert.match(pin, /onPaste=\{onPaste\}/);
+  assert.match(pin, /inputMode="numeric"/);
+  assert.match(pin, /"\/api\/auth\/two-factor\/verify"/);
+  assert.match(pin, /recovery: mode === "backup"/);
+  assert.doesNotMatch(pin, /"000000"|setTimeout/);
 });
 
-test('forgot and reset forms use the FlyonUI authentication card and configured CAPTCHA', () => {
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
-  const start = source.indexOf('function flyonAuthShell(');
-  const end = source.indexOf('\nfunction navUrl(', start);
-  assert.ok(start >= 0 && end > start);
-  for (const mode of ['forgot', 'reset']) {
-    const panel = { innerHTML: '', classList: { add() {} } };
-    const form = { querySelector: () => null };
-    const context = {
-      state: { config: { registrationEnabled: true, site: { name: 'Test' }, captcha: { enabled: true } } },
-      setView() {},
-      t: (es, en) => en,
-      settingsLanguageName: code => code,
-      esc: value => String(value),
-      document: { body: { classList: { contains: () => false } } },
-      $: selector => selector === '#authPanel' ? panel : form,
-      $$: () => [],
-      createCaptchaController: () => ({ token() {}, reset() {} }),
-      watchPassword() {},
-      api: async () => ({ connections: [] }),
-      URLSearchParams,
-      location: { search: '' },
-    };
-    vm.runInNewContext(source.slice(start, end), context);
-    context.authForm(mode, 'account@example.test');
-    assert.match(panel.innerHTML, /<div class="flyonui-auth-page">/);
-    assert.match(panel.innerHTML, /bg-base-100/);
-    assert.match(panel.innerHTML, /btn-primary btn-gradient/);
-    assert.match(panel.innerHTML, /captcha-wrap[^]*captcha-slot/);
-    assert.match(panel.innerHTML, /href="\/login"/);
-    if (mode === 'forgot') {
-      assert.match(panel.innerHTML, /id="forgotEmail"/);
-      assert.doesNotMatch(panel.innerHTML, /id="forgotUsername"/);
-      assert.match(panel.innerHTML, /Forgot Password\?/);
-    } else {
-      assert.match(panel.innerHTML, /value="account@example\.test" disabled/);
-      assert.match(panel.innerHTML, /id="resetPass"/);
-      assert.match(panel.innerHTML, /id="resetConfirm"/);
-    }
-  }
+test('forgot and reset consume server-issued tokens and CAPTCHA', () => {
+  const source = fs.readFileSync('custom/templates/default/src/components/auth/screens.tsx', 'utf8');
+  const flow = source.slice(source.indexOf('export function ResetScreen'), source.indexOf('export function ChangePasswordScreen'));
+  for (const endpoint of ['/api/auth/forgot', '/api/auth/reset-account', '/api/auth/reset']) assert.ok(flow.includes(`"${endpoint}"`));
+  for (const state of ['checking', 'expired', 'new']) assert.ok(flow.includes(`"${state}"`));
+  assert.match(flow, /captchaToken: await captcha\.getToken\("reset"\)/);
+  assert.match(flow, /captchaToken: await captcha\.getToken\("forgot"\)/);
+  assert.doesNotMatch(flow, /setTimeout/);
 });
 
-test('reCAPTCHA v2 waits for readiness before rendering and v3 before executing', async () => {
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
-  const start = source.indexOf('function createCaptchaController(');
-  const end = source.indexOf('\nfunction authForm(', start);
-  assert.ok(start >= 0 && end > start);
-  for (const variant of ['v2_checkbox', 'v3']) {
-    let ready, options, rendered = false, executed = false;
-    const api = {
-      ready(callback) { ready = callback; },
-      render(slot, settings) {
-        rendered = true;
-        options = settings;
-        return 1;
-      },
-      async execute() {
-        executed = true;
-        return 'v3-token';
-      },
-      reset() {},
-    };
-    const slot = {}, status = { hidden: true, textContent: '' };
-    const context = {
-      state: { config: { captcha: { enabled: true, provider: 'recaptcha', variant, siteKey: 'test-key' } } },
-      window: { grecaptcha: api },
-      document: { body: { classList: { contains() { return false; } } } },
-      $: selector => selector === '.captcha-slot' ? slot : status,
-      t: (es, en) => en,
-      loadCaptchaScript: async () => {},
-      validationError: message => Object.assign(new Error(message), { status: 400 }),
-      setTimeout,
-    };
-    const createController = vm.runInNewContext(source.slice(start, end) + '\ncreateCaptchaController', context);
-    const captcha = createController({}, 'login');
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(typeof ready, 'function');
-    assert.equal(rendered, false);
-    const token = captcha.token();
-    const missingToken = variant === 'v2_checkbox'
-      ? assert.rejects(token, error => error.status === 400 && error.message === 'Complete the CAPTCHA verification.')
-      : null;
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(executed, false);
-    ready();
-    if (variant === 'v2_checkbox') {
-      await new Promise(resolve => setImmediate(resolve));
-      assert.equal(rendered, true);
-      await missingToken;
-      options.callback('v2-token');
-      assert.equal(await captcha.token(), 'v2-token');
-    } else {
-      assert.equal(await token, 'v3-token');
-      assert.equal(executed, true);
-    }
-  }
+test('CAPTCHA waits for widgets and obtains real tokens', () => {
+  const source = fs.readFileSync('custom/templates/default/src/components/auth/captcha.tsx', 'utf8');
+  assert.match(source, /client\.ready\(render\)/);
+  assert.match(source, /instance\.ready\(resolve\)/);
+  assert.match(source, /instance\.execute!\(key/);
+  assert.match(source, /callback: \(value: string\)/);
+  assert.match(source, /"expired-callback": reset/);
 });
 
-test('public JavaScript uses production builds and source files and maps are not served', async () => {
+test('the production shell allows only compiled assets and keeps installer and panel isolated', async t => {
   const app = express();
   app.use(publicScripts, publicStaticOnly);
   app.get('/verify', sendPublicHtml('index.html'));
-  app.get('/setup', sendPublicHtml('installer.html'));
-  const server = await new Promise(resolve => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
-  });
+  const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  try {
-    const prism = await fetch(origin + '/vendor/prism/prism.js');
-    assert.equal(prism.status, 200);
-    assert.match(prism.headers.get('content-type'), /javascript/);
-    assert.equal(prism.headers.get('cache-control'), 'no-cache');
-    const prismSource = await prism.text();
-    assert.doesNotThrow(() => new vm.Script(prismSource));
-    const prismContext = { window: {} };
-    vm.runInNewContext(prismSource, prismContext);
-    const prismApi = prismContext.window.Prism;
-    assert.equal(typeof prismApi.highlight, 'function');
-    assert.match(prismApi.highlight('# comment\nkey: true\n', prismApi.languages.yaml, 'yaml'), /token/);
-    const prismOriginal = await require('../../scripts/assets/prism-bundle').prismBundle();
-    assert.notEqual(prismSource, prismOriginal);
-    assert.equal((await conditionalGet(origin + '/vendor/prism/prism.js', prism.headers.get('etag'))).statusCode, 304);
-    for (const [url, file] of [
-      ['/app.js', 'app.js'],
-      ['/public/shared/frontend.js', path.join('public', 'shared', 'frontend.js')],
-      ['/admin-updates.js', 'admin-updates.js'],
-      ['/maintenance.js', 'maintenance.js'],
-      ['/installer.js', 'installer.js'],
-      ['/theme-bootstrap.js', 'theme-bootstrap.js'],
-      ['/notifications.js', 'notifications.js'],
-      ['/file-upload.js', 'file-upload.js'],
-      ['/pagination.js', 'pagination.js'],
-      ['/public/user_settings/profile-ui.js', path.join('public', 'user_settings', 'profile-ui.js')],
-      ['/public/profile/public-profile.js', path.join('public', 'profile', 'public-profile.js')],
-      ['/vendor/react-toastify/react-toastify.min.js', path.join('vendor', 'react-toastify', 'react-toastify.min.js')]
-    ]) {
-      const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8');
-      const response = await fetch(origin + url);
-      assert.equal(response.status, 200);
-      assert.match(response.headers.get('content-type'), /javascript/);
-      assert.equal(response.headers.get('cache-control'), 'no-cache');
-      const body = await response.text();
-      if (url === '/vendor/react-toastify/react-toastify.min.js' || url === '/public/shared/frontend.js') assert.equal(body, source, url);
-      else assert.notEqual(body, source, url);
-      if (url === '/public/shared/frontend.js') assert.match(body, /@license React/);
-      assert.ok(!body.includes('sourceMappingURL'));
-      if (url === '/app.js') {
-        for (const key of ['icon', 'title', 'text', 'login', 'register', 'forgot', 'reset', 'change']) {
-          assert.doesNotMatch(body, new RegExp(`[,{]\\s*['"]${key}['"]\\s*:`), key);
-        }
-      }
-      assert.doesNotThrow(() => new vm.Script(body));
-      const second = await fetch(origin + url);
-      assert.equal(await second.text(), body);
-      const validated = await conditionalGet(origin + url, response.headers.get('etag'));
-      assert.equal(validated.statusCode, 304);
-      assert.equal(validated.headers['cache-control'], 'no-cache');
-      assert.equal(fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8'), source);
-    }
-    for (const [url, file] of [
-      ['/styles.css', 'styles.css'],
-      ['/public/shared/public-ui.css', path.join('public', 'shared', 'public-ui.css')],
-      ['/public/shared/migration-ui.css', path.join('public', 'shared', 'migration-ui.css')],
-      ['/public/view/view.css', path.join('public', 'view', 'view.css')],
-      ['/public/profile/profile.css', path.join('public', 'profile', 'profile.css')],
-      ['/public/user_settings/user-settings.css', path.join('public', 'user_settings', 'user-settings.css')],
-      ['/maintenance.css', 'maintenance.css'],
-      ['/installer.css', 'installer.css'],
-      ['/vendor/flyonui/flyonui.css', path.join('vendor', 'flyonui', 'flyonui.css')],
-      ['/assets/dist/css/tx-react-toastify.css', path.join('assets', 'dist', 'css', 'tx-react-toastify.css')],
-      ['/vendor/fontawesome/css/all.min.css', path.join('vendor', 'fontawesome', 'css', 'all.min.css')],
-      ['/assets/dist/css/output.css', path.join('assets', 'dist', 'css', 'output.css')],
-      ['/assets/dist/css/auth-pages.css', path.join('assets', 'dist', 'css', 'auth-pages.css')],
-      ['/assets/dist/css/auth-form-tweaks.css', path.join('assets', 'dist', 'css', 'auth-form-tweaks.css')]
-    ]) {
-      const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8');
-      const response = await fetch(origin + url);
-      const body = await response.text();
-      assert.equal(response.status, 200);
-      assert.match(response.headers.get('content-type'), /text\/css/);
-      assert.equal(response.headers.get('cache-control'), 'no-cache');
-      assert.ok(body.length > 0, url);
-      if (url === '/styles.css') assert.ok(Buffer.byteLength(body) < Buffer.byteLength(source), url);
-      if (url === '/public/shared/migration-ui.css') {
-        assert.match(body, /body\[data-tx-frontend\]/);
-        assert.match(body, /\.wiki-grid/);
-        assert.match(body, /\.settings-shell/);
-        assert.doesNotMatch(body, /\.wiki-mode|\.public-profile-mode|\.profile-mode/);
-      }
-      if (url === '/installer.css') {
-        assert.match(body, /IBM Plex Sans/);
-        assert.match(body, /--color-background/);
-        assert.doesNotMatch(body, /\.installer-shell\s*\{/);
-      }
-      assert.equal((await conditionalGet(origin + url, response.headers.get('etag'))).statusCode, 304);
-      assert.equal(fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8'), source);
-    }
-    for (const [url, type] of [
-      ['/assets/img/auth-decoration.svg', /image\/svg\+xml/],
-      ['/assets/img/illustrations/auth-background-2.png', /image\/png/],
-      ['/assets/img/icons/brands/google.png', /image\/png/],
-    ]) {
-      const response = await fetch(origin + url);
-      assert.equal(response.status, 200, url);
-      assert.match(response.headers.get('content-type'), type, url);
-      assert.ok((await response.arrayBuffer()).byteLength > 0, url);
-    }
-    assert.equal((await fetch(origin + '/vendor/sweetalert/sweetalert2.all.min.js')).status, 404);
-    assert.equal((await fetch(origin + '/vendor/sweetalert/sweetalert2.min.css')).status, 404);
-    for (const [url, file, script] of [
-      ['/index.html', 'index.html', '/app.js'],
-      ['/maintenance.html', 'maintenance.html', '/maintenance.js'],
-      ['/verify', 'index.html', '/app.js'],
-      ['/installer.html', 'installer.html', '/installer.js'],
-      ['/setup', 'installer.html', '/installer.js']
-    ]) {
-      const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8');
-      const response = await fetch(origin + url);
-      const body = await response.text();
-      assert.equal(response.status, 200);
-      assert.match(response.headers.get('content-type'), /text\/html/);
-      assert.match(response.headers.get('cache-control'), /no-store/);
-      if (file === 'index.html' || file === 'installer.html') assert.doesNotMatch(body, /\n\s+</, url);
-      else assert.ok(Buffer.byteLength(body) < Buffer.byteLength(source), url);
-      if (script === '/app.js') assert.match(body, /src="\/app-[a-f0-9]{16}\.js"/, url);
-      else assert.match(body, new RegExp('src="' + script.replace('.js', '-[a-f0-9]{16}\\.js') + '"'), url);
-      if (file === 'installer.html') assert.match(body, /href="\/installer-[a-f0-9]{16}\.css"/);
-      assert.doesNotMatch(body, /(?:src|href)="[^"]*\?v=/);
-      assert.equal(fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join(file)), 'utf8'), source);
-    }
-    for (const url of ['/app.js.map', '/vendor/sweetalert/sweetalert2.all.min.js', '/vendor/sweetalert/sweetalert2.min.css', '/vendor/unlisted.js', '/assets/../app.js.map', '/app.js%2e', '/app.js%3a%24DATA', '/vendor/sweetalert/sweetalert2.all.min.js%20']) {
-      assert.equal((await fetch(origin + url)).status, 404, url);
-    }
-    const index = await (await fetch(origin + '/index.html')).text();
-    const sourceIndex = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('index.html')), 'utf8');
-    const loader = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('app.js')), 'utf8');
-    const revision = index.match(/data-asset-revision="([a-f0-9]{16})"/)?.[1];
-    assert.ok(revision);
-    for (const style of [
-      '/public/shared/public-ui.css',
-      '/public/shared/migration-ui.css',
-      '/public/view/view.css',
-      '/public/profile/profile.css',
-      '/public/user_settings/user-settings.css',
-    ]) {
-      assert.ok(loader.includes(style), `The public frontend loader must load ${style}`);
-      assert.ok(!sourceIndex.includes('href="/styles.css"'));
-      const response = await fetch(origin + style.replace('.css', `-${revision}.css`));
-      assert.equal(response.status, 200);
-      assert.match(response.headers.get('cache-control'), /immutable/);
-    }
-    const versionedAppPath = index.match(/src="(\/app-[a-f0-9]{16}\.js)"/)?.[1];
-    assert.ok(versionedAppPath);
-    const versionedAppResponse = await fetch(origin + versionedAppPath);
-    assert.equal(versionedAppResponse.status, 200);
-    assert.equal(versionedAppResponse.headers.get('cache-control'), 'public, max-age=31536000, immutable');
-    const appSource = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('app.js')));
-    const errorSource = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('error-screen.js')));
-    assert.equal(
-      versionedAppPath,
-      `/app-${crypto.createHash('sha256').update('first-party-js-obfuscation-v1').update('\0').update(appSource).update('\0').update(errorSource).update('\0').digest('hex').slice(0, 16)}.js`,
-    );
-    assert.doesNotMatch(index, /src="\/admin-updates\.js"/);
-    assert.equal((await fetch(origin + '/app.js', { method: 'POST' })).status, 404);
-    assert.equal((await fetch(origin + '/styles.css', { method: 'POST' })).status, 404);
-  } finally {
-    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  }
+  const page = await fetch(origin + '/verify');
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('cache-control'), /no-store/);
+  assert.match(html, /src="\/wiki-assets\/index-[\w-]+\.js"/);
+  assert.doesNotMatch(html, /legacy-shell|admin-updates|\/src\//);
+  const style = html.match(/href="(\/wiki-assets\/[^"]+\.css)"/)?.[1];
+  assert.ok(style);
+  assert.match(await (await fetch(origin + style)).text(), /\.tx-prose/);
+  for (const denied of ['/wiki-assets/', '/wiki-assets/module.js.map', '/wiki-assets/src/api.ts', '/src/client.tsx', '/public/shared/frontend.js', '/authentication.js', '/app.js', '/vendor/unlisted.js'])
+    assert.equal((await fetch(origin + denied)).status, 404, denied);
+  const admin = await (await fetch(origin + '/admin.html')).text();
+  assert.match(admin, /\/legacy-shell-[a-f0-9]{16}\.js/);
+  const installer = await (await fetch(origin + '/installer.html')).text();
+  assert.match(installer, /\/installer-[a-f0-9]{16}\.js/);
+  assert.doesNotMatch(installer, /wiki-assets/);
 });

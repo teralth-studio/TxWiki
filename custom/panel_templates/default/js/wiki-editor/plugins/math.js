@@ -29,7 +29,7 @@
           c.textarea('source', 'LaTeX'),
           { type: 'htmlpanel', html: '<div id="' + id + '" class="wiki-math-preview" role="status"></div>' },
         ],
-        { mode: node?.dataset.math || 'block', source: node?.textContent || 'E = mc^2' },
+        { mode: node?.dataset.math || 'block', source: node?.innerText || 'E = mc^2' },
         () => false,
         {
           onChange: (api) => {

@@ -21,8 +21,6 @@ Files:
 - theme.css: scoped stylesheet used by the theme.
 - source/public/index.html: public page shell reference for theme authors.
 - source/public/styles.css: complete Lovable theme stylesheet reference.
-- source/public/wiki.html, profile.html, settings.html: editable rendered
-  references for all three redesigned surfaces; sample text is preview-only.
 
 Edit settings.json and theme.css, give the theme a name other than Default, and
 upload this ZIP in the Themes panel. The source/public files are retained as editable reference files;
@@ -60,20 +58,23 @@ async function writeThemeSourceArchive(projectRoot = path.resolve(__dirname, '..
     throw new Error('THEME_SOURCE_PATH_INVALID');
   const resolvedTarget = path.join(realOutputDirectory, ARCHIVE_NAME);
   const archive = new yazl.ZipFile();
+  const files = await fs.promises.readdir(path.join(root, 'custom/templates/default/build/wiki-assets'));
+  const styles = files.filter(name => /^[A-Za-z0-9_.-]+\.css$/.test(name));
   const sources = [
     ['scripts/default-theme/settings.json', 'settings.json'],
     ['scripts/default-theme/theme.css', 'theme.css'],
     ['public/index.html', 'source/public/index.html'],
-    ['public/public/shared/reference/styles.css', 'source/public/styles.css'],
-    ['public/public/shared/reference/wiki.html', 'source/public/wiki.html'],
-    ['public/public/shared/reference/profile.html', 'source/public/profile.html'],
-    ['public/public/shared/reference/settings.html', 'source/public/settings.html'],
+    ...styles.map(name => ['custom/templates/default/build/wiki-assets/' + name, 'source/public/styles.css']),
   ];
   try {
     for (const [source, archivePath] of sources) {
-      let content=await readProjectFile(root, source);
-      if(source.startsWith('public/public/shared/reference/') && source.endsWith('.html'))
-        content=Buffer.from(content.toString('utf8').replace(/(<link rel="stylesheet" href=")[^"]+("\s*>)/g,'$1styles.css$2'));
+      let content = await readProjectFile(root, source);
+      if (archivePath.endsWith('/index.html')) {
+        const html = content.toString('utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+          .replace(/<link[^>]+rel="modulepreload"[^>]*>/gi, '')
+          .replace(/href="\/wiki-assets\/[^"]+\.css"/g, 'href="styles.css"');
+        content = Buffer.from(html);
+      }
       archive.addBuffer(content, archivePath, { mode: 0o600, compress: true });
     }
     archive.addBuffer(Buffer.from(ARCHIVE_README, 'utf8'), 'README.txt', { mode: 0o600, compress: true });

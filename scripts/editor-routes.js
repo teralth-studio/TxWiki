@@ -29,9 +29,11 @@ function registerEditorRoutes(
     standardHeaders: true,
     legacyHeaders: false,
   });
+  const previewLimit = rateLimit({ windowMs: 60000, limit: 180, standardHeaders: true, legacyHeaders: false });
   app.use('/api/admin/pages', (req, res, next) => {
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
-    auth(req, res, () => pageWriteLimit(req, res, next));
+    const limit = req.method === 'POST' && /^\/preview\/?$/i.test(req.path) ? previewLimit : pageWriteLimit;
+    auth(req, res, () => limit(req, res, next));
   });
   app.post('/api/admin/editor/markdown/import', ...author, conversionLimit, (req, res, next) => {
     try {
@@ -48,7 +50,10 @@ function registerEditorRoutes(
       next(error);
     }
   });
-  app.get('/api/admin/editor/capabilities', ...author, async (req, res, next) => {
+  const editorConfiguration = requireAnyPermission
+    ? [auth, requireAnyPermission(['pages.create_edit', 'settings.identity', 'header_links.create_edit'])]
+    : author;
+  app.get('/api/admin/editor/capabilities', ...editorConfiguration, async (req, res, next) => {
     try {
       res.set('Cache-Control', 'private, no-store').json({
         capabilities: await editorCapabilities(req),

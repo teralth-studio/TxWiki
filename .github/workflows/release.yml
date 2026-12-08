@@ -220,7 +220,10 @@ jobs:
           npm run build:assets
 
       - name: Run unit tests
-        run: npm run test:unit
+        run: |
+          npm run typecheck:wiki
+          npm run test:wiki
+          npm run test:unit
 
   category1_complete:
     name: Category 1 - validation complete

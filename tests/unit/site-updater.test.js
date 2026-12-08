@@ -751,8 +751,12 @@ test('update preflight validates every JavaScript file in the install inventory'
     );
     for (const file of files)
       assert.doesNotThrow(
-        () => new vm.Script(file.content.toString('utf8'), { filename: file.path }),
-        `Legacy installer cannot parse ${file.path}`,
+        () => {
+          if (file.path.startsWith('custom/templates/default/build/wiki-assets/'))
+            require('acorn').parse(file.content.toString('utf8'), { ecmaVersion: 'latest', sourceType: 'module' });
+          else new vm.Script(file.content.toString('utf8'), { filename: file.path });
+        },
+        `Installer contains invalid JavaScript in ${file.path}`,
       );
     await preflightUpdatePackage(
       { files, migrations: [] },

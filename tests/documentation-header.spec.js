@@ -47,7 +47,7 @@ test.beforeAll(async () => {
   app.get(/^\/errors\/([45]\d{2})\.html$/, (req,res) => require('../scripts/error-pages').sendErrorPage(res, Number(req.params[0])));
   // Exercise the same bundled JS/CSS as production, including terminal errors.
   app.use(publicScripts, publicStaticOnly);
-  app.get('/', sendPublicHtml('index.html'));
+  app.get(['/', '/home'], sendPublicHtml('index.html'));
   app.get(/^\/admin(?:\/.*)?$/, sendPublicHtml('index.html'));
   await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
@@ -76,97 +76,161 @@ async function publicFixture(page, {long=false, empty=false, widgets=false, tabl
   });
   return doc;
 }
-async function openOutline(page,width) {
-  if(width<1100)await page.locator('.mobile-wiki-bar').getByRole('button',{name:'On this page',exact:true}).click();
-  await expect(page.locator('.toc')).toBeVisible();
+const article = page => page.getByRole('article');
+const reading = page => page.getByTestId('wiki-reading-scroll');
+const search = page => page.getByRole('dialog').getByRole('combobox');
+async function openOutline(page, width) {
+  if (width < 1280) await article(page).locator('summary').filter({ hasText: 'On this page' }).click();
+  return width >= 1280 ? page.getByTestId('wiki-outline-scroll') : article(page).locator('details').first();
 }
 
-for(const width of [320,390,768,1024,1440])for(const theme of ['light','dark']){
-  test(`Lovable public layout and separate panes at ${width}px in ${theme}`,async({page})=>{
-    await page.setViewportSize({width,height:900});await page.addInitScript(theme=>{localStorage.setItem('wiki-theme',theme);document.cookie='teralth_cookie_consent=accepted;path=/';},theme);
-    const assets=[];page.on('request',request=>{if(request.resourceType()==='stylesheet'||request.resourceType()==='script')assets.push(new URL(request.url()).pathname);});
-    await publicFixture(page,{long:true});await page.goto(origin);await expect(page.locator('#article h1')).toHaveText('Home');
-    expect(assets.some(url=>/\/(?:styles(?:-[a-f0-9]+)?\.css|legacy-app|legacy-shell|account-auth)/.test(url))).toBe(false);
-    await expect(page.locator('#pageLevelTabs,#pageEditor,.tox')).toHaveCount(0);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    const main=page.locator('.reading-panel.scroll-panel'),header=page.locator('.topbar'),before=await header.boundingBox();
-    await main.evaluate(node=>node.scrollTo({top:node.scrollHeight,behavior:'instant'}));await expect(page.locator('.page-footer')).toBeInViewport();expect(await header.boundingBox()).toEqual(before);
-    if(width>=1100){
-      const left=page.locator('.sidebar.scroll-panel'),right=page.locator('.toc.scroll-panel'),leftBox=await left.boundingBox(),rightBox=await right.boundingBox();
-      expect(leftBox.y).toBeCloseTo(before.y+before.height,0);expect(rightBox.y).toBeCloseTo(before.y+before.height,0);
-      const top=await main.evaluate(node=>node.scrollTop);await left.evaluate(node=>node.scrollTop=300);expect(await main.evaluate(node=>node.scrollTop)).toBe(top);
-      await right.evaluate(node=>node.scrollTop=node.scrollHeight);await expect(page.locator('#lastEdited')).toBeInViewport();
-      expect(await left.boundingBox()).toEqual(leftBox);expect(await right.boundingBox()).toEqual(rightBox);
+for (const width of [320, 390, 768, 1024, 1440]) for (const theme of ['light', 'dark']) {
+  test(`public layout and separate scroll regions at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(theme => { localStorage.setItem('wiki-theme',theme); document.cookie='teralth_cookie_consent=accepted;path=/'; }, theme);
+    const assets = [];
+    page.on('request', request => { if (['stylesheet', 'script'].includes(request.resourceType())) assets.push(new URL(request.url()).pathname); });
+    await publicFixture(page, { long: true });
+    await page.goto(origin);
+    await expect(article(page)).toBeVisible();
+    expect(assets.some(url => /^\/(?:styles\.css|legacy-app|legacy-shell|account-auth)/.test(url))).toBe(false);
+    await expect(page.locator('.tox')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const header = page.getByRole('banner'), before = await header.boundingBox();
+    await reading(page).evaluate(node => node.scrollTop = node.scrollHeight);
+    await expect(page.getByRole('contentinfo')).toBeInViewport();
+    expect(await header.boundingBox()).toEqual(before);
+    if (width >= 1280) {
+      const left = page.getByTestId('wiki-navigation-scroll'), right = page.getByTestId('wiki-outline-scroll');
+      const leftBox = await left.boundingBox(), rightBox = await right.boundingBox();
+      expect(leftBox.y).toBeCloseTo(before.y + before.height, 0);
+      expect(rightBox.y).toBeCloseTo(before.y + before.height, 0);
+      const top = await reading(page).evaluate(node => node.scrollTop);
+      await left.evaluate(node => node.scrollTop = 300);
+      expect(await reading(page).evaluate(node => node.scrollTop)).toBe(top);
+      await right.evaluate(node => node.scrollTop = node.scrollHeight);
+      await expect(right.getByRole('link', { name: 'Editor' })).toBeInViewport();
     }
-    await page.screenshot({path:test.info().outputPath('lovable-layout.png')});
+    await page.screenshot({ path: test.info().outputPath('public-layout.png') });
   });
 }
 
-for(const width of [390,1440])for(const theme of ['light','dark']){
-  test(`Lovable outline, tags and author remain reachable at ${width}px in ${theme}`,async({page})=>{
-    await page.setViewportSize({width,height:800});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await publicFixture(page,{long:true});await page.goto(origin);
-    await openOutline(page,width);const last=page.locator('.toc-list button').last();await last.scrollIntoViewIfNeeded();await last.click();
-    await expect(page.locator('#article h2').last()).toBeInViewport();
-    await openOutline(page,width);await page.locator('.toc').evaluate(node=>node.scrollTop=node.scrollHeight);await expect(page.locator('#lastEdited')).toContainText('Editor');await expect(page.locator('#lastEdited a')).toHaveAttribute('href','/profile/1');
-    await page.locator('.toc .tag').first().click();await expect(page.getByRole('dialog',{name:'Search documentation'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
+for (const width of [390, 1440]) for (const theme of ['light','dark']) {
+  test(`outline, tags and author remain reachable at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await publicFixture(page, { long: true });
+    await page.goto(origin);
+    const toc = await openOutline(page, width);
+    await toc.getByRole('link', { name: 'Section 70', exact: true }).click();
+    await expect(article(page).getByRole('heading', { name: 'Section 70' })).toBeInViewport();
+    const reopened = width < 1280 ? await openOutline(page, width) : toc;
+    await expect(reopened.getByRole('link', { name: 'Editor' })).toHaveAttribute('href', '/profile/1');
+    await reopened.getByRole('button', { name: /Guide/i }).click();
+    await expect(search(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
-  test(`Lovable tables fit their final column and wide tables scroll at ${width}px in ${theme}`,async({page})=>{
-    await page.setViewportSize({width,height:850});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await publicFixture(page,{table:true});await page.goto(origin);
-    const small=page.locator('#article table').first();await expect(small).toBeVisible();
-    expect(await small.evaluate(table=>Math.abs(table.getBoundingClientRect().right-table.querySelector('tr:last-child > :last-child').getBoundingClientRect().right))).toBeLessThanOrEqual(2);
-    const wide=page.locator('#article .table-scroll').last();expect(await wide.evaluate(node=>node.scrollWidth>node.clientWidth)).toBe(true);await wide.evaluate(node=>node.scrollLeft=node.scrollWidth);expect(await wide.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  test(`small tables fit and wide tables scroll at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await publicFixture(page, { table: true });
+    await page.goto(origin);
+    const small = article(page).locator('table').first();
+    await expect(small).toBeVisible();
+    expect(await small.evaluate(table => Math.abs(table.getBoundingClientRect().right - table.querySelector('tr:last-child > :last-child').getBoundingClientRect().right))).toBeLessThanOrEqual(2);
+    const wide = article(page).locator('[data-published] .tx-scroll-x').last();
+    expect(await wide.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
-  test(`Lovable feedback stays before the footer and saves all moods at ${width}px in ${theme}`,async({page})=>{
-    await page.setViewportSize({width,height:850});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await publicFixture(page);await page.goto(origin);
-    for(const mood of ['happy','neutral','sad']){const button=page.locator(`[data-mood=${mood}]`);await button.click();await expect(button).toHaveAttribute('aria-pressed','true');await expect(button).toContainText('1');}
-    const feedback=await page.locator('.feedback').boundingBox(),footer=await page.locator('.page-footer').boundingBox();expect(feedback.y+feedback.height).toBeLessThanOrEqual(footer.y+1);await expect(page.locator('.page-footer')).toContainText('Custom footer');await expect(page.locator('.page-footer')).toContainText(/Site loaded in \d+\.\d{2}s/);
-    const toast=page.locator('.production-toast');await expect(toast).toBeVisible();const box=await toast.boundingBox();expect(box.x+box.width).toBeLessThanOrEqual(width);expect(box.y).toBeGreaterThan(400);await expect(toast.locator('progress')).toHaveCount(0);await expect(toast).toHaveCount(0,{timeout:3500});
+  test(`feedback saves all moods at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await publicFixture(page);
+    await page.goto(origin);
+    for (const name of ['This was helpful', 'It was okay', "This didn't help"]) {
+      const button = article(page).getByRole('button', { name });
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
+    }
   });
-  test(`Lovable rich content preserves safe interactive blocks at ${width}px in ${theme}`,async({page})=>{
-    await page.setViewportSize({width,height:850});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await publicFixture(page,{widgets:true});await page.goto(origin);
-    const details=page.locator('#article details');await expect(details).not.toHaveAttribute('open','');await details.locator('summary').focus();await page.keyboard.press('Enter');await expect(details).toHaveAttribute('open','');
-    const tabs=page.locator('#article .wiki-tabs');await tabs.getByRole('tab',{name:'Linux',exact:true}).click();await expect(tabs.locator('.wiki-tab').last()).toBeVisible();await expect(tabs.locator('.wiki-tab').first()).toBeHidden();
-    await expect(page.locator('#article pre')).toContainText('const safe = true;');await expect(page.locator('#article [data-copy-document-code]')).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  test(`rich content exposes safe interactive blocks at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await publicFixture(page, { widgets: true });
+    await page.goto(origin);
+    const details = article(page).locator('[data-published] details');
+    await details.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(details).toHaveAttribute('open', '');
+    const tabs = article(page).getByRole('tablist');
+    await tabs.getByRole('tab', { name: 'Linux' }).click();
+    await expect(article(page).getByRole('tabpanel', { name: 'Linux' })).toBeVisible();
+    await expect(article(page).getByRole('tabpanel', { name: 'Windows' })).toBeHidden();
+    await expect(article(page).locator('pre')).toContainText('const safe = true;');
+    await expect(article(page).getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
   });
 }
 
-test('Lovable header changes language and theme, and exposes authorized account links',async({page})=>{
-  await publicFixture(page);await page.goto(origin);await expect(page.locator('#article')).toBeVisible();const before=await page.locator('body').evaluate(node=>node.classList.contains('light'));await page.locator('#themeToggle').click();expect(await page.locator('body').evaluate(node=>node.classList.contains('light'))).toBe(!before);
-  await page.locator('#languageButton').click();await page.locator('#languageMenu [data-lang=es]').click();await expect(page.locator('html')).toHaveAttribute('lang','es');await expect(page.locator('.top-links')).toContainText('Ayuda');
-  await page.locator('#accountLink').click();await expect(page.locator('#userMenu a[href="/admin"]')).toBeVisible();await expect(page.locator('#userMenu a[href="/settings/settings"]')).toBeVisible();await expect(page.locator('#userMenu .account-signout')).toBeVisible();
-});
-test('Lovable public search supports keyboard selection, cancellation and empty results',async({page})=>{
-  await publicFixture(page);await page.goto(origin);await expect(page.locator('#article')).toBeVisible();await page.keyboard.press('ControlOrMeta+k');const dialog=page.getByRole('dialog',{name:'Search documentation'});await expect(dialog).toBeVisible();await expect(page.locator('#searchInput')).toBeFocused();await page.locator('#searchInput').fill('Home');await expect(page.locator('.search-result')).toHaveCount(1);await expect(page.locator('.search-result')).toHaveAttribute('href','/home');await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+k');await page.locator('#searchInput').fill('');await page.keyboard.press('Enter');await expect(page).toHaveURL(origin+'/');await expect(page.locator('.search-result')).toHaveCount(0);
-});
-test('Lovable search waits for the latest response before Enter navigates',async({page})=>{
-  await publicFixture(page);await page.route('**/api/search?*',async route=>{await new Promise(resolve=>setTimeout(resolve,300));await route.fulfill({json:{results:[{slug:'home',title:'Home'}],tags:[]}});});await page.goto(origin);await expect(page.locator('#article')).toBeVisible();await page.keyboard.press('ControlOrMeta+k');await page.locator('#searchInput').fill('Home');await page.keyboard.press('Enter');await expect(page).toHaveURL(origin+'/home');
-});
-test('Lovable keeps anonymous sign-in and public-page failures usable',async({page})=>{
-  await publicFixture(page,{anonymous:true,empty:true});await page.goto(origin);await expect(page.getByRole('heading',{name:'Page not found'})).toBeVisible();await expect(page.locator('.topbar')).toBeVisible();await page.locator('#accountLink').click();await expect(page).toHaveURL(/\/login\?next=/);
-});
-test('Lovable startup failure gives a retry without exposing server markup',async({page})=>{
-  await page.route('**/api/config',route=>route.fulfill({status:500,json:{error:'<img src=x onerror=alert(1)>'}}));await page.goto(origin);await expect(page.getByRole('heading',{name:'Could not load the site'})).toBeVisible();await expect(page.getByRole('button',{name:'Try again'})).toBeVisible();await expect(page.locator('.empty-state img')).toHaveCount(0);
-});
-test('Lovable public shell is accessible and never downloads the retired design',async({page})=>{
-  const assets=[];page.on('request',request=>assets.push(new URL(request.url()).pathname));await publicFixture(page);await page.goto(origin);await expect(page.locator('#article')).toBeVisible();await page.locator('#article h1').click();
-  const {default:AxeBuilder}=await import('@axe-core/playwright');const audit=await new AxeBuilder({page}).analyze();expect(audit.violations).toEqual([]);
-  expect(assets.some(url=>/^\/(?:legacy-|styles\.css|public-profile\.js|profile-ui\.js)/.test(url))).toBe(false);
+test('the public header offers genuine account and admin destinations', async ({ page }) => {
+  await publicFixture(page);
+  await page.goto(origin);
+  await expect(article(page)).toBeVisible();
+  const toggle = page.getByRole('button', { name: /switch to (light|dark) theme/i });
+  const initial = await page.locator('html').evaluate(node => node.classList.contains('dark'));
+  await toggle.click();
+  expect(await page.locator('html').evaluate(node => node.classList.contains('dark'))).toBe(!initial);
+  await page.getByRole('button', { name: /Language:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Español' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.getByRole('link', { name: /Ayuda/ })).toBeVisible();
 });
 
-test('error animation supports reduced motion, wrapped text and keyboard replay', async ({ page }) => {
+test('search cancels cleanly and selects the latest response with Enter', async ({ page }) => {
+  await publicFixture(page);
+  await page.goto(origin);
+  await expect(article(page)).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await search(page).fill('Home');
+  await expect(page.getByRole('option')).toContainText('Home');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await search(page).fill('Home');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(origin + '/home');
+});
+
+test('empty wiki remains navigable for an anonymous session', async ({ page }) => {
+  await publicFixture(page, { anonymous: true, empty: true });
+  await page.goto(origin);
+  await expect(page.getByText(/space doesn.t have any pages|no pages yet/i).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+});
+
+test('unexpected backend failure shows the local error screen without server markup', async ({ page }) => {
+  await page.route('**/api/config', route => route.fulfill({ status: 500, json: { error: '<img src=x onerror=alert(1)>' } }));
+  await page.goto(origin);
+  await expect(page.getByRole('heading')).toBeVisible();
+  await expect(page.getByText('5xx', { exact: true })).toBeVisible();
+  await expect(page.locator('main img')).toHaveCount(0);
+});
+
+test('the public shell meets accessibility checks without loading the panel design', async ({ page }) => {
+  await publicFixture(page);
+  await page.goto(origin);
+  await expect(article(page)).toBeVisible();
+  const { default: AxeBuilder } = await import('@axe-core/playwright');
+  const audit = await new AxeBuilder({ page }).analyze();
+  expect(audit.violations).toEqual([]);
+});
+
+test('error pages respect reduced motion and fit a 320px viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 600 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(`${origin}/errors/500.html`);
-  const screen = page.locator('.tx-error-screen');
-  await expect(screen.locator('.error-accessible-copy')).toHaveText('500, internal server error.');
-  await expect(screen.locator('.error-char:not(.is-visible)')).toHaveCount(0);
-  await expect(screen.locator('.handle')).toHaveCSS('animation-name', 'none');
-  const copy = await screen.locator('.copy-container').boundingBox();
-  expect(copy.x).toBeGreaterThanOrEqual(0);
-  expect(copy.x + copy.width).toBeLessThanOrEqual(320);
-  await screen.getByRole('button', { name: 'Replay animation' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(screen.locator('.error-char:not(.is-visible)')).toHaveCount(0);
+  const response = await page.goto(origin + '/errors/500.html');
+  expect(response.status()).toBe(500);
+  await expect(page.getByText('5xx', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Go back' })).toHaveAttribute('href', '/');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

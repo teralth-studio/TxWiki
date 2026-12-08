@@ -18,29 +18,29 @@ async function request(page, url, method = 'GET', body) {
 test('profile passkey controls adapt to themes/mobile and cancel without creating or deleting keys', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(fixture.origin + '/login');
-  await expect(page.locator('#passkeyLogin')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
   await request(page, '/fixture/session/1', 'POST');
   await page.goto(fixture.origin + '/settings/security');
-  const section = page.locator('#profilePasskeys');
+  const section = page.getByRole('region', { name: 'Passkeys', exact: true });
   await expect(section.getByRole('heading', { name: 'Passkeys', exact: true })).toBeVisible();
-  await expect(page.locator('#profileContent')).toContainText('Password and OAuth sign-ins still require 2FA when enabled.');
-  const dialog = page.locator('dialog.design-dialog');
-  const supported = await page.evaluate(() => Boolean(window.PublicKeyCredential && navigator.credentials));
+  await expect(section).toContainText(/password and external provider sign-ins/i);
+  const dialog = page.getByRole('dialog');
+  const supported = await page.evaluate(() => Boolean(window.PublicKeyCredential?.parseCreationOptionsFromJSON));
   if (supported) {
     await section.getByRole('button', { name: 'Add passkey', exact: true }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.locator('[data-dialog-action=confirm]')).toBeDisabled();
-    await dialog.locator('[data-dialog-action=cancel]').click();
+    await expect(dialog.getByRole('button', { name: /Continue|Register passkey|Delete/ })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(section.getByRole('button', { name: 'Add passkey', exact: true })).toBeEnabled();
   } else {
     await expect(section.getByRole('button', { name: 'Add passkey', exact: true })).toBeDisabled();
-    await expect(section.getByRole('status')).toContainText('supported browser');
+    await expect(section.getByRole('status').filter({ hasText: /browser or device/i })).toBeVisible();
   }
   expect((await request(page, '/api/profile/passkeys')).data.passkeys).toEqual([]);
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.locator('#themeToggle').click();
+    await page.getByRole('button', { name: /Switch to .* theme/ }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: test.info().outputPath(`passkeys-${width}.png`), fullPage: true });
   }
@@ -57,7 +57,7 @@ test('login exposes passkey sign-in and rejects a forged assertion', async ({ pa
 
 test('real signed WebAuthn enrollment and login bypass only the extra TOTP step', async ({ page, browserName }) => {
   await page.goto(fixture.origin + '/login');
-  await expect(page.locator('#passkeyLogin')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
   if (browserName !== 'chromium') {
     // Chromium exposes a virtual authenticator. Other engines still exercise the real verifier's rejection path.
     await request(page, '/fixture/session/1', 'POST');
@@ -70,13 +70,14 @@ test('real signed WebAuthn enrollment and login bypass only the extra TOTP step'
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
   await request(page, '/fixture/session/1', 'POST');
   await page.goto(fixture.origin + '/settings/security');
-  await page.locator('#passkeyName').fill('My test passkey');
   await page.getByRole('button', { name: 'Add passkey', exact: true }).click();
-  const dialog = page.locator('dialog.design-dialog');
+  await page.getByRole('textbox', { name: 'Passkey name' }).fill('My test passkey');
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue', exact: true }).click();
+  const dialog = page.getByRole('dialog');
   await dialog.locator('input[type=password]').fill(fixture.password);
-  await dialog.locator('[data-dialog-action=confirm]').click();
-  await expect(page.locator('.passkey-list')).toContainText('My test passkey');
-  await expect(page.locator('#profileDisable2fa')).toBeVisible();
+  await dialog.getByRole('button', { name: /Continue|Register passkey|Delete/ }).click();
+  await expect(page.getByRole('region', { name: 'Passkeys', exact: true })).toContainText('My test passkey');
+  await expect(page.getByRole('button', { name: /Turn off 2FA/ })).toBeVisible();
   await request(page, '/fixture/logout', 'POST');
   await page.goto(fixture.origin + '/login');
   const options = (await request(page, '/api/auth/passkeys/options', 'POST', {})).data;
@@ -95,11 +96,11 @@ test('real signed WebAuthn enrollment and login bypass only the extra TOTP step'
   expect(state.user.id).toBe(1); expect(state.user.twoFactorEnabled).toBe(true);
   expect(state.pendingTwoFactor).toBe(false); expect(state.passkeyId).toBeTruthy();
   await page.goto(fixture.origin + '/settings/security');
-  await page.getByRole('button', { name: 'Delete passkey: My test passkey' }).click();
-  await dialog.locator('[data-dialog-action=cancel]').click();
-  await expect(page.locator('.passkey-list')).toContainText('My test passkey');
-  await page.getByRole('button', { name: 'Delete passkey: My test passkey' }).click();
+  await page.getByRole('button', { name: 'Delete My test passkey' }).click();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Passkeys', exact: true })).toContainText('My test passkey');
+  await page.getByRole('button', { name: 'Delete My test passkey' }).click();
   await dialog.locator('input[type=password]').fill(fixture.password);
-  await dialog.locator('[data-dialog-action=confirm]').click();
-  await expect(page.locator('.passkey-list')).toContainText('No passkeys added');
+  await dialog.getByRole('button', { name: /Continue|Register passkey|Delete/ }).click();
+  await expect(page.getByRole('region', { name: 'Passkeys', exact: true })).toContainText(/no passkeys/i);
 });

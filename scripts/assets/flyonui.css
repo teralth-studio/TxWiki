@@ -10,6 +10,6 @@
 @plugin "@iconify/tailwind4";
 
 @source "../../custom/panel_templates/default";
-@source "../../custom/templates/default/js/account-auth.js";
-@source "../../custom/templates/default/js/dialog.js";
-@source "../../custom/templates/default/js/notifications.js";
+@source "../../custom/panel_templates/default/js/account-auth.js";
+@source "../../custom/panel_templates/default/js/dialog.js";
+@source "../../custom/panel_templates/default/js/notifications.js";

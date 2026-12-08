@@ -61,7 +61,7 @@ test('public HTML shell uses English for static fallback copy', () => {
     '¿Te resultó útil esta página?',
   ]) assert.ok(!html.includes(phrase), `Public HTML still has the Spanish fallback: ${phrase}`);
   assert.match(html, /Loading/);
-  const wiki = fs.readFileSync(path.join(root, 'custom/templates/default/js/src/public/ProductionWiki.tsx'), 'utf8');
-  assert.match(wiki, /Search documentation/);
-  assert.match(wiki, /Was this page helpful\?/);
+  const dictionary = fs.readFileSync(path.join(root, 'custom/templates/default/src/lib/i18n-dict.ts'), 'utf8');
+  assert.match(dictionary, /"Buscar…": "Search…"/);
+  assert.match(dictionary, /Was this page helpful/);
 });

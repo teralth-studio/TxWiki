@@ -24,7 +24,7 @@ async function edit(page: any, theme = 'dark', width = 1440) {
   try {
     await expect(page.locator('#savePage')).toBeEnabled({ timeout: 15000 });
   } catch (error) {
-    throw Error(errors.join('\n') + '\n' + (await page.locator('body').innerText()) + '\n' + error);
+    throw Error(errors.join('\n') + '\n' + (await page.locator('html > body').innerText()) + '\n' + error);
   }
 }
 async function set(page: any, html: string) {
@@ -35,7 +35,7 @@ async function set(page: any, html: string) {
   }, html);
 }
 async function preview(page: any) {
-  await page.locator('#pageLevelTabs').getByRole('tab', { name: 'View', exact: true }).click();
+
   await expect(page.locator('.wiki-editor-preview')).toBeVisible();
   return page.locator('.wiki-editor-preview');
 }

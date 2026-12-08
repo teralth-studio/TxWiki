@@ -7,9 +7,10 @@ const { senderEmailAddress, validEmailAddress } = require('../../scripts/auth/em
 const { credentialBinding, persistAuthenticatedSession, PERSISTENT_COOKIE_MS } = require('../../scripts/session-security');
 
 const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+const authSource = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'auth', 'account-routes.js'), 'utf8').replace(/\r\n/g, '\n');
 function route(pathname, nextPath, dependencies) {
-  const start = source.indexOf(`app.post('${pathname}'`);
-  const end = source.indexOf(`\napp.post('${nextPath}'`, start);
+  const start = authSource.indexOf(`app.post('${pathname}'`);
+  const end = authSource.indexOf(`\n  app.post('${nextPath}'`, start);
   assert.ok(start >= 0 && end > start);
   let handler;
   const context = {
@@ -22,7 +23,7 @@ function route(pathname, nextPath, dependencies) {
     backupTimeZone: 'America/Guayaquil',
     ...dependencies,
   };
-  vm.runInNewContext(source.slice(start, end), context);
+  vm.runInNewContext(authSource.slice(start, end), context);
   return handler;
 }
 function response() {

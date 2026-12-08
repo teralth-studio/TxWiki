@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ToastContainer } from 'react-toastify';
 import { Router, useInstallerPath, useNavigate } from './router';
@@ -30,6 +30,9 @@ function Installer() {
     }
   }, [hydrated, already, open, state, navigate]);
   useEffect(() => { document.title = t.meta.installer; }, [t]);
+  useLayoutEffect(() => {
+    if (hydrated) document.getElementById('bootSkeleton')?.remove();
+  }, [hydrated]);
   const Screen = screens[current] || Welcome;
   return <div className="min-h-screen" data-ready={hydrated}>
     <a href="#installer-main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground">{t.skipToContent}</a>

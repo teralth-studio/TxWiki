@@ -39,25 +39,26 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('mobile sign-in fits the viewport and supports touch controls', async ({ page }) => {
-  await page.goto(`${origin}/login`);
-
-  await expect(page.locator('#authPanel')).toContainText('Sign in');
-  await expect(page.locator('#loginId')).toBeVisible();
-  await expect(page.locator('#loginPass')).toBeVisible();
-
-  const layout = await page.evaluate(() => ({
-    viewportWidth: document.documentElement.clientWidth,
-    documentWidth: document.documentElement.scrollWidth,
-    card: document.querySelector('#authPanel .bg-base-100').getBoundingClientRect().toJSON(),
-  }));
-  expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
-  expect(layout.card.left).toBeGreaterThanOrEqual(0);
-  expect(layout.card.right).toBeLessThanOrEqual(layout.viewportWidth);
-
-  await page.locator('#loginId').tap();
-  await page.locator('#loginId').fill('mobile@example.test');
-  await page.locator('#loginPass').fill('Test-password-123');
-  await page.getByRole('button', { name: 'Show password' }).tap();
-  await expect(page.locator('#loginPass')).toHaveAttribute('type', 'text');
-  await expect(page.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true');
+  const scripts = [];
+  page.on('request', request => { if (request.resourceType() === 'script') scripts.push(new URL(request.url()).pathname); });
+  let unblock;
+  const pending = new Promise(resolve => { unblock = resolve; });
+  await page.route('**/api/auth/me', async route => {
+    await pending;
+    await route.fulfill({ json: { user: null, csrfToken: 'mobile-test-token' } });
+  });
+  try {
+    await page.goto(`${origin}/login`, { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('status').first()).toBeVisible();
+  } finally { unblock(); }
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page).toHaveTitle('Sign in | Teralth Wiki');
+  expect(scripts.some(path => /^\/wiki-assets\/index-[\w-]+\.js$/.test(path))).toBe(true);
+  expect(scripts.some(path => /legacy-shell|legacy-app|account-auth/.test(path))).toBe(false);
+  const email = page.getByRole('textbox', { name: 'Email or username' });
+  await email.fill('reader@example.test');
+  await page.getByRole('button', { name: 'Continue' }).tap();
+  await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Switch to .* theme/ }).tap();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
 });

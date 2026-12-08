@@ -1,11 +1,15 @@
 'use strict';
 
 const HEADER_LINK_LIMIT = 5;
+const { cleanContent } = require('../editor-content');
 
 function normalizeHeaderLink(input, languages) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw Object.assign(new Error('El enlace no es válido.'), { status: 400 });
-  const { url, external, titles } = input;
+  const { titles } = input;
+  const isPage = input.type === 'page';
+  const url = isPage ? '/navigation' : input.url;
+  const external = isPage ? false : input.external;
   if (typeof url !== 'string' || !url.trim() || url.trim().length > 2048)
     throw Object.assign(new Error('Escribe una URL válida de hasta 2048 caracteres.'), { status: 400 });
   if (typeof external !== 'boolean')
@@ -46,10 +50,20 @@ function normalizeHeaderLink(input, languages) {
   const icon = input.icon;
   if (icon && icon !== 'none' && (typeof icon !== 'string' || icon.length > 80 || !/^(?:(?:fa-solid|fa-regular|fa-brands)\s+)?fa-[a-z0-9-]+$/.test(icon)))
     throw Object.assign(new Error('Invalid header link icon.'), { status: 400 });
-  return { url: normalizedUrl, external, titles: normalizedTitles, ...(icon && icon !== 'none' ? { icon } : {}) };
+  const link = { url: normalizedUrl, external, titles: normalizedTitles, ...(icon && icon !== 'none' ? { icon } : {}) };
+  if (!isPage) return link;
+  if (!input.content || typeof input.content !== 'object' || Array.isArray(input.content) ||
+      Object.entries(input.content).some(([code, html]) => !activeLanguages.has(code) || typeof html !== 'string') ||
+      Buffer.byteLength(JSON.stringify(input.content)) > 1024 * 1024)
+    throw Object.assign(new Error('Invalid navigation page content.'), { status: 400 });
+  return {
+    ...link,
+    type: 'page',
+    content: Object.fromEntries(Object.entries(input.content).map(([code, html]) => [code, cleanContent(html)])),
+  };
 }
 
-function normalizeHeaderLinks(value, languages) {
+function normalizeHeaderLinks(value, languages, { metadataOnly = false } = {}) {
   if (!Array.isArray(value) || value.length > HEADER_LINK_LIMIT)
     throw Object.assign(new Error('No se pueden crear más de 5 enlaces.'), { status: 400 });
   const ids = new Set();
@@ -57,7 +71,15 @@ function normalizeHeaderLinks(value, languages) {
     if (!link || typeof link.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(link.id) || ids.has(link.id))
       throw Object.assign(new Error('Uno de los enlaces guardados no es válido.'), { status: 400 });
     ids.add(link.id);
-    return { id: link.id, ...normalizeHeaderLink(link, languages) };
+    const activeFields = fields => Object.fromEntries(Object.entries(fields || {}).filter(([code]) => languages.includes(code)));
+    const titles = activeFields(link.titles);
+    const normalized = normalizeHeaderLink({
+      ...link,
+      titles: Object.keys(titles).length ? titles : { en: Object.values(link.titles || {})[0] || 'Navigation' },
+      ...(link.type === 'page' ? { content: metadataOnly ? {} : activeFields(link.content) } : {}),
+    }, languages);
+    if (normalized.type === 'page') normalized.url = '/navigation/' + link.id;
+    return { id: link.id, ...normalized };
   });
 }
 

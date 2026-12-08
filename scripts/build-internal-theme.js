@@ -5,45 +5,31 @@ const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
 function buildInternalTheme(root = path.resolve(__dirname, '..')) {
-  const destination = path.join(root, 'scripts', 'default-theme', 'runtime');
-  if (path.dirname(path.resolve(destination)) !== path.resolve(root, 'scripts', 'default-theme'))
-    throw new Error('DEFAULT_THEME_OUTPUT_INVALID');
-  if (fs.existsSync(destination) && fs.lstatSync(destination).isSymbolicLink()) throw new Error('DEFAULT_THEME_SYMLINK_NOT_ALLOWED');
-  fs.rmSync(destination, { recursive: true, force: true });
-  const custom = path.join(root, 'custom');
+  const resources = {};
+  function add(key, file) {
+    const content = fs.readFileSync(file);
+    resources[key] = {
+      sha256: crypto.createHash('sha256').update(content).digest('hex'),
+      gzip: zlib.gzipSync(content).toString('base64'),
+    };
+  }
+
   for (const section of ['templates', 'panel_templates']) {
-    const source = path.join(custom, section, 'default');
+    const template = 'custom/' + section + '/default';
+    const source = path.join(root, template);
+    const start = section === 'templates' ? path.join(source, 'build') : source;
     function visit(directory) {
+      if (fs.lstatSync(directory).isSymbolicLink()) throw new Error('DEFAULT_THEME_SYMLINK_NOT_ALLOWED');
       for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
         const file = path.join(directory, entry.name);
-        const relative = path.relative(source, file);
-        if (relative === path.join('js', 'src') || entry.name === 'README.md') continue;
+        if (entry.name === 'README.md') continue;
         if (entry.isSymbolicLink()) throw new Error('DEFAULT_THEME_SYMLINK_NOT_ALLOWED');
         if (entry.isDirectory()) visit(file);
-        else if (entry.isFile()) {
-          const target = path.join(destination, 'custom', section, 'default', relative);
-          fs.mkdirSync(path.dirname(target), { recursive: true });
-          fs.copyFileSync(file, target);
-        }
+        else if (entry.isFile()) add(template + '/' + path.relative(source, file).split(path.sep).join('/'), file);
       }
     }
-    visit(source);
+    visit(start);
   }
-  const resources = {};
-  function collect(directory) {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      const file = path.join(directory, entry.name);
-      if (entry.isDirectory()) collect(file);
-      else if (entry.isFile()) {
-        const content = fs.readFileSync(file);
-        resources[path.relative(destination, file).split(path.sep).join('/')] = {
-          sha256: crypto.createHash('sha256').update(content).digest('hex'),
-          gzip: zlib.gzipSync(content).toString('base64'),
-        };
-      }
-    }
-  }
-  collect(destination);
   function installerFiles(directory) {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       const source = path.join(directory, entry.name), name = path.relative(path.join(root, 'installer'), source).split(path.sep).join('/');
@@ -51,8 +37,7 @@ function buildInternalTheme(root = path.resolve(__dirname, '..')) {
       if (entry.isSymbolicLink()) throw new Error('INSTALLER_RESOURCE_SYMLINK_NOT_ALLOWED');
       if (entry.isDirectory()) installerFiles(source);
       else if (/\.(?:js|html|css|woff2)$/.test(name) || /^fonts\/LICENSE-IBM-Plex-(?:sans|mono)$/.test(name)) {
-        const content = fs.readFileSync(source);
-        resources['installer/' + name] = { sha256: crypto.createHash('sha256').update(content).digest('hex'), gzip: zlib.gzipSync(content).toString('base64') };
+        add('installer/' + name, source);
       }
     }
   }

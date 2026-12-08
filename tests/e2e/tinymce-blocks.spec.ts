@@ -8,12 +8,12 @@ test.beforeEach(async({page})=>{await page.addInitScript(()=>{document.cookie='t
 const code=(name='sample.yaml',language='yaml',text='name: example\nactive: true')=>'<div class="wiki-code-group"><div class="wiki-code-file" data-filename="'+name+'" data-language="'+language+'" data-collapsed="auto" data-wrap="auto" data-line-numbers="true" data-highlight="2"><p class="wiki-code-label">'+name+'</p><pre><code class="language-'+language+'">'+text+'</code></pre></div></div>';
 async function edit(page){await page.goto(fixture.origin+'/admin/pages/edit/1?space=main');await expect(page.locator('#savePage')).toBeEnabled();}
 async function setHtml(page,html){await page.evaluate(html=>{const editor=(window as any).tinymce.get('editContent');editor.setContent(html);editor.dispatch('change');},html);}
-async function preview(page){await page.locator('#pageLevelTabs').getByRole('tab',{name:'View',exact:true}).click();await expect(page.locator('.wiki-editor-preview')).toBeVisible();return page.locator('.wiki-editor-preview');}
+async function preview(page){await expect(page.locator('.wiki-editor-preview')).toBeVisible();return page.locator('.wiki-editor-preview');}
 for(const theme of['dark','light'])for(const width of[390,1440])test(`nested mandatory blocks render and round-trip at ${width} ${theme}`,async({page})=>{
   await page.setViewportSize({width,height:900});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await edit(page);
   const html='<h1>🌍 Café guide</h1><div class="hint wiki-callout custom" data-callout="custom" data-color="#ffffff" data-icon="fa-lightbulb"><div class="wiki-callout-heading"><strong class="wiki-callout-title">A custom callout</strong></div><div class="hint-body"><blockquote><details class="wiki-spoiler" data-open="true" open><summary>Nested details</summary><div class="spoiler-body"><h2>✨ Nested heading</h2>'+code()+'<table><tr><th colspan="2">Header</th></tr><tr><td>One</td><td>Two</td></tr></table></div></details></blockquote></div></div><h2>✨ Nested heading</h2><details class="wiki-api" data-method="POST" data-path="/api/items/{id}" data-base-url="https://example.com" data-open="true" open><summary><span class="wiki-api-method">POST</span><code class="wiki-api-path">/api/items/{id}</code><strong class="wiki-api-title">Create item</strong></summary><div class="wiki-api-body"><h3>Request body</h3><p>Describe the request.</p>'+code('request.json','json','{&quot;active&quot;:true}')+'</div></details><div class="wiki-card-grid" data-columns="3"><a class="external-link-card wiki-linkcard" href="https://example.com" target="_blank" rel="noopener noreferrer"><span><strong>External resource</strong><small>Description</small></span></a><a class="external-link-card wiki-linkcard" href="/home"><span><strong>Internal page</strong></span></a></div>';
   await setHtml(page,html);
-  await expect(page.locator('#pageEditorOutlineLinks')).toContainText('✨ Nested heading');
+  await expect(page.locator('.wiki-editor-preview')).toContainText('✨ Nested heading');
   const ids=await page.locator('#editContent h1,#editContent h2,#editContent h3').evaluateAll(nodes=>nodes.map(node=>node.id));expect(new Set(ids).size).toBe(ids.length);expect(ids[0]).toBe('wiki-h-cafe-guide');
   const originalEditor=await page.evaluate(()=>(window as any).tinymce.get('editContent').id);
   const frame=await preview(page);
@@ -25,7 +25,7 @@ for(const theme of['dark','light'])for(const width of[390,1440])test(`nested man
   await expect(frame.locator('blockquote')).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
   await page.locator('.wiki-editor-preview').screenshot({path:test.info().outputPath('mandatory-preview.png')});
   await page.locator('#themeToggle').click();await expect(frame.locator('body')).toHaveClass(theme==='dark'?/light/:/^(?!.*light)/);
-  await page.locator('#pageLevelTabs').getByRole('tab',{name:'Edit',exact:true}).click();expect(await page.evaluate(()=>(window as any).tinymce.get('editContent').id)).toBe(originalEditor);
+  expect(await page.evaluate(()=>(window as any).tinymce.get('editContent').id)).toBe(originalEditor);
   const request=page.waitForRequest(req=>req.method()==='PUT');await page.locator('#savePage').click();const stored=(await request).postDataJSON().content.en;
   expect(stored).toContain('data-callout="custom"');expect(stored).toContain('data-filename="sample.yaml"');expect(stored).toContain('data-method="POST"');expect(stored).toContain('colspan="2"');expect(stored).not.toMatch(/data-mce-|data-wiki-ui|wiki-code-tabs|wiki-code-heading/);
   await page.route('**/api/admin/pages/home',route=>route.fulfill({json:{page:{...fixturePage,content:{en:stored}}}}));await page.reload();await expect(page.locator('#savePage')).toBeEnabled();expect(await page.locator('#editContent h1,#editContent h2,#editContent h3').evaluateAll(nodes=>nodes.map(node=>node.id))).toEqual(ids);
@@ -215,7 +215,7 @@ for(const theme of ['dark','light'])test(`character and emoji dialogs follow the
     const navItem=dialog.locator('.tox-tab').first();
     await expect(navItem).toBeVisible();
     const textColor=await navItem.evaluate(node=>getComputedStyle(node).color);
-    const expectedColor=await page.locator('body').evaluate(node=>getComputedStyle(node).color);
+    const expectedColor=await page.locator('html > body').evaluate(node=>getComputedStyle(node).color);
     expect(textColor).toBe(expectedColor);
     await dialog.getByRole('button',{name:'Close',exact:true}).last().click();
     await expect(dialog).toHaveCount(0);
@@ -246,7 +246,7 @@ for(const theme of ['dark','light'])test(`TinyMCE menu titles use a subtle ${the
   const viewMenu=page.locator('.wiki-tinymce-toolbar .tox-mbtn').filter({hasText:'View'});
   await viewMenu.focus();
   const colors=await viewMenu.evaluate(node=>({background:getComputedStyle(node).backgroundColor,color:getComputedStyle(node).color,shadow:getComputedStyle(node).boxShadow}));
-  const textColor=await page.locator('body').evaluate(node=>getComputedStyle(node).color);
+  const textColor=await page.locator('html > body').evaluate(node=>getComputedStyle(node).color);
   expect(colors.background).not.toBe('rgb(255, 255, 255)');
   expect(colors.color).toBe(textColor);
   expect(colors.shadow).toBe('none');
@@ -287,8 +287,8 @@ test('slash menu inserts native blocks with keyboard navigation',async({page})=>
 });
 test('integrated page settings retain preview state and leaving a page disposes the old editor',async({page})=>{
   await edit(page);await setHtml(page,'<h2>Draft heading</h2><p>Draft text</p>');await preview(page);
-  await page.locator('#pageLevelTabs').getByRole('tab',{name:'Edit',exact:true}).click();await expect(page.locator('.wiki-editor-preview')).toBeHidden();await expect(page.locator('.wiki-editor-tabs')).toBeHidden();await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();
-  await page.getByRole('tab',{name:'View',exact:true}).click();await expect(page.locator('.wiki-editor-preview')).toBeVisible();await expect(page.locator('#editContent')).toBeHidden();
-  await page.locator('#pageLevelTabs').getByRole('tab',{name:'Edit',exact:true}).click();await expect(page.locator('#editContent')).toContainText('Draft text');
+  await expect(page.locator('.wiki-editor-tabs')).toHaveCount(0);await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();
+  await expect(page.locator('.wiki-editor-preview')).toBeVisible();await expect(page.locator('#editContent')).toBeVisible();
+  await expect(page.locator('#editContent')).toContainText('Draft text');
   await page.locator('#savePage').click();await expect(page.locator('.Toastify__toast')).toContainText('Page saved');await page.locator('#adminNavigation [data-tab=pages]').click();await expect(page.locator('#pageEditor')).toHaveCount(0);expect(await page.evaluate(()=>(window as any).tinymce.get('editContent'))).toBeNull();await expect(page.locator('.topbar')).toBeVisible();
 });

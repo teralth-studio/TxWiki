@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { isWikiAsset } = require('../../scripts/public-frontend');
 const { createUpdateMaintenance } = require('../../scripts/update-maintenance');
 
 function responseRecorder() {
@@ -36,7 +37,7 @@ function responseRecorder() {
 }
 
 test('maintenance mode blocks site and API access while allowing only progress and its assets', () => {
-  const maintenance = createUpdateMaintenance({ page: '<html>Updating...</html>' });
+  const maintenance = createUpdateMaintenance({ page: '<html>Updating...</html>', publicAsset: isWikiAsset });
   let continued = 0;
   const next = () => continued++;
   maintenance.set('backup', 38);
@@ -51,8 +52,8 @@ test('maintenance mode blocks site and API access while allowing only progress a
 
   for (const [method, path] of [
     ['GET', '/api/updates/progress'],
-    ['GET', '/maintenance.js'],
-    ['HEAD', '/maintenance.css'],
+    ['GET', '/wiki-theme.js'],
+    ['HEAD', '/wiki-assets/index-12345678.css'],
   ])
     maintenance.middleware({ method, path }, responseRecorder(), next);
   assert.equal(continued, 3);
@@ -61,6 +62,7 @@ test('maintenance mode blocks site and API access while allowing only progress a
     ['POST', '/api/updates/progress'],
     ['GET', '/api/admin/updates'],
     ['GET', '/languages/language_en.json'],
+    ['GET', '/maintenance.js'],
   ]) {
     const response = responseRecorder();
     maintenance.middleware({ method, path }, response, next);

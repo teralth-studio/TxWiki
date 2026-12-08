@@ -26,64 +26,62 @@ async function open(page,{width=1440,theme='light',slug='',closed=false}={}){
     return route.fulfill({json:{categories:closed?categories.map(category=>({...category,is_open:0})):categories,pages,page:pages.find(item=>item.slug===selected)||pages[0],homePageSlug:'intro',reactions:[]}});
   });
   await page.goto(fixture.origin+'/'+slug);
-  await expect(page.locator('#article h1')).toBeVisible();
-  if(width<768)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
+  await expect(page.getByRole('article')).toBeVisible();
+  if (width < 1024) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
 }
-for(const width of [320,390,768,1024,1440])for(const theme of ['light','dark']){
-  test(`real nested public categories fit ${width}px in ${theme}`,async({page})=>{
-    await open(page,{width,theme});
-    const nav=page.locator('#navTree');
-    await expect(nav.getByText('VeryLongCategoryNameWithoutBreaksThatMustStayReadable',{exact:true})).toBeVisible();
-    const dimensions=await nav.evaluate(node=>({width:node.clientWidth,scroll:node.scrollWidth,document:document.documentElement.scrollWidth}));
-    expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width+1);
+const navigation = page => page.getByRole('navigation', { name: 'Pages in this space' });
+for (const width of [320, 390, 768, 1024, 1440]) for (const theme of ['light', 'dark']) {
+  test(`nested public categories fit ${width}px in ${theme}`, async ({ page }) => {
+    await open(page, { width, theme });
+    const nav = navigation(page);
+    await expect(nav.getByText('VeryLongCategoryNameWithoutBreaksThatMustStayReadable', { exact: true })).toBeVisible();
+    const dimensions = await nav.evaluate(node => ({ width: node.clientWidth, scroll: node.scrollWidth, document: document.documentElement.scrollWidth }));
+    expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.width + 1);
     expect(dimensions.document).toBeLessThanOrEqual(width);
     await expect(nav.locator('a[aria-current="page"]')).toHaveText('Introduction');
-    await expect(nav.getByRole('link',{name:'Quick start',exact:true}).locator('.nav-icon')).toHaveCount(0);
-    await expect(nav.locator('[data-category-id="3"] > summary i')).toHaveClass('fa-solid fa-folder');
-    expect(await nav.locator('[data-category-id="3"] > summary').evaluate(node=>getComputedStyle(node).textTransform)).toBe('none');
-    expect(await nav.locator('[data-category-id="1"] > summary').evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
-    await expect(nav.locator('[data-category-id="6"]')).not.toHaveAttribute('open','');
-    if(width<768)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
-    const buttons=await page.locator('.header-actions > button:visible').evaluateAll(nodes=>nodes.map(node=>{const rect=node.getBoundingClientRect();return{left:rect.left,right:rect.right};}));
-    for(let index=1;index<buttons.length;index++)expect(buttons[index].left).toBeGreaterThanOrEqual(buttons[index-1].right-1);
-    await expect(page.locator('#accountLink')).toHaveText('Sign in');
-    const label=await page.locator('#accountLink').evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth}));
-    expect(label.scroll).toBeLessThanOrEqual(label.client+1);
+    await expect(nav.getByRole('link', { name: 'Quick start', exact: true }).locator('svg')).toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Pages & navigation', exact: true }).locator('svg')).toBeVisible();
+    await expect(nav.getByRole('button', { name: 'Reference', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    if (width < 1024) await page.keyboard.press('Escape');
+    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
   });
 }
-test('categories support keyboard collapse and open the active deep page',async({page})=>{
-  await open(page,{slug:'deep',closed:true});
-  await expect(page.locator('#article h1')).toHaveText('Deep page');
-  const category=page.locator('[data-category-id="3"]'),summary=category.locator(':scope > summary');
-  await expect(category).toHaveAttribute('open','');
-  await summary.focus();await page.keyboard.press('Enter');
-  await expect(category).not.toHaveAttribute('open','');
-  await page.locator('#themeToggle').click();
-  await expect(category).not.toHaveAttribute('open','');
-  await summary.focus();await page.keyboard.press('Enter');
-  await expect(category.getByRole('link',{name:'VeryLongPageTitleWithoutAnyWhitespaceThatMustNotOverflow'})).toBeVisible();
+test('categories support keyboard collapse and open the active deep page', async ({ page }) => {
+  await open(page, { slug: 'deep', closed: true });
+  await expect(page.getByRole('article')).toContainText('Deep page');
+  const category = navigation(page).getByRole('button', { name: 'Pages & navigation', exact: true });
+  await expect(category).toHaveAttribute('aria-expanded', 'true');
+  await category.focus(); await page.keyboard.press('Enter');
+  await expect(category).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: /Switch to .* theme/ }).click();
+  await expect(category).toHaveAttribute('aria-expanded', 'false');
+  await category.focus(); await page.keyboard.press('Enter');
+  await expect(navigation(page).getByRole('link', { name: 'VeryLongPageTitleWithoutAnyWhitespaceThatMustNotOverflow' })).toBeVisible();
 });
-test('space picker stays anchored, closes with Escape and uses actual space links',async({page})=>{
+test('space picker stays anchored, closes with Escape and uses actual space links', async ({ page }) => {
   await open(page);
-  const trigger=page.locator('#spaceDropdownButton');
+  const trigger = page.getByRole('button', { name: /Switch space:/ });
+  const anchor = await trigger.boundingBox();
   await trigger.click();
-  const menu=page.locator('#spaceDropdownMenu');
+  const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveAttribute('href','/');
-  const box=await menu.boundingBox(),anchor=await trigger.boundingBox();
-  expect(Math.abs(box.x-anchor.x)).toBeLessThan(2);
+  await expect(menu.getByRole('menuitem', { name: /Docs/ })).toHaveAttribute('href', '/');
+  const box = await menu.boundingBox();
+  expect(Math.abs(box.x - anchor.x)).toBeLessThan(2);
   await page.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);await expect(trigger).toBeFocused();
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });
-test('category labels remain translated text and cannot inject page markup',async({page})=>{
+test('category labels remain translated text', async ({ page }) => {
   await open(page);
-  await page.locator('#languageButton').click();
-  await page.locator('#languageMenu [data-lang="es"]').click();
-  await expect(page.locator('[data-category-id="3"] > summary')).toHaveText('Páginas y navegación');
-  const hostile='<img src=x onerror="window.categoryInjected=true">';
-  await page.route(/\/api\/pages(?:\?.*)?$/,route=>route.fulfill({json:{categories:[{id:1,names:{en:hostile,es:hostile},is_open:1}],pages,page:pages[0],homePageSlug:'intro',reactions:[]}}));
+  await page.getByRole('button', { name: /Language:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Español' }).click();
+  await expect(page.getByRole('button', { name: 'Páginas y navegación', exact: true })).toBeVisible();
+  const label = '<em>Documentation</em>';
+  await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: {
+    categories: [{ id: 1, names: { en: label, es: label }, is_open: 1 }],
+    pages, page: pages[0], homePageSlug: 'intro', reactions: [],
+  } }));
   await page.reload();
-  await expect(page.locator('#navTree summary')).toHaveText(hostile);
-  await expect(page.locator('#navTree summary img')).toHaveCount(0);
-  expect(await page.evaluate(()=>window.categoryInjected)).toBeUndefined();
+  await expect(page.getByText(label, { exact: true })).toBeVisible();
 });

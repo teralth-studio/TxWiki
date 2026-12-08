@@ -15,7 +15,8 @@ document.addEventListener('click', async (event) => {
     try {
       await navigator.clipboard.writeText(codeBlockText(code));
       copy.classList.add('copied');
-      setTimeout(() => copy.classList.remove('copied'), 1100);
+      setTimeout(() => copy.classList.remove('copied'), 2000);
+      notify({ icon: 'success', title: t('Contenido copiado exitosamente', 'Content copied successfully') });
     } catch {}
   }
 });
@@ -122,57 +123,73 @@ async function settledDialog(settings) {
   });
 }
 
-async function brandFormDialog(settings) {
-  let savedBody = null, selection = null;
-  for (;;) {
-    let picker = null;
-    const result = await settledDialog({
-      ...settings,
-      html: savedBody || settings.html,
-      // didOpen is deferred: initialize before a user can edit or submit the form.
-      willOpen: popup => {
-        if (!savedBody) settings.willOpen?.(popup);
-        const body = TxDialog.getHtmlContainer();
-        body.dataset.brandDialog = 'true';
-        body.addEventListener('brand-icon-picker', event => {
-          event.stopPropagation();
-          picker = event.detail;
-          if (!savedBody) {
-            savedBody = document.createElement('div');
-            savedBody.append(...body.childNodes);
-          } else savedBody.remove();
-          TxDialog.close();
-        });
-        if (selection) {
-          selection.choose(selection.name);
-          selection = null;
-        }
-      },
-      didOpen: popup => { if (!savedBody) settings.didOpen?.(popup); },
-    });
-    if (!picker) return result;
-    let name = '';
-    await settledDialog({
-      title: t('Elegir ícono', 'Choose icon'), html: picker.grid,
-      showConfirmButton: false, showCancelButton: true,
-      cancelButtonText: t('Cancelar', 'Cancel'),
-      willOpen: () => {
-        TxDialog.getHtmlContainer().onclick = event => {
-          const button = event.target.closest('[data-icon-name]');
-          if (button) { name = button.dataset.iconName; TxDialog.close(); }
-        };
-      },
-    });
-    if (name) selection = { name, choose: picker.choose };
-  }
+function openAdminForm(root, { title, fields, confirmText, mount, save, refresh, dispose }) {
+  const trigger = document.activeElement;
+  const list = [...root.children];
+  const editor = document.createElement('section');
+  editor.className = 'admin-section admin-inline-editor';
+  editor.innerHTML = `<header><h2 tabindex="-1">${esc(title)}</h2></header><form class="navigation-modal">
+    ${fields}
+    <p class="admin-inline-validation auth-error" role="alert" hidden></p>
+    <div class="admin-inline-actions">
+      <button type="button" class="secondary-button" data-form-cancel>${t('Cancelar', 'Cancel')}</button>
+      <button type="submit" class="primary-button">${esc(confirmText)}</button>
+    </div>
+  </form>`;
+  const form = $('form', editor), message = $('[role="alert"]', form);
+  const cancel = $('[data-form-cancel]', form), submit = $('[type="submit"]', form);
+  const showValidation = text => {
+    message.textContent = text;
+    message.hidden = !text;
+  };
+  const close = () => {
+    dispose?.();
+    editor.remove();
+    list.forEach(section => { section.hidden = false; });
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    else if (root.isConnected) $('[data-add]', root)?.focus({ preventScroll: true });
+  };
+  list.forEach(section => { section.hidden = true; });
+  root.append(editor);
+  mount(form, showValidation);
+  $('h2', editor).focus();
+  cancel.onclick = close;
+  form.oninput = () => showValidation('');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    showValidation('');
+    cancel.disabled = submit.disabled = true;
+    form.setAttribute('aria-busy', 'true');
+    try {
+      const result = await save(form, showValidation);
+      if (result === false || !editor.isConnected) return;
+      try { await refresh(result); }
+      catch (error) { if (root.isConnected) showError(root, error); }
+      finally { close(); }
+    } catch (error) {
+      if (editor.isConnected) showValidation(userErrorText(error));
+    } finally {
+      cancel.disabled = submit.disabled = false;
+      form.removeAttribute('aria-busy');
+    }
+  };
 }
 
-function bindBrandFields(root, prefix, { onChange = () => {}, upload = uploadBrandImage } = {}) {
+function bindBrandFields(root, prefix, { onChange = () => {}, upload = uploadBrandImage, inlinePicker = false } = {}) {
   const fields = $('#' + prefix + 'Fields', root);
   const mode = $('select', fields), icon = $('[data-brand-icon]', fields), file = $('[data-brand-file]', fields);
   const pick = $('[data-brand-pick]', fields), preview = $('[data-brand-preview]', fields);
   const status = $('[data-brand-status]', fields), options = $('[data-brand-options]', fields);
   let uploading = false;
+  if (inlinePicker) {
+    options.id = prefix + 'IconOptions';
+    pick.setAttribute('aria-controls', options.id);
+  }
+  const showOptions = open => {
+    options.hidden = !open;
+    if (inlinePicker) pick.setAttribute('aria-expanded', String(open));
+  };
   const value = () => mode.value === 'none' ? 'none' : mode.value === 'image' ? file.dataset.path : icon.value.trim();
   const valid = () => mode.value === 'none' || (mode.value === 'image' ? !uploading && brandImagePath.test(value()) : brandIconClass.test(value()));
   const paint = () => {
@@ -183,7 +200,7 @@ function bindBrandFields(root, prefix, { onChange = () => {}, upload = uploadBra
     icon.hidden = image || none; icon.disabled = none; icon.required = !none && !image;
     file.hidden = !image; pick.hidden = image || none;
     $('[data-brand-disabled]', fields).hidden = !none;
-    options.hidden = true;
+    showOptions(false);
     preview.innerHTML = !none && valid() ? pageIconMarkup(value()) : '';
     preview.hidden = !preview.firstChild;
   };
@@ -193,11 +210,9 @@ function bindBrandFields(root, prefix, { onChange = () => {}, upload = uploadBra
   pick.onclick = async () => {
     const buttons = documentationIcons.map(name => '<button type="button" data-icon-name="' + name + '"><i class="fa-solid fa-' + name + '"></i><span>' + name + '</span></button>').join('');
     const grid = '<div class="brand-icon-grid">' + buttons + '</div>';
-    if (fields.closest('[data-brand-dialog]')) {
-      fields.dispatchEvent(new CustomEvent('brand-icon-picker', { bubbles: true, detail: { grid, choose } }));
-    } else if (fields.closest('.tx-dialog')) {
-      if (!options.hidden) { options.hidden = true; return; }
-      options.innerHTML = grid; options.hidden = false;
+    if (inlinePicker || fields.closest('.tx-dialog')) {
+      if (!options.hidden) { showOptions(false); pick.focus(); return; }
+      options.innerHTML = grid; showOptions(true);
       options.onclick = event => { const button = event.target.closest('[data-icon-name]'); if (button) choose(button.dataset.iconName); };
       $('button', options).focus();
     } else {
@@ -567,7 +582,8 @@ function route() {
   return { page: 'home', space: 'main', slug: p[0] };
 }
 async function api(path, options = {}) {
-  const button = document.activeElement?.closest?.('button'),
+  const { trackButton = true, ...requestOptions } = options;
+  const button = trackButton ? document.activeElement?.closest?.('button') : null,
     stopLoading = beginButtonLoading(button);
   try {
     const headers = {
@@ -578,7 +594,7 @@ async function api(path, options = {}) {
       ...(state.csrf ? { 'X-CSRF-Token': state.csrf } : {}),
       ...(options.headers || {}),
     };
-    const response = await request(path, { credentials: 'same-origin', ...options, headers });
+    const response = await request(path, { credentials: 'same-origin', ...requestOptions, headers });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const e = new Error(body.error || t('Ocurrió un error.', 'Something went wrong.'));
@@ -970,97 +986,7 @@ function setAuthLink() {
       }),
   );
 }
-async function twoFactorSetup() {
-  setView('authPanel');
-  const panel = $('#authPanel');
-  panel.innerHTML = flyonAuthShell(`<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Activar 2FA', 'Enable 2FA')}</h1><p class="text-base-content/80">${t('Preparando la configuración...', 'Preparing setup...')}</p></div>`);
-  try {
-    const setup = await api('/api/auth/two-factor/setup', { method: 'POST', body: '{}' });
-    panel.innerHTML = flyonAuthShell(`<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Activar 2FA', 'Enable 2FA')}</h1><p class="text-base-content/80">${t('Escanea el código con tu aplicación de autenticación o introduce la clave manualmente.', 'Scan the code with your authenticator app or enter the key manually.')}</p></div><div class="two-factor-qr grid justify-items-center gap-2"><img src="${esc(setup.qr)}" width="240" height="240" alt="${t('Código QR de 2FA', '2FA QR code')}"><span>${t('Clave manual', 'Manual key')}</span><code>${esc(setup.secret)}</code></div><form id="twoFactorForm" class="space-y-4">${flyonAuthInput('twoFactorCode', 'code', t('Ingresa el código de tu aplicación', 'Enter the code from your app'), 'text', 'one-time-code', 'inputmode="numeric" maxlength="6" required')}<button type="submit" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Activar 2FA', 'Enable 2FA')}</button><button type="button" class="btn btn-outline btn-block auth-cancel">${t('Cancelar', 'Cancel')}</button></form>`);
-    const form = $('#twoFactorForm', panel);
-    $('.auth-cancel', form).onclick = () => { location.href = '/'; };
-    form.onsubmit = async event => {
-      event.preventDefault();
-      try {
-        const code = $('#twoFactorCode', form).value.trim();
-        if (!code) throw validationError(t('Completa todos los campos.', 'Complete all fields.'));
-        const result = await api('/api/auth/two-factor/activate', { method: 'POST', body: JSON.stringify({ code }) });
-        state.user.twoFactorEnabled = true;
-        twoFactorRecoveryCodes(result.codes);
-      } catch (error) { showError(form, error); }
-    };
-  } catch (error) { showError(panel, error); }
-}
-function twoFactorRecoveryCodes(codes) {
-  const panel = $('#authPanel');
-  panel.innerHTML = flyonAuthShell(`<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Códigos de respaldo', 'Recovery codes')}</h1><p class="text-base-content/80">${t('Guarda estos códigos en un lugar seguro. Cada código solo puede usarse una vez y no volverá a mostrarse.', 'Save these codes somewhere safe. Each code can be used once and will not be shown again.')}</p></div><ul class="two-factor-codes">${codes.map(code => `<li><code>${esc(code)}</code></li>`).join('')}</ul><button type="button" class="btn btn-lg btn-primary btn-gradient btn-block" id="downloadRecovery">${t('Descargar códigos', 'Download codes')}</button><button type="button" class="btn btn-outline btn-block auth-cancel" id="acceptRecovery">${t('Aceptar', 'Accept')}</button>`);
-  $('#downloadRecovery', panel).onclick = () => {
-    const url = URL.createObjectURL(new Blob([codes.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'teralth-recovery-codes.txt';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-  $('#acceptRecovery', panel).onclick = () => { location.href = '/'; };
-}
-function twoFactorChallenge(recovery = false) {
-  setView('authPanel');
-  const panel = $('#authPanel');
-  const heading = recovery ? t('Ingresa un código de respaldo', 'Enter a recovery code') : t('Ingresa el código 2FA', 'Enter your 2FA code');
-  const label = recovery ? t('Código de respaldo*', 'Recovery code*') : t('Código*', 'Code*');
-  const pinMarkup = recovery
-    ? `<div class="input"><input id="twoFactorCode" name="code" type="text" autocomplete="off" aria-label="${label}" maxlength="39" required></div>`
-    : `<div class="flex justify-center gap-3 max-sm:flex-wrap sm:justify-between" data-pin-input>${Array.from({ length: 6 }, (_, index) => `<input class="pin-input sm:pin-input-lg" type="text" inputmode="numeric" pattern="[0-9]" maxlength="1" autocomplete="${index === 0 ? 'one-time-code' : 'off'}" aria-label="${t(`Dígito ${index + 1} del código`, `Code digit ${index + 1}`)}" data-two-factor-digit${index === 0 ? ' autofocus' : ''} required>`).join('')}</div><input id="twoFactorCode" name="code" type="hidden">`;
-  panel.classList.add('flyonui-auth-shell');
-  panel.innerHTML = flyonAuthShell(`<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${heading}</h3><p class="text-base-content/80">${recovery ? t('Usa uno de tus códigos de respaldo de un solo uso.', 'Use one of your single-use recovery codes.') : t('Confirma el acceso a tu cuenta con el código de tu aplicación de autenticación.', 'Please confirm access to your account by entering the code provided by your authenticator application')}</p></div><form id="twoFactorForm" class="mb-4 space-y-4"><div class="flex items-center justify-between"><p class="text-base-content font-medium">${label}</p><a href="#" class="link link-animated link-primary font-normal" id="useRecovery">${recovery ? t('Usar 2FA', 'Use 2FA') : t('Usar código de respaldo', 'Use a recovery code')}</a></div>${pinMarkup}<button type="submit" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Verificar', 'Verify')}</button></form>`);
-  const form = $('#twoFactorForm', panel);
-  if (!recovery) {
-    const digits = $$('[data-two-factor-digit]', form), codeField = $('#twoFactorCode', form);
-    const syncCode = () => { codeField.value = digits.map(input => input.value).join(''); };
-    const fillDigits = value => {
-      const code = String(value).replace(/\D/g, '').slice(0, digits.length);
-      digits.forEach((input, index) => { input.value = code[index] || ''; });
-      syncCode();
-      digits[Math.min(code.length, digits.length - 1)]?.focus();
-    };
-    digits.forEach((input, index) => {
-      input.addEventListener('input', () => {
-        const entered = input.value.replace(/\D/g, '');
-        if (entered.length > 1) fillDigits(entered);
-        else {
-          input.value = entered;
-          syncCode();
-          if (entered) digits[index + 1]?.focus();
-        }
-      });
-      input.addEventListener('keydown', event => {
-        if (event.key === 'Backspace' && !input.value) digits[index - 1]?.focus();
-      });
-      input.addEventListener('paste', event => {
-        const pasted = event.clipboardData?.getData('text') || '';
-        if (pasted.replace(/\D/g, '').length > 1) {
-          event.preventDefault();
-          fillDigits(pasted);
-        }
-      });
-    });
-    digits[0]?.focus();
-  }
-  $('#useRecovery', panel).onclick = event => { event.preventDefault(); twoFactorChallenge(!recovery); };
-  form.onsubmit = async event => {
-    event.preventDefault();
-    try {
-      const code = $('#twoFactorCode', form).value.trim();
-      if (recovery ? !code : !/^\d{6}$/.test(code))
-        throw validationError(recovery ? t('Ingresa tu código de respaldo.', 'Enter your recovery code.') : t('Ingresa el código de 6 dígitos.', 'Enter the 6-digit code.'));
-      const result = await api('/api/auth/two-factor/verify', { method: 'POST', body: JSON.stringify({ code, recovery }) });
-      state.user = result.user;
-      state.csrf = result.csrfToken;
-      location.href = '/';
-    } catch (error) { showError(form, error); }
-  };
-}
+
 async function disableTwoFactor() {
   let internalError;
   const result = await settledDialog({
@@ -1130,12 +1056,8 @@ async function logout() {
     showError(document, error);
   }
 }
-async function changePassword() {
-  state.returnTo = location.pathname + location.search;
-  if (['/login', '/register', '/reset', '/admin', '/change-password'].includes(location.pathname))
-    state.returnTo = '/';
-  history.pushState({}, '', '/change-password');
-  authForm('change');
+function changePassword() {
+  location.assign('/settings/security');
 }
 function passwordChangeNotificationText(notificationQueued) {
   return notificationQueued
@@ -1319,365 +1241,7 @@ function createCaptchaController(form, action) {
     },
   };
 }
-function flyonAuthShell(content, wide = false) {
-  const cardWidth = wide ? 'sm:min-w-md w-full' : 'w-full';
-  const cardMaxWidth = wide ? '' : 'sm:max-w-md';
-  const siteName = state.config?.site?.name || 'Teralth Studio';
-  const siteLogo = String(state.config?.site?.logo || '');
-  const brandMark = /^(https:\/\/|\/(?!\/))/.test(siteLogo)
-    ? `<img class="auth-page-brand-logo" src="${esc(siteLogo)}" alt="">`
-    : '<i class="fa-solid fa-book-open"></i>';
-  const languages = state.config?.languages || ['en', 'es'];
-  const selectedLanguage = languages.includes(state.lang) ? state.lang : languages[0] || 'en';
-  const languageOptions = languages.map(code =>
-    `<option value="${esc(code)}"${code === selectedLanguage ? ' selected' : ''}>${esc(settingsLanguageName(code))}</option>`
-  ).join('');
-  const themeIcon = document.body.classList.contains('light') ? 'fa-moon' : 'fa-sun';
-  return `<div class="flyonui-auth-page"><header class="auth-page-header"><a class="auth-page-brand" href="/" aria-label="${t('Inicio', 'Home')}"><span class="auth-page-brand-mark" aria-hidden="true">${brandMark}</span><span class="auth-page-brand-name">${esc(siteName)}</span></a><div class="auth-page-actions"><button class="auth-page-theme" id="authThemeToggle" type="button" aria-label="${t('Cambiar tema', 'Change theme')}" title="${t('Cambiar tema', 'Change theme')}"><i class="fa-regular ${themeIcon}" aria-hidden="true"></i></button><select class="auth-language-select" id="authLanguage" aria-label="${t('Cambiar idioma', 'Change language')}">${languageOptions}</select></div></header><main class="auth-page-content"><div class="relative flex items-center justify-center px-4 sm:px-6 lg:px-8"><div class="bg-base-100 shadow-base-300/20 z-1 ${cardWidth} space-y-6 rounded-xl p-6 shadow-md ${cardMaxWidth} lg:p-8">${content}</div></div></main></div>`;
-}
-function flyonAuthInput(id, name, label, type, autocomplete, attributes = '', placeholder = '') {
-  const placeholderAttribute = placeholder ? ` placeholder="${esc(placeholder)}"` : '';
-  return `<div><label class="label-text" for="${id}">${label}</label><input class="input" id="${id}"${name ? ` name="${name}"` : ''} type="${type}" autocomplete="${autocomplete}"${placeholderAttribute} ${attributes}></div>`;
-}
-function flyonAuthPassword(id, name, label, autocomplete, attributes = '', placeholder = '') {
-  const placeholderAttribute = placeholder ? ` placeholder="${esc(placeholder)}"` : '';
-  return `<div><label class="label-text" for="${id}">${label}</label><div class="input"><input id="${id}"${name ? ` name="${name}"` : ''} type="password" autocomplete="${autocomplete}"${placeholderAttribute} ${attributes}><button class="block cursor-pointer" type="button" data-auth-password-toggle="${id}" aria-label="${t('Mostrar contraseña', 'Show password')}" aria-pressed="false"><span class="icon-[tabler--eye] password-active:block hidden size-5 shrink-0" data-password-visible></span><span class="icon-[tabler--eye-off] password-active:hidden block size-5 shrink-0" data-password-hidden></span></button></div></div>`;
-}
-function bindAuthPasswordToggles(form) {
-  $$('[data-auth-password-toggle]', form).forEach(button => {
-    if (!button?.dataset || typeof button.setAttribute !== 'function') return;
-    button.onclick = () => {
-      const input = document.getElementById(button.dataset.authPasswordToggle);
-      if (!input) return;
-      const visible = input.type === 'password';
-      input.type = visible ? 'text' : 'password';
-      button.setAttribute('aria-pressed', String(visible));
-      button.setAttribute('aria-label', visible ? t('Ocultar contraseña', 'Hide password') : t('Mostrar contraseña', 'Show password'));
-      button.querySelector('[data-password-visible]')?.classList.toggle('hidden', visible);
-      button.querySelector('[data-password-hidden]')?.classList.toggle('hidden', !visible);
-    };
-  });
-}
-function authForm(mode, resetEmail = '') {
-  if (mode === 'register' && !state.config?.registrationEnabled) {
-    history.replaceState({}, '', '/login');
-    authForm('login');
-    notify({
-      icon: 'error',
-      title: t('Registro no disponible', 'Registration unavailable'),
-      text: t('Los registros públicos están deshabilitados.', 'Public registration is disabled.'),
-    });
-    return;
-  }
-  setView('authPanel');
-  const panel = $('#authPanel');
-  const labels = {
-    login: [
-      t('Iniciar sesión', 'Sign in'),
-      t('Accede para editar la documentación.', 'Sign in to edit documentation.'),
-    ],
-    register: [
-      t('Crear una cuenta', 'Sign Up'),
-      t('Ship Faster and Focus on Growth.', 'Ship Faster and Focus on Growth.'),
-    ],
-    forgot: [
-      t('¿Olvidaste tu contraseña?', 'Forgot Password?'),
-      t('Ingresa tu correo y te enviaremos instrucciones para restablecer la contraseña.', "Enter your email and we'll send you instructions to reset your password"),
-    ],
-    reset: [
-      t('Restablecer contraseña', 'Reset Password'),
-      t('Introduce tu contraseña actual y elige una nueva para actualizar la seguridad de tu cuenta.', 'Please enter your current password and choose a new password to update your account security.'),
-    ],
-    change: [
-      t('Cambiar contraseña', 'Change password'),
-      t(
-        'Confirma tu contraseña actual y elige una nueva.',
-        'Confirm your current password and choose a new one.',
-      ),
-    ],
-  };
-  const [heading, subtitle] = labels[mode];
-  const simpleAuthLayout = mode === 'login' || mode === 'register';
-  let fields = '';
-  if (mode === 'login')
-    fields = `${flyonAuthInput('loginId', 'email', t('Correo electrónico*', 'Email address*'), 'text', 'username', 'required', t('Ingresa tu correo electrónico', 'Enter your email address'))} ${flyonAuthPassword('loginPass', 'password', t('Contraseña*', 'Password*'), 'current-password', 'required', '············')}`;
-  if (mode === 'register')
-    fields = `${flyonAuthInput('registerUsername', 'username', t('Nombre de usuario*', 'Username*'), 'text', 'username', 'minlength="2" maxlength="60" required', t('Ingresa tu nombre de usuario', 'Enter your username'))} ${flyonAuthInput('registerEmail', 'email', t('Correo electrónico*', 'Email address*'), 'email', 'email', 'required', t('Ingresa tu correo electrónico', 'Enter your email address'))} ${flyonAuthPassword('regPass', 'password', t('Contraseña*', 'Password*'), 'new-password', 'required', '············')} ${flyonAuthPassword('regConfirm', '', t('Confirmar contraseña*', 'Confirm Password*'), 'new-password', 'required', '············')}<div class="flex items-center gap-2"><input type="checkbox" class="checkbox checkbox-primary checkbox-sm" id="policyagreement" name="policyagreement"><label class="label-text text-base-content/80 p-0 text-base" for="policyagreement">${t('Acepto la', 'I agree to')} <a href="#" class="link link-animated link-primary font-normal" data-policy-link>${t('política de privacidad y los términos', 'privacy policy & terms?')}</a></label></div>`;
-  if (mode === 'forgot')
-    fields = `${flyonAuthInput('forgotEmail', 'email', t('Correo electrónico*', 'Email address*'), 'email', 'email', 'required', t('Ingresa tu correo electrónico', 'Enter your email address'))}`;
-  if (mode === 'reset')
-    fields = `${flyonAuthInput('resetEmail', '', t('Correo electrónico*', 'Email address*'), 'email', 'email', `value="${esc(resetEmail)}" disabled`)} ${flyonAuthPassword('resetPass', 'password', t('Nueva contraseña*', 'New Password*'), 'new-password', 'required', '············')} ${flyonAuthPassword('resetConfirm', '', t('Confirmar contraseña*', 'Confirm Password*'), 'new-password', 'required', '············')}`;
-  if (mode === 'change')
-    fields = `${flyonAuthPassword('currentPassword', 'currentPassword', t('Contraseña anterior', 'Current password'), 'current-password', 'required')} ${flyonAuthPassword('changePass', 'password', t('Nueva contraseña', 'New password'), 'new-password', 'required')} ${flyonAuthPassword('changeConfirm', '', t('Repetir nueva contraseña', 'Repeat new password'), 'new-password', 'required')}${passwordChecklist()}`;
-  const buttonText =
-    mode === 'login'
-      ? t('Iniciar sesión', 'Sign in')
-      : mode === 'register'
-        ? t('Crear cuenta', 'Sign Up')
-        : mode === 'forgot'
-          ? t('Enviar enlace de restablecimiento', 'Send reset link')
-          : mode === 'reset'
-            ? t('Establecer nueva contraseña', 'Set new password')
-            : t('Guardar contraseña', 'Save password');
-  const cardIntro = `<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${heading}</h3><p class="text-base-content/80">${subtitle}</p></div>`;
-  const loginTools = mode === 'login'
-    ? `<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2"><div class="flex min-w-0 items-center gap-2"><input type="checkbox" class="checkbox checkbox-primary checkbox-sm" id="rememberMe" name="rememberMe"><label class="label-text text-base-content/80 p-0 text-base" for="rememberMe">${t('Recordarme', 'Remember Me')}</label></div><a href="/reset" class="link link-animated link-primary font-normal">${t('¿Olvidaste tu contraseña?', 'Forgot Password?')}</a></div>`
-    : '';
-  const captchaMarkup = state.config?.captcha?.enabled
-    ? '<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>'
-    : '';
-  const providerMarkup = mode === 'login' || mode === 'register'
-    ? `<div class="auth-provider-list space-y-4" role="group" aria-label="${t('Métodos de inicio de sesión externos', 'Other sign-in methods')}"></div>`
-    : '';
-  const accountFooter = mode === 'login'
-    ? `<p class="text-base-content/80 mb-4 text-center">${t('¿Nuevo en la plataforma?', 'New on our platform?')} <a href="/register" class="link link-animated link-primary font-normal">${t('Crear una cuenta', 'Create an account')}</a></p>`
-    : mode === 'register'
-      ? `<p class="text-base-content/80 mb-4 text-center">${t('¿Ya tienes una cuenta?', 'Already have an account?')} <a href="/login" class="link link-animated link-primary font-normal">${t('Inicia sesión', 'Sign in instead')}</a></p>`
-      : '';
-  const backLinkMarkup = mode === 'forgot' || mode === 'reset'
-    ? `<div class="group flex items-center justify-center gap-2"><span class="icon-[tabler--chevron-left] text-primary size-5 shrink-0 transition-transform group-hover:-translate-x-1 rtl:rotate-180"></span><a class="link link-animated link-primary font-normal" href="/login">${t('Volver al inicio de sesión', 'Back to login')}</a></div>`
-    : '';
-  panel.classList.add('flyonui-auth-shell');
-  const cancelButton = mode === 'change'
-    ? `<button class="btn btn-outline btn-block auth-cancel" type="button">${t('Cancelar', 'Cancel')}</button>`
-    : '';
-  const passkeyMarkup = mode === 'login' ? `<button type="button" class="btn btn-outline btn-block" id="passkeyLogin">${t('Iniciar sesión con una llave de acceso', 'Sign in with a passkey')}</button>` : '';
-  const formMarkup = `<form id="authForm" class="mb-4 space-y-4 auth-form">${fields}${loginTools}${captchaMarkup}<button class="btn btn-lg btn-primary btn-gradient btn-block" type="submit">${buttonText}</button>${passkeyMarkup}${cancelButton}</form>`;
-  const authContent = simpleAuthLayout
-    ? `${cardIntro}<div class="space-y-4">${formMarkup}${accountFooter}${providerMarkup}</div>`
-    : `${cardIntro}${formMarkup}${backLinkMarkup}`;
-  panel.innerHTML = flyonAuthShell(authContent, mode === 'login');
-  const form = $('#authForm', panel),
-    captcha = createCaptchaController(form, mode);
-  bindAuthPasswordToggles(form);
-  if (mode === 'login' && form.querySelector('#passkeyLogin')) {
-    const button = form.querySelector('#passkeyLogin');
-    button.disabled = !window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials;
-    button.onclick = async () => {
-      button.disabled = true;
-      try {
-        const module = await loadProfileModule();
-        const captchaToken = state.config?.captcha?.enabled ? await captcha.token() : '';
-        const result = await module.passkeySignIn(api, $('#rememberMe', form)?.checked === true, captchaToken);
-        state.user = result.user;
-        state.csrf = result.csrfToken;
-        setAuthLink();
-        location.href = safeLocalReturn(state.returnTo || '/');
-      } catch (error) {
-        if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') showError(form, error);
-      } finally { captcha.reset(); button.disabled = false; }
-    };
-  }
-  if (mode === 'login' || mode === 'register') {
-    const providers = $('.auth-provider-list', panel);
-    if (mode === 'register') {
-      const policyLink = $('[data-policy-link]', panel);
-      if (policyLink) policyLink.onclick = event => event.preventDefault();
-    }
-    const notice = new URLSearchParams(location.search).get('notice');
-    if (notice?.startsWith('oauth-')) {
-      notify({
-        icon: 'error',
-        title: notice === 'oauth-unlinked'
-          ? t('Inicia sesión con tu contraseña y vincula primero la conexión desde tu perfil.', 'Sign in with your password and link this provider in your profile first.')
-          : t('No se pudo iniciar sesión con la conexión. Vuelve a intentarlo.', 'Could not sign in with this connection. Try again.'),
-      });
-    }
-    api('/api/auth/connections').then(result => {
-      if (!providers.isConnected) return;
-      const providerIcons = { discord: 'fa-discord', github: 'fa-github', facebook: 'fa-facebook-f', twitter: 'fa-x-twitter' };
-      const providerOrder = { google: 0, discord: 1, github: 2 };
-      const connections = [...result.connections].sort((a, b) =>
-        (providerOrder[a.provider] ?? 3) - (providerOrder[b.provider] ?? 3));
-      providers.innerHTML = connections.length
-        ? `<div class="divider">${t('o', 'or')}</div>${connections.map(item => `<button class="btn btn-neutral btn-block" type="button" data-oauth-login="${esc(item.provider)}" aria-label="${esc(`${t('Continuar con', 'Sign in with')} ${item.name}`)}">${item.provider === 'google'
-        ? '<img src="/assets/img/icons/brands/google.png" alt="" class="size-5 object-cover">'
-        : `<i class="fa-brands ${providerIcons[item.provider] || 'fa-shield-halved'}" aria-hidden="true"></i>`}${t('Iniciar sesión con', 'Sign in with')} ${esc(item.name)}</button>`).join('')}`
-        : '';
-      $$('[data-oauth-login]', providers).forEach(button => { button.onclick = async () => {
-        button.disabled = true;
-        try {
-          const captchaToken = state.config?.captcha?.enabled ? await captcha.token() : '';
-          const result = await api(`/api/auth/oauth/${encodeURIComponent(button.dataset.oauthLogin)}/start`, { method: 'POST', body: JSON.stringify({ captchaToken, rememberMe: $('#rememberMe', panel)?.checked === true }) });
-          location.assign(result.url);
-        } catch (error) { captcha.reset(); showError(form, error); button.disabled = false; }
-      }; });
-    }).catch(error => showError(form, error));
-  }
-  form.noValidate = true;
-  const cancel = form.querySelector('.auth-cancel');
-  if (cancel) cancel.onclick = () => { location.href = mode === 'change' ? safeLocalReturn(state.returnTo || '/') : '/login'; };
-  if (['register', 'reset', 'change'].includes(mode)) watchPassword(form, mode);
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const data = new FormData(form),
-      payload = Object.fromEntries(data.entries());
-    let captchaAttempted = false;
-    try {
-      validateAuthForm(form);
-      if (state.config?.captcha?.enabled && mode !== 'forgot') {
-        captchaAttempted = true;
-        payload.captchaToken = await captcha.token();
-      }
-      if (mode === 'login') {
-        payload.rememberMe = form.querySelector('#rememberMe')?.checked === true;
-        const result = await api('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) });
-        if (result.pendingVerification) {
-          state.csrf = result.csrfToken;
-          verificationWall(result.pendingVerification.email);
-          return;
-        }
-        if (result.pendingTwoFactor) {
-          state.csrf = result.csrfToken;
-          history.replaceState({}, '', '/two-factor');
-          twoFactorChallenge();
-          return;
-        }
-        state.user = result.user;
-        state.csrf = result.csrfToken;
-        setAuthLink();
-        if (state.user.mustChangePassword) {
-          history.replaceState({}, '', '/change-password');
-          forcePassword(payload.password);
-          return;
-        }
-        await notify({
-          icon: 'success',
-          title: t('Sesión iniciada', 'Signed in'),
-          text: t('Acceso concedido.', 'You are now signed in.'),
-          timer: 1200,
-          showConfirmButton: false,
-        });
-        location.href = state.returnTo || '/';
-      } else if (mode === 'register') {
-        const result = await api('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) });
-        state.csrf = result.csrfToken;
-        verificationWall(result.pendingVerification.email);
-      } else if (mode === 'forgot') {
-        if (state.config?.captcha?.enabled) {
-          captchaAttempted = true;
-          payload.captchaToken = await captcha.token();
-        }
-        const result = await api('/api/auth/forgot', { method: 'POST', body: JSON.stringify(payload) });
-        await notify({
-          icon: 'success',
-          title: t('Solicitud enviada', 'Request sent'),
-          text: localizedMessage(result.message),
-          confirmButtonText: t('Entendido', 'Got it'),
-        });
-      } else if (mode === 'reset') {
-        if (payload.password !== $('#resetConfirm', form).value)
-          throw validationError(t('Las contraseñas no coinciden.', 'Passwords do not match.'));
-        await api('/api/auth/reset', {
-          method: 'POST',
-          body: JSON.stringify({
-            token: new URLSearchParams(location.search).get('token'),
-            password: payload.password,
-            captchaToken: payload.captchaToken,
-          }),
-        });
-        await notify({
-          icon: 'success',
-          title: t('Contraseña actualizada', 'Password updated'),
-          confirmButtonText: t('Entendido', 'Got it'),
-        });
-        location.href = '/login';
-      } else {
-        if (payload.password !== $('#changeConfirm', form).value)
-          throw validationError(t('Las contraseñas nuevas no coinciden.', 'The new passwords do not match.'));
-        const result = await api('/api/auth/password', {
-          method: 'POST',
-          body: JSON.stringify({
-            currentPassword: payload.currentPassword,
-            password: payload.password,
-            captchaToken: payload.captchaToken,
-          }),
-        });
-        state.user.mustChangePassword = false;
-        await notify({
-          icon: 'success',
-          title: t('Contraseña actualizada', 'Password updated'),
-          text: passwordChangeNotificationText(result.notificationQueued),
-          confirmButtonText: t('Entendido', 'Got it'),
-        });
-        location.assign('/');
-      }
-    } catch (err) {
-      if (captchaAttempted) captcha.reset();
-      if (mode === 'login' && err.status === 401 &&
-          err.message === 'No se pudo iniciar sesión. Comprueba tus datos y que tu correo esté confirmado.')
-        err = validationError(t(
-          'Usuario o contraseña incorrectos. Comprueba también que tu correo esté confirmado.',
-          'Incorrect username or password. Also check that your email is confirmed.',
-        ));
-      showError(form, err);
-    }
-  };
-}
-function passwordChecklist() {
-  return `<div class="checklist" aria-live="polite"><span data-check="length">${t('8 caracteres como mínimo', 'At least 8 characters')}</span><span data-check="special">${t('Un carácter especial', 'One special character')}</span><span data-check="number">${t('Un número', 'One number')}</span><span data-check="upper">${t('Una letra mayúscula', 'One uppercase letter')}</span><span data-check="lower">${t('Una letra minúscula', 'One lowercase letter')}</span><span data-check="match">${t('Las contraseñas coinciden', 'Passwords match')}</span></div>`;
-}
-function verificationWall(email) {
-  setView('authPanel');
-  const panel = $('#authPanel');
-  panel.classList.add('flyonui-auth-shell');
-  const verificationCopy = t(
-    `Se envió un enlace de activación a ${esc(email)}. Revisa tu bandeja de entrada y sigue el enlace para activar tu cuenta.`,
-    `An activation link has been sent to ${esc(email)}. Please check your inbox and click on the link to complete the activation process.`,
-  );
-  panel.innerHTML = flyonAuthShell(`<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Verifica tu correo', 'Verify your email')}</h3><p class="text-base-content/80">${verificationCopy}</p></div><a href="/" class="btn btn-lg btn-primary btn-gradient btn-block">${t('Omitir por ahora', 'Skip for now')}</a><form id="verificationForm" class="mb-4 space-y-4">${state.config?.captcha?.enabled ? '<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>' : ''}<p class="text-base-content/80 text-center">${t('¿No recibiste el correo?', "Didn't get the mail?")} <button class="link link-animated link-primary font-normal" type="submit">${t('Reenviar', 'Resend')}</button></p></form>`);
-  const form = $('#verificationForm', panel), captcha = createCaptchaController(form, 'verify');
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    let attempted = false;
-    try {
-      let captchaToken = '';
-      if (state.config?.captcha?.enabled) {
-        attempted = true;
-        captchaToken = await captcha.token();
-      }
-      await api('/api/auth/resend-verification', { method: 'POST', body: JSON.stringify({ captchaToken }) });
-      notify({ icon: 'success', title: t('Solicitud de verificación enviada', 'Verification email requested') });
-    } catch (error) {
-      showError(form, error);
-    } finally {
-      if (attempted) captcha.reset();
-    }
-  };
-}
-function checkPassword(value, repeat) {
-  return {
-    length: value.length >= 8,
-    special: /[!@#$%^&*(),.?":{}|<>_+\-=\[\]\\/]/.test(value),
-    number: /\d/.test(value),
-    upper: /[A-Z]/.test(value),
-    lower: /[a-z]/.test(value),
-    match: value === repeat && value.length > 0,
-  };
-}
-function validateAuthForm(form) {
-  const fields = $$('input[required]', form);
-  if (fields.some((field) => !field.value.trim()))
-    throw validationError(t('Debes completar todos los campos.', 'Complete all fields.'));
-  const invalid = fields.find((field) => !field.validity.valid);
-  if (invalid) {
-    invalid.focus();
-    if (invalid.validity.typeMismatch && invalid.type === 'email')
-      throw validationError(t('Introduce un correo electrónico válido.', 'Enter a valid email address.'));
-    if (invalid.name === 'username' && (invalid.validity.tooShort || invalid.validity.tooLong))
-      throw validationError(t('El nombre de usuario debe tener entre 2 y 60 caracteres.', 'The username must be between 2 and 60 characters.'));
-    throw validationError(t('Revisa la información introducida.', 'Check the information entered.'));
-  }
-  const password = form.querySelector('#regPass,#resetPass,#rotatePass,#changePass');
-  if (password) {
-    const confirmation = form.querySelector('#regConfirm,#resetConfirm,#rotateConfirm,#changeConfirm');
-    const checks = checkPassword(password.value, confirmation.value);
-    if (!checks.match)
-      throw validationError(t('Las contraseñas no coinciden.', 'Passwords do not match.'));
-    if (Object.values(checks).some((valid) => !valid))
-      throw validationError(t('Revisa los requisitos de la contraseña.', 'Check the password requirements.'));
-  }
-}
+
 function navUrl(space, slug) {
   return space === 'main'
     ? `/${encodeURIComponent(slug)}`
@@ -2143,36 +1707,6 @@ function pageEditorUrl(page, isNew = !page) {
   const tab=new URLSearchParams(location.search).get('tab');if(location.pathname===url.pathname&&tab==='view')url.searchParams.set('tab',tab);
   return url.pathname+url.search;
 }
-function renderPageTabs() {
-  const host=$('#pageEditor');if(!host||!document.body.classList.contains('admin-mode'))return;
-  const tabs=document.createElement('div');tabs.id='pageLevelTabs';tabs.className='page-level-tabs';tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label',t('Página','Page'));
-  for(const [id,label] of [['view',t('Ver','View')],['edit',t('Editar','Edit')]]){
-    const button=document.createElement('button');button.type='button';button.dataset.pageTab=id;button.textContent=label;button.setAttribute('role','tab');button.setAttribute('aria-selected',String(id==='edit'));button.tabIndex=id==='edit'?0:-1;button.id='page-tab-'+id;button.setAttribute('aria-controls','pageEditorForm');button.onclick=()=>selectPageTab(id);
-    button.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const buttons=[...tabs.children],index=buttons.indexOf(button);const next=buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length];next.click();next.focus();};tabs.append(button);
-  }
-  host.prepend(tabs);
-}
-async function selectPageTab(tab,{updateUrl=true}={}) {
-  const host=$('#pageEditor');if(!host||!document.body.classList.contains('admin-mode')||!can('pages.create_edit'))return;
-  if(tab==='settings')tab='edit';
-  if(!['view','edit'].includes(tab))return;
-  const content=$('#editContent',host),instance=window.tinymce?.get(content.id);if(!instance)return;
-  if(tab==='view')await instance.wikiPreview?.enter();else instance.wikiPreview?.leave();
-  const preview=Boolean(instance.wikiPreview?.active),redirect=$('#editPageType',host).value==='redirect';
-  $('#pageEditorForm',host).setAttribute('aria-labelledby','page-tab-'+tab);
-  $('#pageEditorSettingsPanel',host).hidden=preview;
-  $('#redirectPageFields',host).hidden=preview||!redirect;
-  $('#contentPageFields',host).hidden=preview||redirect;
-  $('.editor-page-content',host).hidden=redirect&&!preview;
-  content.hidden=preview||redirect;
-  const toolbar=content.previousElementSibling;if(toolbar?.classList.contains('wiki-toolbar-placeholder'))toolbar.hidden=preview;
-  const editingTabs=$('.wiki-editor-tabs',host),frame=$('.wiki-editor-preview',host);
-  if(editingTabs){editingTabs.hidden=!preview;editingTabs.setAttribute('role','group');editingTabs.setAttribute('aria-label',t('Vista previa','Preview'));editingTabs.querySelectorAll('button[role="tab"]').forEach(button=>button.hidden=true);}
-  if(frame)frame.hidden=!preview;
-  for(const button of $('#pageLevelTabs').children){const active=button.dataset.pageTab===tab;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;}
-  if(updateUrl){const url=new URL(location.href);if(tab==='edit')url.searchParams.delete('tab');else url.searchParams.set('tab',tab);history.replaceState({},'',url.pathname+url.search);}
-  renderEditorToc(content);
-}
 function publicPageMarkup(html){const box=document.createElement('div');box.innerHTML=editorHtmlFromMarkup(html);box.querySelectorAll('[data-internal]').forEach(node=>node.remove());box.querySelectorAll('[data-spoiler]').forEach(node=>node.hidden=true);return box.innerHTML;}
 function renderPageNavigation(){
   $('#pagePreviousNext')?.remove();if(!state.page)return;
@@ -2459,15 +1993,14 @@ function setView(view) {
   window.TxWikiErrors?.unmount(document.getElementById('pageErrorScreen'));
   document.getElementById('pageErrorScreen')?.remove();
   document.body.classList.remove('page-error-mode');
-  for (const id of ['articleWrap', 'authPanel', 'adminPanel', 'passwordWall'])
+  for (const id of ['articleWrap', 'adminPanel'])
     $('#' + id).hidden = id !== view;
-  if (view === 'authPanel') $('#authPanel').classList.add('flyonui-auth-shell');
   document.body.classList.toggle('wiki-mode', view === 'articleWrap');
   if (view !== 'articleWrap') $('#sidebar').inert = false;
   if (view === 'articleWrap') renderPublicSidebar();
   document.body.classList.toggle('admin-mode', view === 'adminPanel');
   $('#skipToContent').hidden = view !== 'articleWrap';
-  const themedPublicView = ['articleWrap', 'authPanel', 'passwordWall'].includes(view);
+  const themedPublicView = view === 'articleWrap';
   document.body.classList.toggle('theme-mode', themedPublicView);
   syncWikiTheme(themedPublicView);
   document.body.classList.remove('editor-mode');
@@ -2481,24 +2014,6 @@ function setView(view) {
     const wikiUrl = state.space === 'main' ? '/' : `/${encodeURIComponent(state.space)}`;
     wikiLink.href = wikiUrl;
     $('span', wikiLink).textContent = t('Ver wiki', 'View Wiki');
-  }
-  const fullScreen = ['authPanel', 'passwordWall'].includes(view);
-  document.body.classList.toggle('auth-fullscreen', fullScreen);
-  for (const [id, href] of [
-    ['flyonuiZipAuthStyles', '/assets/dist/css/auth-pages.css'],
-    ['authFormTweakStyles', '/assets/dist/css/auth-form-tweaks.css'],
-  ]) {
-    let stylesheet = document.getElementById(id);
-    if (fullScreen && !stylesheet) {
-      stylesheet = document.createElement('link');
-      stylesheet.id = id;
-      stylesheet.rel = 'stylesheet';
-      stylesheet.href = href;
-      stylesheet.media = 'all';
-      document.head.append(stylesheet);
-    } else if (stylesheet) {
-      stylesheet.media = fullScreen ? 'all' : 'not all';
-    }
   }
   syncBrowserThemeColor();
   $('#toc').hidden = view !== 'articleWrap';
@@ -2575,71 +2090,8 @@ function applyWikiThemeVariables(target, theme) {
     if (safeValue !== null) target.style.setProperty(`--theme-setting-${key}`, safeValue);
   }
 }
-function watchPassword(form) {
-  const pass = form.querySelector('#regPass,#resetPass,#rotatePass,#changePass'),
-    confirm = form.querySelector('#regConfirm,#resetConfirm,#rotateConfirm,#changeConfirm'),
-    current = form.querySelector('#rotateCurrent,#currentPassword'),
-    submit = form.querySelector('button[type=submit],button:not([type])');
-  if (!pass || !confirm || !submit)
-    throw new Error('Password form fields were not found.');
-  const update = () => {
-    const checks = checkPassword(pass.value, confirm.value);
-    $$('[data-check]', form).forEach((el) => {
-      el.classList.toggle('ok', !!checks[el.dataset.check]);
-      el.classList.toggle(
-        'invalid',
-        (pass.value.length > 0 || confirm.value.length > 0) && !checks[el.dataset.check],
-      );
-    });
-  };
-  for (const field of [pass, confirm, current].filter(Boolean))
-    for (const event of ['input', 'change', 'keyup', 'blur']) field.addEventListener(event, update);
-  update();
-  for (const delay of [50, 250, 700, 1500]) setTimeout(update, delay);
-}
-function forcePassword(currentPassword = '') {
-  if (location.pathname !== '/change-password') history.replaceState({}, '', '/change-password');
-  setView('passwordWall');
-  const wall = $('#passwordWall');
-  wall.innerHTML = flyonAuthShell(`<div><h1 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Cambia tu contraseña', 'Change your password')}</h1><p class="text-base-content/80">${t('Antes de continuar, define una contraseña nueva y confírmala.', 'Before continuing, set a new password and confirm it.')}</p></div><form id="rotateForm" class="space-y-3">${flyonAuthPassword('rotateCurrent', '', t('Contraseña anterior', 'Previous password'), 'current-password', 'required')}${flyonAuthPassword('rotatePass', 'password', t('Nueva contraseña', 'New password'), 'new-password', 'required')}${flyonAuthPassword('rotateConfirm', '', t('Repetir nueva contraseña', 'Repeat new password'), 'new-password', 'required')}<div class="checklist text-base-content/80 text-sm" aria-live="polite"><span data-check="length">${t('8 caracteres como mínimo', 'At least 8 characters')}</span><span data-check="special">${t('Un carácter especial', 'One special character')}</span><span data-check="number">${t('Un número', 'One number')}</span><span data-check="upper">${t('Una mayúscula', 'One uppercase letter')}</span><span data-check="lower">${t('Una minúscula', 'One lowercase letter')}</span><span data-check="match">${t('Las contraseñas coinciden', 'Passwords match')}</span></div>${state.config?.captcha?.enabled ? `<div class="captcha-wrap"><div class="captcha-slot"></div><div class="captcha-status" role="alert" hidden></div></div>` : ''}<button class="btn btn-lg btn-primary btn-gradient btn-block" type="submit" disabled>${t('Guardar contraseña', 'Save password')}</button></form>`);
-  $('#rotateCurrent').value = currentPassword;
-  const rotateForm = $('#rotateForm'), captcha = createCaptchaController(rotateForm, 'change');
-  bindAuthPasswordToggles(rotateForm);
-  rotateForm.noValidate = true;
-  rotateForm.querySelector('button[type=submit]').disabled = false;
-  watchPassword($('#rotateForm'));
-  $('#rotateForm').onsubmit = async (e) => {
-    e.preventDefault();
-    let captchaAttempted = false;
-    try {
-      validateAuthForm($('#rotateForm'));
-      const password = $('#rotatePass').value;
-      let captchaToken = '';
-      if (state.config?.captcha?.enabled) {
-        captchaAttempted = true;
-        captchaToken = await captcha.token();
-      }
-      if (password !== $('#rotateConfirm').value)
-        throw validationError(t('Las contraseñas nuevas no coinciden.', 'The new passwords do not match.'));
-      const result = await api('/api/auth/password', {
-        method: 'POST',
-        body: JSON.stringify({ currentPassword: $('#rotateCurrent').value, password, captchaToken }),
-      });
-      state.csrf = result.csrfToken;
-      state.user.mustChangePassword = false;
-      await notify({
-        icon: 'success',
-        title: t('Contraseña actualizada', 'Password updated'),
-        text: passwordChangeNotificationText(result.notificationQueued),
-        confirmButtonText: t('Entendido', 'Got it'),
-      });
-      location.assign('/');
-    } catch (err) {
-      if (captchaAttempted) captcha.reset();
-      showError($('#rotateForm'), err);
-    }
-  };
-}
+
+
 async function loadUsers() {
   const result = await api('/api/admin/users');
   return result.users;
@@ -2677,26 +2129,23 @@ function loadProfileModule() {
   });
   return profileModulePromise;
 }
-let publicProfileModulePromise;
-function loadPublicProfileModule() {
-  return publicProfileModulePromise ||= new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=localAssetUrl('/public/profile/public-profile.js');script.onload=()=>window.TxPublicProfile?resolve(window.TxPublicProfile):reject(Error('Profile could not be loaded.'));script.onerror=()=>{script.remove();publicProfileModulePromise=null;reject(Error('Profile could not be loaded.'));};document.head.append(script);});
-}
 function profileDependencies() {
   const dialogs = {
     fire: settings => settledDialog(settings),
     getPopup: () => window.TxDialog.getPopup(),
     showValidationMessage: message => window.TxDialog.showValidationMessage(message),
   };
-  return { api, t, esc, TxDialog: dialogs, notify, state, setView, setAuthLink, createCaptchaController, checkPassword, closeMobileNav, loadPublicProfileModule };
+  return { api, t, esc, TxDialog: dialogs, notify, state, setView, setAuthLink, createCaptchaController, closeMobileNav };
 }
 async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null } = {}) {
+  window.tinymce?.get('navigationContent')?.remove();
   showLoading();
   const tabDefs = [
       ['connections', t('Conexiones', 'Connections'), ['connections.manage']],
       ['dashboard', t('Panel principal', 'Dashboard'), ['admin.view']],
       ['pages', t('Páginas', 'Pages'), ['pages.create_edit', 'pages.delete']],
       ['categories', t('Categorías', 'Categories'), ['categories.create_edit', 'categories.delete']],
-      ['header-links', t('Enlaces del encabezado', 'Header Links'), ['header_links.create_edit', 'header_links.delete']],
+    ['header-links', t('Navegación', 'Navigation'), ['header_links.create_edit', 'header_links.delete']],
       [
         'settings',
         t('Sitio general', 'General settings'),
@@ -3353,7 +2802,7 @@ async function navigationImageUpload(file) {
   return (await imageUploadResponse(response)).url;
 }
 
-async function navigationItemModal(isSpace, item, save) {
+function editNavigationItem(isSpace, item, save, { root, refresh }) {
   const languages = state.config.languages;
   const titles = Object.fromEntries(Object.entries(item?.titles || {}).filter(([code]) => languages.includes(code)));
   if (isSpace && item?.name && !Object.keys(titles).length) titles[languages[0]] = item.name;
@@ -3364,41 +2813,87 @@ async function navigationItemModal(isSpace, item, save) {
   const title = isSpace
     ? (item ? t('Editar espacio', 'Edit space') : t('Añadir espacio', 'Add space'))
     : (item ? t('Editar enlace', 'Edit header link') : t('Añadir enlace', 'Add header link'));
-  let form, controller;
-  return (isSpace ? brandFormDialog : settledDialog)({
-    title, width: 'min(640px, 94vw)', showCancelButton: true, reverseButtons: true,
-    cancelButtonText: t('Cancelar', 'Cancel'), confirmButtonText: t('Guardar', 'Save'),
-    html: `<form class="navigation-modal"><div class="navigation-field-pair"><label><span class="admin-label">${t('División de idioma','Language division')}</span><select id="navigationLanguage" class="settings-input">${languages.map(code => `<option value="${esc(code)}" ${code === focusLanguage ? 'selected' : ''}>${esc(navigationLanguageName(code))}</option>`).join('')}</select></label><label><span class="admin-label">${isSpace ? t('Título del espacio','Space title') : t('Título','Title')}</span><input class="settings-input" id="navigationTitle" maxlength="${isSpace ? 120 : 80}" value="${esc(titles[focusLanguage] || '')}"></label></div>${isSpace ? routeField + brand : brand + routeField}</form>`,
-    willOpen: popup => {
-      form = $('.navigation-modal', popup);
-      const language = $('#navigationLanguage', form), input = $('#navigationTitle', form), route = $('#navigationRoute', form);
-      input.oninput = () => { titles[language.value] = input.value; };
-      language.onchange = () => { input.value = titles[language.value] || ''; };
-      if (isSpace) route.oninput = () => { route.value = route.value.replace(/ /g, '-'); };
-      controller = bindBrandFields(form, 'navigationBrand', { upload: file => uploadBrandImage(file, {
-        purpose: isSpace ? 'docs-spaces' : 'wiki-posts', name: $('#navigationRoute', form).value,
-      }) });
-      form.onsubmit = event => { event.preventDefault(); TxDialog.clickConfirm(); };
-    },
-    showLoaderOnConfirm: true, allowOutsideClick: () => !TxDialog.isLoading(),
-    allowEscapeKey: () => !TxDialog.isLoading(),
-    preConfirm: async () => {
-      const translated = Object.fromEntries(Object.entries(titles).map(([code, value]) => [code,value.trim()]).filter(([, value]) => value));
-      if (!Object.keys(translated).length) {
-        TxDialog.showValidationMessage(t('Añade un título en al menos un idioma.', 'Enter a title in at least one language.'));
-        return false;
+  const contents = Object.fromEntries(Object.entries(item?.content || {}).filter(([code]) => languages.includes(code)));
+  let form, controller, navigationEditor, editorReady, closed = false;
+  const typeField = isSpace ? '' : `<label><span class="admin-label">${t('Tipo de página', 'Page type')}</span><select id="navigationType" class="settings-input"><option value="redirect">${t('Redirección', 'Redirect')}</option><option value="page" ${item?.type === 'page' ? 'selected' : ''}>${t('Página con contenido', 'Content page')}</option></select></label>`;
+  const contentField = isSpace ? '' : `<section id="navigationContentPane" hidden><div id="navigationContent" aria-label="${esc(t('Contenido de la página', 'Page content'))}"></div></section>`;
+  const fields = `<div class="navigation-field-pair"><label><span class="admin-label">${t('División de idioma','Language division')}</span><select id="navigationLanguage" class="settings-input">${languages.map(code => `<option value="${esc(code)}" ${code === focusLanguage ? 'selected' : ''}>${esc(navigationLanguageName(code))}</option>`).join('')}</select></label><label><span class="admin-label">${isSpace ? t('Título del espacio','Space title') : t('Título','Title')}</span><input class="settings-input" id="navigationTitle" maxlength="${isSpace ? 120 : 80}" value="${esc(titles[focusLanguage] || '')}"></label></div>${isSpace ? routeField + brand : brand + routeField}`;
+  function mount(editorForm, showValidation) {
+    form = editorForm;
+    const language = $('#navigationLanguage', form), input = $('#navigationTitle', form), route = $('#navigationRoute', form);
+    let activeLanguage = language.value;
+    input.oninput = () => { titles[language.value] = input.value; };
+    language.onchange = () => {
+      input.value = titles[language.value] || '';
+      if (navigationEditor) {
+        contents[activeLanguage] = navigationEditor.getContent();
+        navigationEditor.setContent(editorHtmlFromMarkup(contents[language.value] || ''));
       }
-      if (!form.reportValidity() || !controller.valid()) return false;
-      const value = controller.value(), route = $('#navigationRoute', form).value.trim();
-      try {
-        return await save(isSpace
-          ? { titles: translated, slug: route, icon: value.startsWith('/media/') ? 'none' : value, logo: value.startsWith('/media/') ? value : '' }
-          : { titles: translated, url: route, external: /^https?:\/\//i.test(route), icon: value });
-      } catch (error) {
-        TxDialog.showValidationMessage(esc(userErrorText(error)));
-        return false;
-      }
-    },
+      activeLanguage = language.value;
+    };
+    if (!isSpace) {
+      form.insertAdjacentHTML('afterbegin', typeField);
+      $('.admin-inline-validation', form).insertAdjacentHTML('beforebegin', contentField);
+      const type = $('#navigationType', form), pane = $('#navigationContentPane', form), content = $('#navigationContent', form);
+      const syncType = () => {
+        const page = type.value === 'page';
+        route.closest('label').hidden = page;
+        route.disabled = page;
+        pane.hidden = !page;
+        if (!page || editorReady) return;
+        pane.inert = true;
+        pane.setAttribute('aria-busy', 'true');
+        language.disabled = true;
+        content.innerHTML = editorHtmlFromMarkup(contents[activeLanguage] || '');
+        editorReady = mountWikiEditor(content, () => {}, { navigation: true }).then(instance => {
+          if (closed || !form.isConnected) return instance.remove();
+          navigationEditor = instance;
+        }).catch(error => {
+          editorReady = null;
+          if (!closed && form.isConnected) showValidation(userErrorText(error));
+        }).finally(() => {
+          if (closed || !form.isConnected) return;
+          language.disabled = false;
+          pane.inert = !navigationEditor;
+          pane.setAttribute('aria-busy', 'false');
+        });
+      };
+      type.onchange = syncType;
+      syncType();
+    }
+    if (isSpace) route.oninput = () => { route.value = route.value.replace(/ /g, '-'); };
+    controller = bindBrandFields(form, 'navigationBrand', { inlinePicker: !isSpace, upload: file => uploadBrandImage(file, {
+      purpose: isSpace ? 'docs-spaces' : 'wiki-posts', name: $('#navigationRoute', form).value,
+    }) });
+  }
+  async function submit(showValidation) {
+    const translated = Object.fromEntries(Object.entries(titles).map(([code, value]) => [code,value.trim()]).filter(([, value]) => value));
+    if (!Object.keys(translated).length) {
+      showValidation(t('Añade un título en al menos un idioma.', 'Enter a title in at least one language.'));
+      return false;
+    }
+    if (!form.reportValidity()) return false;
+    if (!controller.valid()) {
+      showValidation(t('Selecciona un ícono válido o sube una imagen.', 'Select a valid icon or upload an image.'));
+      return false;
+    }
+    const value = controller.value(), route = $('#navigationRoute', form).value.trim();
+    if (!isSpace && $('#navigationType', form).value === 'page') {
+      await editorReady;
+      if (!navigationEditor) return false;
+      contents[$('#navigationLanguage', form).value] = editorContentHtml($('#navigationContent', form));
+      return await save({ titles: translated, type: 'page', content: contents, icon: value });
+    }
+    const local = !isSpace && /^https?:\/\//i.test(route) ? new URL(route) : null;
+    const internal = local?.origin === location.origin && !local.username && !local.password;
+    return await save(isSpace
+      ? { titles: translated, slug: route, icon: value.startsWith('/media/') ? 'none' : value, logo: value.startsWith('/media/') ? value : '' }
+      : { titles: translated, url: internal ? local.pathname + local.search + local.hash : route, external: Boolean(local && !internal), icon: value });
+  }
+  return openAdminForm(root, {
+    title, fields, confirmText: t('Guardar', 'Save'), mount,
+    save: (_, showValidation) => submit(showValidation), refresh,
+    dispose: () => { closed = true; navigationEditor?.remove(); },
   });
 }
 
@@ -3409,7 +2904,7 @@ async function navigationList(root, isSpace) {
   const edit = can(isSpace ? 'spaces.edit' : 'header_links.create_edit');
   const remove = can(isSpace ? 'spaces.delete' : 'header_links.delete');
   let items = isSpace ? state.config.spaces : (await api(endpoint)).links;
-  const heading = isSpace ? t('Espacios','Spaces') : t('Enlaces del encabezado','Header Links');
+  const heading = isSpace ? t('Espacios','Spaces') : t('Navegación','Navigation');
   const description = isSpace ? t('Cada espacio tiene su propia ruta, navegación y marca.', 'Each space has its own route, navigation, and brand.') : t('Añade hasta cinco enlaces internos o externos al encabezado.', 'Add up to five internal or external links to the header.');
   const addLabel = isSpace ? t('Añadir espacio','Add space') : t('Añadir enlace','Add link');
   root.innerHTML = `<section class="admin-section navigation-admin"><div class="section-heading"><div><h2>${heading}</h2><p>${description}</p></div><div class="navigation-actions"><span class="header-link-count" data-count></span>${create ? `<button type="button" class="primary-button" data-add><i class="fa-solid fa-plus"></i> ${addLabel}</button>` : ''}</div></div><div class="navigation-rows" id="${isSpace ? 'spaceRows' : 'headerLinkRows'}"></div></section>`;
@@ -3434,19 +2929,19 @@ async function navigationList(root, isSpace) {
     }
     draw();
   }
-  const open = async item => {
+  const open = item => {
     let savedPayload;
-    const choice = await navigationItemModal(isSpace, item, async payload => {
+    const saveItem = payload => {
       savedPayload = payload;
       return api(item ? endpoint + '/' + encodeURIComponent(item[idKey]) : endpoint, {
         method: item ? 'PUT' : 'POST', body: JSON.stringify(payload),
       });
-    });
-    if (!choice.isConfirmed) return;
-    try {
+    };
+    const refreshAfterSave = async result => {
       if (isSpace && item?.slug === state.space) state.space = savedPayload.slug;
-      await refresh(choice.value);
-    } catch (error) { showError(root, error); }
+      await refresh(result);
+    };
+    editNavigationItem(isSpace, item, saveItem, { root, refresh: refreshAfterSave });
   };
   if (add) add.onclick = () => open();
   rows.onclick = async event => {
@@ -3514,7 +3009,7 @@ function spacesTab(root) {
 
 function languageRow(item, isNew) {
   const code = String(item.code || ''),
-    primary = ['en', 'es'].includes(code.toLowerCase()),
+    primary = code.toLowerCase() === 'en',
     canEdit = can('languages.edit'),
     canDelete = can('languages.delete');
   return (
@@ -3533,7 +3028,10 @@ function languageRow(item, isNew) {
     '"></label><div class="language-enabled-wrap"><label class="language-switch"><input type="checkbox" role="switch" data-language-enabled ' +
     (item.enabled ? 'checked ' : '') +
     (primary || (!canEdit && !(isNew && can('languages.create'))) ? 'disabled' : '') +
-    '><span class="admin-label">' + t('Activo', 'Enabled') + '</span></label></div><div class="language-actions"><button type="button" class="icon-button edit-language" data-code="' +
+    '><span class="admin-label">' + t('Activo', 'Enabled') + '</span></label><label><input type="radio" name="wiki-fallback-language" data-language-fallback ' +
+    ((item.fallback ?? (code === 'en' && !state.config.languageCatalog?.some(language => language.fallback))) ? 'checked ' : '') +
+    (canEdit ? '' : 'disabled') +
+    '> ' + t('Idioma de respaldo', 'Fallback language') + '</label></div><div class="language-actions"><button type="button" class="icon-button edit-language" data-code="' +
     esc(code) +
     '" title="' +
     (primary
@@ -3556,7 +3054,7 @@ function languageRow(item, isNew) {
 }
 async function languagesTab(root) {
   const config = state.config;
-  root.innerHTML = `<section class="admin-section languages-admin-section"><h2>${t('Idiomas', 'Languages')}</h2><p>${t('Administra los idiomas disponibles y edita sus traducciones de interfaz. Los idiomas inglés y español son principales y no se pueden editar.', 'Manage available languages and edit their interface translations. English and Spanish are primary languages and cannot be edited.')}</p><div id="languageRows">${(config.languageCatalog || []).map((item) => languageRow(item, false)).join('')}</div><div class="language-admin-actions"><button class="secondary-button" id="addLanguage"><i class="fa-solid fa-plus"></i> ${t('Añadir idioma', 'Add language')}</button><button class="primary-button" id="saveLanguages"><i class="fa-solid fa-floppy-disk"></i> ${t('Guardar idiomas', 'Save languages')}</button></div></section>`;
+  root.innerHTML = `<section class="admin-section languages-admin-section"><h2>${t('Idiomas', 'Languages')}</h2><p>${t('Administra los idiomas disponibles y edita sus traducciones de interfaz. El inglés siempre está disponible.', 'Manage available languages and edit their interface translations. English is always available.')}</p><div id="languageRows">${(config.languageCatalog || []).map((item) => languageRow(item, false)).join('')}</div><div class="language-admin-actions"><button class="secondary-button" id="addLanguage"><i class="fa-solid fa-plus"></i> ${t('Añadir idioma', 'Add language')}</button><button class="primary-button" id="saveLanguages"><i class="fa-solid fa-floppy-disk"></i> ${t('Guardar idiomas', 'Save languages')}</button></div></section>`;
   $('#addLanguage', root).hidden = !can('languages.create');
   $('#saveLanguages', root).hidden = !canAny(['languages.create', 'languages.edit', 'languages.delete']);
   if (!can('languages.edit'))
@@ -3587,6 +3085,7 @@ async function languagesTab(root) {
         name: $('[data-language-name]', row).value.trim(),
         enabled: $('[data-language-enabled]', row).checked,
         previousCode: row.dataset.originalCode || '',
+        ...(can('languages.edit') ? { fallback: $('[data-language-fallback]', row).checked } : {}),
       }));
       if (languages.some((item) => !item.code || !item.name))
         throw validationError(
@@ -4638,17 +4137,25 @@ async function reverseProxyTab(root) {
       showError($('#adminPanel'), error);
     }
   };
-  $$('[data-copy-snippet]', root).forEach(
-    (button) =>
-      (button.onclick = async () => {
+  $$('[data-copy-snippet]', root).forEach(button => {
+    const icon = document.createElement('i');
+    icon.className = 'fa-solid fa-copy';
+    icon.setAttribute('aria-hidden', 'true');
+    button.setAttribute('aria-label', button.textContent.trim());
+    button.replaceChildren(icon);
+    let timer;
+    button.onclick = async () => {
         try {
           await navigator.clipboard.writeText($('#' + button.dataset.copySnippet, root).textContent);
-          setNotice(t('Configuración copiada.', 'Configuration copied.'));
+          setNotice(t('Contenido copiado exitosamente', 'Content copied successfully'));
+          icon.className = 'fa-solid fa-check';
+          clearTimeout(timer);
+          timer = setTimeout(() => { icon.className = 'fa-solid fa-copy'; }, 2000);
         } catch {
           setNotice(t('No se pudo copiar la configuración.', 'Could not copy the configuration.'), 'error');
         }
-      }),
-  );
+    };
+  });
 }
 
 async function changeAdminSpace(nextSpace, tab, root) {
@@ -4825,6 +4332,9 @@ function renderPageRows(root) {
   $$('.delete-page', rows).forEach(
     (button) =>
       (button.onclick = async () => {
+        if (state.homePageSlug === button.dataset.slug) {
+          return notify({ icon: 'error', title: t('No puedes eliminar la página de inicio del espacio.', 'The space home page cannot be deleted.') });
+        }
         const choice = await settledDialog({
           icon: 'warning',
           title: t('¿Eliminar esta página?', 'Delete this page?'),
@@ -4856,7 +4366,7 @@ async function createWikiPreviewFrame(content, {showInternalNotes=false}={}) {
       frame.className = 'editor-preview-frame';
       const shadow = frame.attachShadow({mode:'open'});
       const markup = redirect ? '<p>' + esc($('#redirectUrl')?.value) + '</p>' : editorHtmlFromMarkup(editorContentHtml(content));
-      const result = await api('/api/admin/pages/preview', { method: 'POST', body: JSON.stringify({ html: markup, showInternalNotes }) });
+      const result = await api('/api/admin/pages/preview', { method: 'POST', trackButton: false, body: JSON.stringify({ html: markup, showInternalNotes }) });
       if (typeof result?.html !== 'string') throw new Error('Invalid page preview.');
       if (!content.isConnected) throw new Error('The editor was closed.');
       const tags = redirect ? '' : (state.editPage?.tags||[]).map(tag => '<span class="search-tag">' + esc(tag) + '</span>').join(' ');
@@ -4877,7 +4387,7 @@ async function createWikiPreviewFrame(content, {showInternalNotes=false}={}) {
       return frame;
 }
 let wikiEditorModule;
-async function mountWikiEditor(content, onChange) {
+async function mountWikiEditor(content, onChange, { navigation = false } = {}) {
   if (!wikiEditorModule) wikiEditorModule = (async () => {
     for (const url of (window.TxWikiEditorConfig?['/wiki-editor.js']:['/wiki-editor-config.js','/wiki-editor.js'])) await new Promise((resolve, reject) => {
       const script = document.createElement('script'); script.src = localAssetUrl(url); script.onload = resolve; script.onerror = () => reject(new Error('The editor could not be loaded.')); document.head.append(script);
@@ -4886,7 +4396,7 @@ async function mountWikiEditor(content, onChange) {
   await wikiEditorModule;
   const editorInfo = await api('/api/admin/editor/capabilities');
   return window.TxWikiEditor.mount(content, {
-    t, esc, onChange, translations: state.translations, assetUrl:localAssetUrl, preview:options=>createWikiPreviewFrame(content,options),
+    t, esc, onChange, translations: state.translations, assetUrl:localAssetUrl, livePreview: content.id === 'editContent', preview:navigation ? undefined : options=>createWikiPreviewFrame(content,options),
     api, capabilities:editorInfo.capabilities, iframePolicy:editorInfo.iframe,diagramPolicy:editorInfo.diagram,endpoints:editorInfo.endpoints, getHtml:()=>editorContentHtml(content),
     uploadAttachment:async file=>{const body=new FormData();body.append('file',file);const response=await request('/api/admin/editor/attachments',{method:'POST',credentials:'same-origin',headers:{'X-Wiki-Space':state.space,'X-CSRF-Token':state.csrf},body});const result=await response.json();if(!response.ok)throw Error(result.error||'Upload failed.');return result;},
     storageKey: 'wiki-toolbar:' + String(state.user?.id || state.user?.username || '') + ':' + state.space,
@@ -4915,7 +4425,7 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
     }
   }
   window.tinymce?.get('editContent')?.remove();
-  root.innerHTML='<div class="admin-page-editor-layout"><section id="pageEditor" class="page-editor-section"></section><aside class="admin-editor-outline"><h2>'+t('Secciones','Sections')+'</h2><nav id="pageEditorOutlineLinks"></nav></aside></div>';
+  root.innerHTML='<div class="admin-page-editor-layout admin-page-editor-live"><section id="pageEditor" class="page-editor-section"></section></div>';
   const editor = $('#pageEditor', root);
   const editorUrl = pageEditorUrl(page);
   if (location.pathname + location.search !== editorUrl) history[replaceUrl ? 'replaceState' : 'pushState']({}, '', editorUrl);
@@ -4961,7 +4471,6 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
       <button class="secondary-button" id="cancelEditor">${t('Cancelar', 'Cancel')}</button>
       <button class="secondary-button" id="saveDraft" disabled>${t('Guardar como borrador', 'Save as Draft')}</button>
       <button class="primary-button" id="savePage" disabled>${t('Guardar y publicar', 'Save and Publish')}</button></div>`;
-  renderPageTabs();
   const brand = bindBrandFields(editor, 'editIcon', { onChange: () => { state.dirty = true; } });
   let draftTags = Array.isArray(page?.tags) ? [...page.tags] : [], savingPage = false;
   const paintTags = () => {
@@ -5081,6 +4590,7 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
     draftTitles[language.value] = $('#editTitle').value;
     updateEditorHeading($('#editTitle').value);
     state.dirty = true;
+    instance?.wikiRefreshPreview?.();
   };
   $('#editPageType').onchange = () => {
     const redirect = $('#editPageType').value === 'redirect';
@@ -5088,6 +4598,7 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
     $('#contentPageFields').hidden = redirect;
     $('.editor-page-content', editor).hidden = redirect;
     content.hidden = redirect;
+    instance?.wikiRefreshPreview?.();
     paintTags();
     renderEditorToc(content);
     state.dirty = true;
@@ -5174,7 +4685,7 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
     state.dirty = false;
     await adminView('pages');
   };
-  await selectPageTab(new URLSearchParams(location.search).get('tab')==='view'?'view':'edit',{updateUrl:false});
+  instance.wikiRefreshPreview?.();
   for (const id of ['saveDraft', 'savePage']) $('#' + id, editor).disabled = false;
 
 }
@@ -6241,11 +5752,7 @@ async function categoriesTab(root) {
     c.names[state.lang.split('-')[0]] ||
     Object.values(c.names)[0] ||
     t('Categoría', 'Category');
-  root.innerHTML = `<section class="admin-section workspace-selector-section"><div><h2>${t('Espacio de trabajo', 'Working space')}</h2><p>${t('Elige el espacio cuyas categorías quieres administrar.', 'Choose the space whose categories you want to manage.')}</p></div><label class="workspace-select-label"><span class="admin-label">${t('Espacio de documentación', 'Documentation space')}</span><select class="settings-input" id="categoriesSpaceSelect">${spaceOptions}</select></label></section><section class="admin-section category-manager-section"><div class="section-heading"><div><h2>${t('Categorías de navegación', 'Navigation categories')}</h2><p>${t('Organiza las secciones de este espacio. Arrastra para cambiar el orden.', 'Organize this space. Drag categories to change their order.')}</p></div><span class="category-count">${state.categories.length}</span></div><div id="categoryRows" class="category-rows">${state.categories.map((category, index) => `<div class="category-row" draggable="true" data-category-id="${category.id}"><button type="button" class="drag-handle" aria-label="${t('Arrastrar categoría', 'Drag category')}" title="${t('Arrastrar para ordenar', 'Drag to reorder')}"><i class="fa-solid fa-grip-vertical"></i></button><span class="category-order">${String(index + 1).padStart(2, '0')}</span><span class="category-icon-preview">${pageIconMarkup(category.icon)}</span><strong>${esc(categoryLabel(category))}</strong><span class="category-parent-label">${category.parent_id ? esc(categoryLabel(state.categories.find((item) => Number(item.id) === Number(category.parent_id)) || { names: {} })) : t('Principal', 'Root')}</span><button class="icon-button edit-category" data-id="${category.id}" title="${t('Editar', 'Edit')}"><i class="fa-solid fa-pen"></i></button><button class="icon-button remove-category" data-id="${category.id}" title="${t('Eliminar', 'Delete')}"><i class="fa-solid fa-trash"></i></button></div>`).join('') || `<div class="empty-state">${t('Todavía no hay categorías.', 'No categories yet.')}</div>`}</div><div class="category-create-panel"><h3>${t('Añadir categoría', 'Add category')}</h3><div class="category-name-editor"><label><span class="admin-label">${t('Idioma', 'Language')}</span><select class="settings-input" id="newCategoryLanguage">${languageOptions}</select></label><label><span class="admin-label">${t('Nombre de categoría', 'Category name')}</span><input class="settings-input" id="newCategoryName" maxlength="120" placeholder="${t('Por ejemplo: Guía', 'For example: Guide')}"></label></div><div class="category-fields-grid">${brandFields('categoryBrand', 'fa-solid fa-folder', 'fa-solid fa-folder')}<label><span class="admin-label">${t('Categoría principal', 'Parent category')}</span><select id="categoryParent" class="settings-input"><option value="">${t('Ninguna', 'None')}</option>${state.categories.map((category) => `<option value="${category.id}">${esc(categoryLabel(category))}</option>`).join('')}</select></label></div><label class="category-open-default"><input id="categoryOpen" type="checkbox" role="switch" checked> ${t('Mantener abierta la subcategoría al ingresar a la página', 'Keep the subcategory expanded when opening the page')}</label></div></section>`;
-  const categoryCreatePanel = $('.category-create-panel', root);
-  categoryCreatePanel.className = 'category-create-dialog navigation-modal';
-  const categoryCreateMarkup = categoryCreatePanel.outerHTML;
-  categoryCreatePanel.remove();
+  root.innerHTML = `<section class="admin-section workspace-selector-section"><div><h2>${t('Espacio de trabajo', 'Working space')}</h2><p>${t('Elige el espacio cuyas categorías quieres administrar.', 'Choose the space whose categories you want to manage.')}</p></div><label class="workspace-select-label"><span class="admin-label">${t('Espacio de documentación', 'Documentation space')}</span><select class="settings-input" id="categoriesSpaceSelect">${spaceOptions}</select></label></section><section class="admin-section category-manager-section"><div class="section-heading"><div><h2>${t('Categorías de navegación', 'Navigation categories')}</h2><p>${t('Organiza las secciones de este espacio. Arrastra para cambiar el orden.', 'Organize this space. Drag categories to change their order.')}</p></div><span class="category-count">${state.categories.length}</span></div><div id="categoryRows" class="category-rows">${state.categories.map((category, index) => `<div class="category-row" draggable="true" data-category-id="${category.id}"><button type="button" class="drag-handle" aria-label="${t('Arrastrar categoría', 'Drag category')}" title="${t('Arrastrar para ordenar', 'Drag to reorder')}"><i class="fa-solid fa-grip-vertical"></i></button><span class="category-order">${String(index + 1).padStart(2, '0')}</span><span class="category-icon-preview">${pageIconMarkup(category.icon)}</span><strong>${esc(categoryLabel(category))}</strong><span class="category-parent-label">${category.parent_id ? esc(categoryLabel(state.categories.find((item) => Number(item.id) === Number(category.parent_id)) || { names: {} })) : t('Principal', 'Root')}</span><button class="icon-button edit-category" data-id="${category.id}" title="${t('Editar', 'Edit')}"><i class="fa-solid fa-pen"></i></button><button class="icon-button remove-category" data-id="${category.id}" title="${t('Eliminar', 'Delete')}"><i class="fa-solid fa-trash"></i></button></div>`).join('') || `<div class="empty-state">${t('Todavía no hay categorías.', 'No categories yet.')}</div>`}</div></section>`;
   const addCategoryButton = document.createElement('button');
   addCategoryButton.type = 'button';
   addCategoryButton.className = 'primary-button category-add-button';
@@ -6270,84 +5777,58 @@ async function categoriesTab(root) {
     }
     await changeAdminSpace(event.target.value, 'categories', root);
   };
-  const openCategoryEditor = async (category = null) => {
+  const openCategoryEditor = (category = null) => {
     const names = { ...(category?.names || {}) };
     let brand;
-    const choice = await brandFormDialog({
+    openAdminForm(root, {
       title: category ? t('Editar categoría', 'Edit category') : t('Añadir categoría', 'Add category'),
-      html: categoryCreateMarkup,
-      showCancelButton: true,
-      showLoaderOnConfirm: true,
-      allowOutsideClick: () => !TxDialog.isLoading(),
-      allowEscapeKey: () => !TxDialog.isLoading(),
-      confirmButtonText: category ? t('Guardar', 'Save') : t('Crear categoría', 'Create category'),
-      cancelButtonText: t('Cancelar', 'Cancel'),
-      reverseButtons: true,
-      buttonsStyling: false,
-      customClass: {
-        popup: 'wiki-dialog-popup category-create-popup',
-        title: 'wiki-dialog-title',
-        htmlContainer: 'wiki-dialog-body',
-        confirmButton: 'primary-button',
-        cancelButton: 'secondary-button',
-      },
-      focusConfirm: false,
-      willOpen: () => {
-        const form = TxDialog.getHtmlContainer(),
-          language = $('#newCategoryLanguage', form),
-          name = $('#newCategoryName', form),
-          parent = $('#categoryParent', form);
-        $('h3', form).remove();
-        $('#categoryBrandFields', form).outerHTML = brandFields('categoryBrand', category?.icon || 'fa-solid fa-folder', 'fa-solid fa-folder');
-        brand = bindBrandFields(form, 'categoryBrand', { onChange: () => TxDialog.resetValidationMessage() });
-        language.dataset.current = language.value;
-        name.value = names[language.value] || '';
+      fields: `<div class="category-name-editor"><label><span class="admin-label">${t('Idioma', 'Language')}</span><select class="settings-input" id="newCategoryLanguage">${languageOptions}</select></label><label><span class="admin-label">${t('Nombre de categoría', 'Category name')}</span><input class="settings-input" id="newCategoryName" maxlength="120" placeholder="${t('Por ejemplo: Guía', 'For example: Guide')}"></label></div><div class="category-fields-grid">${brandFields('categoryBrand', category?.icon || 'fa-solid fa-folder', 'fa-solid fa-folder')}<label><span class="admin-label">${t('Categoría principal', 'Parent category')}</span><select id="categoryParent" class="settings-input"><option value="">${t('Ninguna', 'None')}</option>${state.categories.map((category) => `<option value="${category.id}">${esc(categoryLabel(category))}</option>`).join('')}</select></label></div><label class="category-open-default admin-switch-row"><input id="categoryOpen" type="checkbox" role="switch" checked> ${t('Mantener abierta la subcategoría al ingresar a la página', 'Keep the subcategory expanded when opening the page')}</label>`,
+      confirmText: category ? t('Guardar', 'Save') : t('Crear categoría', 'Create category'),
+      mount: (form, showValidation) => {
+        const language = $('#newCategoryLanguage', form), name = $('#newCategoryName', form);
+        const parent = $('#categoryParent', form);
+        brand = bindBrandFields(form, 'categoryBrand', { onChange: () => showValidation('') });
+        let activeLanguage = language.value;
+        name.value = names[activeLanguage] || '';
         language.onchange = () => {
-          names[language.dataset.current] = name.value.trim();
-          language.dataset.current = language.value;
-          name.value = names[language.value] || '';
-          TxDialog.resetValidationMessage();
+          names[activeLanguage] = name.value.trim();
+          activeLanguage = language.value;
+          name.value = names[activeLanguage] || '';
+          showValidation('');
         };
-        name.oninput = () => TxDialog.resetValidationMessage();
-        parent.onchange = () => TxDialog.resetValidationMessage();
         if (category) {
           parent.querySelector(`option[value="${category.id}"]`)?.remove();
           parent.value = category.parent_id || '';
           $('#categoryOpen', form).checked = !!category.is_open;
         }
-        name.focus();
       },
-      preConfirm: async () => {
-        const form = TxDialog.getHtmlContainer(),
-          language = $('#newCategoryLanguage', form),
-          name = $('#newCategoryName', form);
-        names[language.value] = name.value.trim();
-        if (langs.some((lang) => !names[lang])) {
-          TxDialog.showValidationMessage(t('Completa el nombre de la categoría en todos los idiomas activos.', 'Enter the category name in every active language.'));
+      save: async (form, showValidation) => {
+        names[$('#newCategoryLanguage', form).value] = $('#newCategoryName', form).value.trim();
+        if (langs.some(lang => !names[lang])) {
+          showValidation(t('Completa el nombre de la categoría en todos los idiomas activos.', 'Enter the category name in every active language.'));
           return false;
         }
         if (!brand.valid()) {
-          TxDialog.showValidationMessage(t('Selecciona un ícono válido o sube una imagen para la categoría.', 'Select a valid icon or upload an image for the category.'));
+          showValidation(t('Selecciona un ícono válido o sube una imagen para la categoría.', 'Select a valid icon or upload an image for the category.'));
           return false;
         }
-        try {
-          await api('/api/admin/categories' + (category ? '/' + category.id : ''), {
-            method: category ? 'PUT' : 'POST',
-            body: JSON.stringify({
-              names,
-              icon: brand.value(),
-              parentId: $('#categoryParent', form).value || null,
-              isOpen: $('#categoryOpen', form).checked,
-            }),
-          });
-          return true;
-        } catch (error) {
-          TxDialog.showValidationMessage(esc(userErrorText(error)));
-          return false;
-        }
+        return api('/api/admin/categories' + (category ? '/' + category.id : ''), {
+          method: category ? 'PUT' : 'POST',
+          body: JSON.stringify({
+            names, icon: brand.value(),
+            parentId: $('#categoryParent', form).value || null,
+            isOpen: $('#categoryOpen', form).checked,
+          }),
+        });
+      },
+      refresh: async () => {
+        const result = await api('/api/admin/categories');
+        if (!root.isConnected) return;
+        state.categories = result.categories || [];
+        await categoriesTab(root);
+        $(category ? `.edit-category[data-id="${category.id}"]` : '.category-add-button', root)?.focus({ preventScroll: true });
       },
     });
-    if (choice.isConfirmed) await adminView('categories');
   };
   addCategoryButton.onclick = () => openCategoryEditor();
   $$('.edit-category', root).forEach((button) => {
@@ -6457,13 +5938,11 @@ function renderFooterCopyright() {
 }
 function syncThemeControlLabels() {
   const label = t('Cambiar tema', 'Change theme');
-  for (const button of [$('#themeToggle'), $('#authThemeToggle')]) {
+  for (const button of [$('#themeToggle')]) {
     if (!button) continue;
     button.setAttribute('aria-label', label);
     button.setAttribute('title', label);
   }
-  const authThemeIcon = $('#authThemeToggle i');
-  if (authThemeIcon) authThemeIcon.className = `fa-regular ${document.body.classList.contains('light') ? 'fa-moon' : 'fa-sun'}`;
 }
 function updateBrand() {
   const pageTitle = String(state.config.site.name || state.config.site.pageTitle || 'Teralth Wiki').trim(),
@@ -6528,81 +6007,12 @@ async function render(knownMe = null) {
     renderLanguageMenu();
   }
   setAuthLink();
-  if (me.pendingTwoFactor) {
-    history.replaceState({}, '', '/two-factor');
-    twoFactorChallenge();
+  if (me.pendingTwoFactor || me.pendingVerification || state.user?.mustChangePassword) {
+    location.replace(me.pendingTwoFactor ? '/two-factor' : me.pendingVerification ? '/login' : '/change-password');
     return;
   }
-  if (me.pendingVerification && info.page !== 'verify') {
-    verificationWall(me.pendingVerification.email);
-    return;
-  }
-  if (state.user?.mustChangePassword) {
-    history.replaceState({}, '', '/change-password');
-    forcePassword();
-    return;
-  }
-  if (info.page === 'public-profile') {
-    showLoading();
-    try { await (await loadPublicProfileModule()).view(info,profileDependencies()); } finally { hideLoading(); }
-    return;
-  }
-  if (info.page === 'profile') {
-    if (!state.user) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); return; }
-    showLoading();
-    try { await (await loadProfileModule()).profile(info.section, profileDependencies()); }
-    finally { hideLoading(); }
-    return;
-  }
-  if (info.page === 'two-factor-setup') {
-    if (!state.user) { location.href = '/login'; return; }
-    location.replace('/settings/security');
-    return;
-  }
-  if (info.page === 'two-factor') {
-    location.href = state.user ? '/' : '/login';
-    return;
-  }
-  if (info.page === 'change-password') {
-    if (state.user) location.replace('/settings/security');
-    else authForm('login');
-    return;
-  }
-  if (info.page === 'login') {
-    authForm('login');
-    return;
-  }
-  if (info.page === 'register') {
-    authForm('register');
-    return;
-  }
-  if (info.page === 'verify') {
-    setView('authPanel');
-    const panel = $('#authPanel');
-    panel.classList.add('flyonui-auth-shell');
-    const verificationToken = new URLSearchParams(location.search).get('token') || '';
-    panel.innerHTML = flyonAuthShell(`<div><h3 class="text-base-content mb-1.5 text-2xl font-semibold">${t('Confirma tu correo', 'Confirm your email')}</h3><p class="text-base-content/80">${t('Activa tu cuenta para poder iniciar sesión.', 'Activate your account to sign in.')}</p></div><div class="form-message auth-error" role="alert" hidden></div><button class="btn btn-lg btn-primary btn-gradient btn-block" id="confirmEmail" type="button">${t('Confirmar correo', 'Confirm email')}</button><p class="text-center"><a class="link link-animated link-primary font-normal" href="/login">${t('Volver a iniciar sesión', 'Back to login')}</a></p>`);
-    $('#confirmEmail').onclick = async () => {
-      try {
-        await api('/api/auth/verify', { method: 'POST', body: JSON.stringify({ token: verificationToken }) });
-        location.href = '/login?notice=verified';
-      } catch (e) {
-        showError(panel, e);
-      }
-    };
-    return;
-  }
-  if (info.page === 'reset') {
-    const resetToken = new URLSearchParams(location.search).get('token');
-    if (resetToken) { // codeql[js/user-controlled-bypass] This only selects the client-side form; the reset endpoint validates every token.
-      try {
-        const account = await api('/api/auth/reset-account', { method: 'POST', body: JSON.stringify({ token: resetToken }) });
-        authForm('reset', account.email);
-      } catch (error) {
-        authForm('reset');
-        showError($('#authForm'), error);
-      }
-    } else authForm('forgot');
+  if (info.page === 'public-profile' || info.page === 'profile') {
+    location.assign(location.pathname + location.search + location.hash);
     return;
   }
   if (info.page === 'admin') {
@@ -6612,7 +6022,7 @@ async function render(knownMe = null) {
       await adminView(info.tab, { replaceUrl: true, editor: info.editor });
       return;
     }
-    authForm('login');
+    location.replace('/login?next=' + encodeURIComponent(location.pathname + location.search));
     return;
   }
   const publicUrl=new URL(location.href);if(['edit','settings','view'].includes(publicUrl.searchParams.get('tab'))){publicUrl.searchParams.delete('tab');publicUrl.searchParams.delete('new');history.replaceState({},'',publicUrl.pathname+publicUrl.search);}
@@ -6630,7 +6040,7 @@ async function boot() {
     state.config = config;
     if (state.user?.mustChangePassword) {
       updateBrowserTitle(t('Página', 'Page'));
-      forcePassword();
+      location.replace('/change-password');
       return;
     }
     state.lang = state.config.languages.includes(state.lang) ? state.lang : state.config.languages[0];
@@ -6660,14 +6070,13 @@ async function boot() {
         if (me.user?.mustChangePassword) {
           state.user = me.user;
           state.csrf = me.csrfToken;
-          forcePassword();
+          location.replace('/change-password');
           return;
         }
       } catch {}
     }
     if (isUserError(e)) {
-      setView('authPanel');
-      $('#authPanel').textContent = userErrorText(e);
+      setNotice(userErrorText(e), 'error');
     } else showCouldNotStart(e, 'startup');
   }
 }
@@ -6723,19 +6132,6 @@ function toggleSiteTheme() {
   syncThemeControlLabels();
 }
 $('#themeToggle').onclick = toggleSiteTheme;
-document.addEventListener('click', event => {
-  if (event.target.closest('#authThemeToggle')) toggleSiteTheme();
-});
-document.addEventListener('change', async event => {
-  const select = event.target.closest('#authLanguage');
-  if (!select) return;
-  const languages = state.config?.languages || [];
-  if (!languages.includes(select.value) || select.value === state.lang) return;
-  state.lang = select.value;
-  localStorage.setItem('wiki-language', state.lang);
-  await loadTranslations(state.lang);
-  render();
-});
 $('#searchInput').oninput = (e) => {
   clearTimeout(searchDebounceTimer);
   const value = e.target.value;
@@ -6875,6 +6271,7 @@ $('#mobileDocsSearch').onclick = () => openArticleSearch();
 renderCookieNotice();
 showLoading();
 boot().finally(() => {
+  document.getElementById('bootSkeleton')?.remove();
   initialLoadSeconds = Math.max(0, (performance.now() - pageLoadStartedAt) / 1000);
   renderFooterCopyright();
   loadingDepth = 0;

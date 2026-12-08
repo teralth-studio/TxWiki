@@ -1371,5 +1371,10 @@
   "Administrator": "Administrador",
   "Author": "Autor",
   "Moderator": "Moderador",
-  "Reader": "Leitor"
+  "Reader": "Leitor",
+  "Link copied successfully": "Link copiado com sucesso",
+  "Content copied successfully": "Conteúdo copiado com sucesso",
+  "Copied!": "Copiado!",
+  "Create an account to join the documentation workspace.": "Crie uma conta para participar do espaço de documentação.",
+  "Choose a new password to regain access to your account.": "Escolha uma nova senha para recuperar o acesso à sua conta."
 }

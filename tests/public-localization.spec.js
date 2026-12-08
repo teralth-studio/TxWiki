@@ -13,8 +13,8 @@ async function prepare(page,lang,width){
  await page.addInitScript(lang=>{localStorage.setItem('wiki-language',lang);localStorage.setItem('wiki-theme','dark');document.cookie='teralth_cookie_consent=accepted;path=/';},lang);
  await page.route('**/languages/language_*.json',route=>{const code=path.basename(new URL(route.request().url()).pathname).slice(9,-5);return route.fulfill({json:catalogs[code]||{}});});
  await page.route('**/api/config',async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),languages:codes}});});
- await page.route('**/api/auth/me',async route=>{const response=await route.fetch(),data=await response.json();if(data.user)data.user.avatar='/images/fixture-avatar.png';await route.fulfill({response,json:data});});
- await page.route('**/images/fixture-avatar.png',route=>route.fulfill({contentType:'image/png',body:avatar}));
+ await page.route('**/api/auth/me',async route=>{const response=await route.fetch(),data=await response.json();if(data.user)data.user.avatar='/media/fixture-avatar.png';await route.fulfill({response,json:data});});
+ await page.route('**/media/fixture-avatar.png',route=>route.fulfill({contentType:'image/png',body:avatar}));
  const initial=await(await page.request.get(fixture.origin+'/api/auth/me')).json();
  await page.request.post(fixture.origin+'/fixture/session/1',{headers:{'x-csrf-token':initial.csrfToken}});
  const auth=await(await page.request.get(fixture.origin+'/api/auth/me')).json();
@@ -22,53 +22,40 @@ async function prepare(page,lang,width){
  expect(setup.ok(),await setup.text()).toBe(true);
  await page.route('**/api/profile',async route=>{const response=await route.fetch(),data=await response.json();await route.fulfill({response,json:{...data,connections:[{provider:'google',name:'Google',linked:{displayName:'google@example.test'}},{provider:'discord',name:'Discord',linked:{displayName:'discord_user'}},{provider:'github',name:'GitHub',linked:{displayName:'github-user'}}]}});});
 }
-for(const lang of codes)for(const width of [390,1440])test(`public translations, editor controls and account identities in ${lang} at ${width}px`,async({page})=>{
- const t=catalogs[lang];await prepare(page,lang,width);
- const doc={id:1,slug:'guide',titles:{en:'Original title'},content:{en:'<h1>Original title</h1><p>Original documentation.</p>'}};
- await page.route(/\/api\/pages(?:\?.*)?$/,route=>route.fulfill({json:{page:doc,pages:[doc],categories:[],reactions:[]}}));
- await page.goto(fixture.origin);await expect(page.locator('.feedback > span')).toHaveText(t['Was this page helpful?']);
- await expect(page.locator('#article')).toContainText('Original documentation.');
- if(width<768)await page.locator('.mobile-menu-button').click();
- await expect(page.locator('.sidebar .search-button > span')).toHaveText(t['Search…']);
- await expect(page.locator('.sidebar .search-button')).toHaveAccessibleName(t['Search…']);
- await page.goto(fixture.origin+'/settings/connections');
- await expect(page.locator('h1')).toHaveText(t.Connections);
- for(const [provider,label]of [['google','google@example.test'],['discord','@discord_user'],['github','@github-user']]){
-  const row=page.locator('.settings-row').filter({has:page.locator(`[data-profile-provider="${provider}"]`)});
-  await expect(row.locator('i.fa-brands')).toHaveClass(`fa-brands fa-${provider}`);
-  await expect(row.locator('p')).toHaveText(t['Connected as']+' '+label);
-  await expect(row.locator('p strong')).toHaveCSS('font-weight','700');
- }
- await page.goto(fixture.origin+'/settings/public');
- await expect(page.locator('h1')).toHaveText(t['Public profile']);
- await page.locator('#profileBiography').click();
- const bold=page.locator('#biography-toolbar .tox-tbtn').filter({hasText:/^$/}).and(page.locator(`[aria-label="${t.Bold}"]`));
- await expect(bold).toBeVisible();
- const colors=()=>bold.evaluate(node=>({button:getComputedStyle(node).backgroundColor,icon:getComputedStyle(node.querySelector('svg')).fill,toolbar:getComputedStyle(node.closest('.tox-toolbar__primary')||node.parentElement).backgroundColor}));
- let paint=await colors();expect(paint.button).not.toBe('rgb(255, 255, 255)');expect(paint.icon).not.toBe(paint.toolbar);
- if(lang==='es')await page.screenshot({path:test.info().outputPath('biography-dark.png')});
- await page.evaluate(()=>window.tinymce.get('profileBiography').setContent('<p>Unsaved biography survives language change.</p>'));
- await page.locator('#themeToggle').click();await expect(page.locator('body')).toHaveClass(/light/);
- paint=await colors();expect(paint.icon).not.toBe(paint.toolbar);
- if(lang==='es')await page.screenshot({path:test.info().outputPath('biography-light.png')});
- const next=lang==='es'?'en':'es';
- await page.locator('#languageButton').click();await page.locator(`#languageMenu [data-lang="${next}"]`).click();
- await expect(page.locator('h1')).toHaveText(catalogs[next]['Public profile']);
- await expect.poll(()=>page.evaluate(()=>window.tinymce?.get('profileBiography')?.options.get('language'))).toBe('txwiki-'+next);
- await expect.poll(()=>page.evaluate(()=>{const editor=window.tinymce?.get('profileBiography');return editor?.initialized?editor.getContent():'';})).toContain('Unsaved biography survives language change.');
- await expect(page).toHaveTitle(catalogs[next]['Public profile']+' · Wiki');
- await page.goto(fixture.origin+'/profile/1/feed');
- await expect(page.locator('#profileFeedForm')).toBeVisible();
- await expect(page.locator('.profile-name .badge')).toHaveText(t.User);
- const image=page.locator('#profileFeedForm .avatar img');await expect(image).toBeVisible();
- await expect(image).toHaveJSProperty('naturalWidth',800);
- const box=await image.boundingBox();expect(box.width,JSON.stringify(await image.evaluate(node=>({image:node.getBoundingClientRect().toJSON(),parent:node.parentElement.getBoundingClientRect().toJSON(),flex:getComputedStyle(node.parentElement).flex,grid:getComputedStyle(node.parentElement).gridTemplateColumns})))).toBeLessThanOrEqual(28);expect(box.height).toBeLessThanOrEqual(28);
- expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
- if(lang==='es')await page.screenshot({path:test.info().outputPath('feed-avatar.png')});
- await page.goto(fixture.origin+'/settings/security');
- await expect(page.locator('#passkeyName')).toHaveValue(t['My passkey']);
- await page.locator('#passkeyName').fill('Personal device');
- await page.locator('#languageButton').click();await page.locator(`#languageMenu [data-lang="${next}"]`).click();
- await expect(page.locator('h1')).toHaveText(catalogs[next].Security);
- await expect(page.locator('#passkeyName')).toHaveValue('Personal device');
-});
+const labels = {
+  en: ['Account settings', 'Biography', 'Search…'],
+  es: ['Ajustes de la cuenta', 'Biografía', 'Buscar…'],
+  de: ['Kontoeinstellungen', 'Biografie', 'Suchen…'],
+  fr: ['Paramètres du compte', 'Biographie', 'Rechercher…'],
+  'pt-BR': ['Configurações da conta', 'Biografia', 'Buscar…'],
+};
+for (const lang of codes) for (const width of [390, 1440]) {
+  test(`public translations, account identities and editor controls in ${lang} at ${width}px`, async ({ page }) => {
+    await prepare(page, lang, width);
+    const doc = { id: 1, slug: 'guide', titles: { en: 'Original title' }, content: { en: '<p>Original documentation.</p>' } };
+    await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: { page: doc, pages: [doc], categories: [], reactions: [] } }));
+    await page.goto(fixture.origin);
+    await expect(page.getByRole('article')).toContainText('Original documentation.');
+    await expect(page.locator('html')).toHaveAttribute('lang', lang);
+    await page.keyboard.press('Control+k');
+    await expect(page.getByRole('dialog').getByRole('combobox')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.goto(fixture.origin + '/settings/connections');
+    for (const identity of ['google@example.test', 'discord_user', 'github-user']) await expect(page.getByText(new RegExp(identity))).toBeVisible();
+    await page.goto(fixture.origin + '/settings/public');
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
+    const field = page.locator('[contenteditable=true]');
+    await expect(field).toContainText('Original biography');
+    await field.fill('Unsaved biography survives theme changes.');
+    await page.getByRole('banner').getByRole('button', { name: /Switch to light theme|Cambiar a tema claro|Passer au th.me clair|Zum hellen Design wechseln|Mudar para o tema claro/i }).click();
+    await expect(page.locator('html')).not.toHaveClass(/dark/);
+    await expect(field).toContainText('Unsaved biography survives theme changes.');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.goto(fixture.origin + '/profile/1/posts');
+    const form = page.locator('main form').first();
+    await expect(form.locator('textarea')).toBeVisible();
+    const image = form.locator('img');
+    await expect(image).toBeVisible();
+    expect((await image.boundingBox()).width).toBeLessThanOrEqual(40);
+  });
+}

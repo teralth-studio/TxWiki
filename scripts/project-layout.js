@@ -18,13 +18,18 @@ function publicFile(file, { projectRoot = root, output = false } = {}) {
   else if (normalized === 'installer.html' || normalized === 'installer.js' || normalized === 'already_installed.html') relative = 'installer/' + normalized;
   else if (normalized === 'installer.css') relative = 'installer/css/' + normalized;
   else {
-    const admin = /^(?:legacy-app|legacy-shell|admin-updates|pagination|wiki-editor(?:-config|-settings)?)\.js$/.test(normalized)
-      || normalized === 'admin.html' || /^(?:styles|buttons)\.css$/.test(normalized)
-      || normalized.startsWith('wiki-editor/');
-    const base = 'custom/' + (admin ? 'panel_templates' : 'templates') + '/default/';
+    const panelAsset = /^(?:legacy-app|legacy-shell|admin-updates|account-auth|dialog|error-screen|file-upload|notifications|pagination|theme-bootstrap|wiki-blocks(?:-extra)?|wiki-block-schema|wiki-editor(?:-config|-settings)?)\.js$/.test(normalized)
+      || normalized === 'admin.html'
+      || /^(?:styles|buttons|errors|switches|wiki-blocks|updater-page)\.css$/.test(normalized)
+      || normalized.startsWith('wiki-editor/')
+      || normalized.startsWith('vendor/')
+      || normalized.startsWith('assets/');
+    const base = 'custom/' + (panelAsset ? 'panel_templates' : 'templates') + '/default/';
     const type = /\.css$/.test(normalized) ? 'css/' : /\.js$/.test(normalized) || normalized.startsWith('wiki-editor/') ? 'js/' : 'public/';
-    relative = base + (normalized.startsWith('vendor/') ? 'public/' : type)
-      + (normalized === 'index.html' ? 'wiki.html' : normalized);
+    relative = base + (normalized.startsWith('wiki-build/') ? 'build/' + normalized.slice(11)
+      : normalized === 'index.html' ? 'build/index.html'
+      : (normalized.startsWith('vendor/') || normalized.startsWith('assets/fonts/') ? 'public/' : type) + normalized);
+
   }
   const target = path.join(projectRoot, relative);
   if (output || fs.existsSync(target)) return target;

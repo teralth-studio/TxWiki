@@ -13,7 +13,7 @@
         field.setAttribute('aria-label', 'Markdown');
         field.style.width = '100%';
         field.style.minHeight = '40dvh';
-        root.append(field);
+        root.append(field, c.clipboardButton(c.t('Copiar', 'Copy'), () => result.markdown));
         if (result.warnings?.length) {
           const note = document.createElement('p');
           note.textContent = result.warnings.join(' ');
@@ -23,14 +23,8 @@
           title: c.t('Exportar Markdown', 'Export Markdown'),
           html: root,
           showCancelButton: true,
-          showDenyButton: true,
           confirmButtonText: c.t('Descargar', 'Download'),
-          denyButtonText: c.t('Copiar', 'Copy'),
           cancelButtonText: c.t('Cancelar', 'Cancel'),
-          preDeny: async () => {
-            await navigator.clipboard.writeText(result.markdown);
-            return false;
-          },
         });
         if (answer.isConfirmed) {
           const url = URL.createObjectURL(

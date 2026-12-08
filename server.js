@@ -125,7 +125,8 @@ if (process.env.NODE_ENV === 'production') {
 const app = express();
 let httpServer = null;
 const maintenance = createUpdateMaintenance({
-  page: fs.readFileSync(require('./scripts/project-layout').publicFile('maintenance.html')),
+  page: require('./scripts/public-frontend').wikiDocument('maintenance'),
+  publicAsset: require('./scripts/public-frontend').isWikiAsset,
 });
 const updateMaintenance = maintenance.state;
 const failUpdateMaintenance = maintenance.fail;
@@ -2512,7 +2513,7 @@ app.get('/api/config', async (req, res, next) => {
       languages,
       languageCatalog,
       headerLinks: headerLinksRow
-        ? normalizeHeaderLinks(json(headerLinksRow.setting_value), languages)
+        ? normalizeHeaderLinks(json(headerLinksRow.setting_value), languages, { metadataOnly: true }).map(({ content, ...link }) => link)
         : [],
       spaces: spaces.map(space => ({ ...space, titles: json(space.titles) || {} })),
       registrationEnabled: registration ? Boolean(json(registration.setting_value)) : false,
@@ -2638,150 +2639,9 @@ app.post('/api/client-log', clientLogLimiter, (req, res) => {
   );
   res.sendStatus(204);
 });
-app.get('/api/auth/me', async (req, res, next) => {
-  try {
-    if (!req.session.csrfToken) req.session.csrfToken = token();
-    const [current] = req.session.user
-      ? await query(
-          'SELECT id,email,username,role,is_primary_admin,must_change_password,two_factor_secret FROM users WHERE id=?',
-          [req.session.user.id],
-        )
-      : [null];
-    if (current) req.session.user = { ...req.session.user, ...userView(current) };
-    const [pending] = req.session.pendingVerification
-      ? await query('SELECT email,verified_at FROM users WHERE id=?', [req.session.pendingVerification])
-      : [null];
-    if (req.session.pendingVerification && (!pending || pending.verified_at)) delete req.session.pendingVerification;
-    res.json({
-      user: await publicUserView(current),
-      pendingVerification: pending && !pending.verified_at ? { email: pending.email } : null,
-      pendingTwoFactor: !!req.session.pendingTwoFactor,
-      csrfToken: req.session.csrfToken,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-app.post('/api/auth/register', loginLimiter, async (req, res, next) => {
-  let conn;
-  try {
-    const captchaValid = await verifyCaptcha(req, 'register');
-    if (!captchaValid)
-      return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-    const registrationSetting = await query(
-      "SELECT setting_value FROM settings WHERE setting_key='registration_enabled' LIMIT 1",
-    );
-    if (!registrationSetting[0] || !Boolean(json(registrationSetting[0].setting_value)))
-      return res.status(403).json({ error: 'Los registros públicos están deshabilitados.' });
-    if (!mailer)
-      return res
-        .status(503)
-        .json({ error: 'El registro estará disponible cuando se configure el servidor SMTP.' });
-    const email = String(req.body.email || '')
-        .trim()
-        .toLowerCase(),
-      username = String(req.body.username || '').trim(),
-      password = String(req.body.password || '');
-    if (
-      !validEmailAddress(email) ||
-      !/^[\p{L}\p{N}_-]{2,60}$/u.test(username) ||
-      password.length < 8 ||
-      Buffer.byteLength(password, 'utf8') > 72 ||
-      !/[A-Z]/.test(password) ||
-      !/[a-z]/.test(password) ||
-      !/[0-9]/.test(password) ||
-      !/[!@#$%^&*(),.?":{}|<>_+\-=\[\]\\/]/.test(password)
-    )
-      return res
-        .status(400)
-        .json({ error: 'Revisa el correo, nombre de usuario y requisitos de contraseña.' });
-    const dup = await query('SELECT id FROM users WHERE email=? OR username=? LIMIT 1', [email, username]);
-    if (dup.length)
-      return res.status(409).json({ error: 'Ese correo o nombre de usuario ya está registrado.' });
-    const passwordHash = await bcrypt.hash(password, 12);
-    conn = await pool.getConnection();
-    await conn.beginTransaction();
-    const result = await conn.execute('INSERT INTO users (email,username,password_hash) VALUES (?,?,?)', [
-      email,
-      username,
-      passwordHash,
-    ]);
-    const userId = result[0].insertId,
-      raw = token();
-    await conn.execute(
-      "INSERT INTO account_tokens (user_id,token_hash,purpose,expires_at) VALUES (?,?,'verify',DATE_ADD(NOW(),INTERVAL 24 HOUR))",
-      [userId, hash(raw)],
-    );
-    const now = new Date(),
-      date = new Intl.DateTimeFormat('es-EC', { dateStyle: 'long', timeZone: backupTimeZone }).format(
-        now,
-      ),
-      hour = new Intl.DateTimeFormat('es-EC', { timeStyle: 'short', timeZone: backupTimeZone }).format(
-        now,
-      );
-    await enqueueMail(
-        email,
-        'Confirm your account',
-        emailTemplate('register.html', {
-          username,
-          email,
-          date,
-          hour,
-          verify_link: `${baseUrl(req)}/verify?token=${encodeURIComponent(raw)}`,
-        }),
-        conn,
-      );
-    await conn.commit();
-    await new Promise((resolve, reject) => req.session.regenerate((error) => error ? reject(error) : resolve()));
-    req.session.pendingVerification = userId;
-    req.session.csrfToken = token();
-    req.session.save((error) => error ? next(error) : res.status(202).json({
-      pendingVerification: { email },
-      csrfToken: req.session.csrfToken,
-    }));
-  } catch (e) {
-    if (conn) await conn.rollback().catch(() => {});
-    if (e.code === 'ER_DUP_ENTRY')
-      return res.status(409).json({ error: 'Ese correo o nombre de usuario ya está registrado.' });
-    next(e);
-  } finally {
-    conn?.release();
-  }
-});
-app.post('/api/auth/resend-verification', loginLimiter, async (req, res, next) => {
-  let conn;
-  try {
-    if (!req.session.pendingVerification)
-      return res.status(401).json({ error: 'Inicia sesión para continuar.' });
-    if (!(await verifyCaptcha(req, 'verify')))
-      return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-    if (!mailer) throw new Error('SMTP no está configurado.');
-    conn = await pool.getConnection();
-    await conn.beginTransaction();
-    const [rows] = await conn.execute('SELECT id,email,username,verified_at FROM users WHERE id=? FOR UPDATE', [req.session.pendingVerification]);
-    const user = rows[0];
-    if (!user || user.verified_at) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'La cuenta ya está verificada o no existe.' });
-    }
-    const raw = token(), now = new Date();
-    await conn.execute("UPDATE account_tokens SET used_at=NOW() WHERE user_id=? AND purpose='verify' AND used_at IS NULL", [user.id]);
-    await conn.execute("INSERT INTO account_tokens (user_id,token_hash,purpose,expires_at) VALUES (?,?,'verify',DATE_ADD(NOW(),INTERVAL 24 HOUR))", [user.id, hash(raw)]);
-    await enqueueMail(user.email, 'Confirm your account', emailTemplate('register.html', {
-      username: user.username, email: user.email,
-      date: new Intl.DateTimeFormat('es-EC', { dateStyle: 'long', timeZone: backupTimeZone }).format(now),
-      hour: new Intl.DateTimeFormat('es-EC', { timeStyle: 'short', timeZone: backupTimeZone }).format(now),
-      verify_link: `${baseUrl(req)}/verify?token=${encodeURIComponent(raw)}`,
-    }), conn);
-    await conn.commit();
-    res.json({ ok: true });
-  } catch (error) {
-    if (conn) await conn.rollback().catch(() => {});
-    next(error);
-  } finally {
-    conn?.release();
-  }
-});
+
+
+
 function notifySuccessfulLogin(u, req) {
   if (!mailer) return;
   query('SELECT login_notifications FROM user_profiles WHERE user_id=?', [u.id]).then(rows => {
@@ -2803,83 +2663,13 @@ function sendSuccessfulLoginNotification(u, req) {
     console.error('Could not prepare the sign-in notification:', error.code || error.name || 'Error');
   }
 }
-app.post('/api/auth/login', loginLimiter, loginAccountLimiter, async (req, res, next) => {
-  try {
-    const captchaValid = await verifyCaptcha(req, 'login');
-    if (!captchaValid)
-      return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-    const rememberMe = req.body?.rememberMe === true || req.body?.rememberMe === 'on';
-    const identifier = String(req.body.email || '')
-        .trim()
-        .toLowerCase(),
-      password = String(req.body.password || '');
-    let rows =
-      identifier.length <= 254
-        ? await query(
-            'SELECT id,email,username,password_hash,role,is_primary_admin,verified_at,must_change_password,previous_password_hash,temporary_password_expires_at,two_factor_secret,(must_change_password=1 AND temporary_password_expires_at IS NOT NULL AND temporary_password_expires_at<=UTC_TIMESTAMP()) AS temporaryExpired FROM users WHERE email=? OR username=? LIMIT 1',
-            [identifier, identifier],
-          )
-        : [];
-    let u = rows[0];
-    if (u?.temporaryExpired) {
-      await restoreExpiredTemporaryPassword(u.id);
-      rows = await query(
-        'SELECT id,email,username,password_hash,role,is_primary_admin,verified_at,must_change_password,previous_password_hash,temporary_password_expires_at,two_factor_secret FROM users WHERE id=?',
-        [u.id],
-      );
-      u = rows[0];
-    }
-    const passwordWithinLimit = Buffer.byteLength(password, 'utf8') <= 72,
-      validPassword = await bcrypt.compare(
-        passwordWithinLimit ? password : 'oversized-password-input',
-        u?.password_hash || DUMMY_HASH,
-      );
-    if (!u || !passwordWithinLimit || !validPassword || u.temporaryExpired)
-      return res
-        .status(401)
-        .json({ error: 'No se pudo iniciar sesión. Comprueba tus datos y que tu correo esté confirmado.' });
-    await new Promise((resolve, reject) => req.session.regenerate((e) => (e ? reject(e) : resolve())));
-    req.session.rememberMe = rememberMe;
-    if (!u.verified_at) {
-      req.session.pendingVerification = u.id;
-      req.session.csrfToken = token();
-      return req.session.save((e) => e ? next(e) : res.json({
-        pendingVerification: { email: u.email }, csrfToken: req.session.csrfToken,
-      }));
-    }
-    if (u.two_factor_secret) {
-      req.session.pendingTwoFactor = { id: u.id, binding: twoFactorBinding(u), expires: Date.now() + TWO_FACTOR_LIFETIME };
-      req.session.csrfToken = token();
-      return req.session.save((e) => e ? next(e) : res.json({
-        pendingTwoFactor: true, csrfToken: req.session.csrfToken,
-      }));
-    }
-    req.session.user = userView(u);
-    req.session.credentialBinding = credentialBinding(u.id, u.password_hash);
-    req.session.authenticatedAt = Date.now();
-    persistAuthenticatedSession(req.session);
-    req.session.csrfToken = token();
-    req.session.save(async (e) => {
-      if (e) return next(e);
-      notifySuccessfulLogin(u, req);
-      res.json({ user: req.session.user, csrfToken: req.session.csrfToken });
-    });
-  } catch (e) {
-    next(e);
-  }
-});
-app.post('/api/auth/logout', async (req, res, next) => {
-  req.session.destroy((e) =>
-    e
-      ? next(e)
-      : res
-          .clearCookie('teralth.sid', {
-            httpOnly: true,
-            sameSite: 'strict',
-            secure: process.env.NODE_ENV === 'production',
-          })
-          .json({ ok: true }),
-  );
+
+
+require('./scripts/auth/account-routes').registerAccountRoutes(app, {
+  DUMMY_HASH, TWO_FACTOR_LIFETIME, auth, backupTimeZone, baseUrl, bcrypt, credentialBinding, emailTemplate,
+  enqueueMail, hash, invalidateUserSessions, json, loginAccountLimiter, loginLimiter, mailer,
+  notifyPasswordReset, notifySecurityChange, notifySuccessfulLogin, persistAuthenticatedSession, pool, publicUserView,
+  query, restoreExpiredTemporaryPassword, session, token, twoFactorBinding, userView, validEmailAddress, verifyCaptcha,
 });
 registerTwoFactorRoutes(app, {
   pool, query, auth, limiter: twoFactorLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
@@ -2896,234 +2686,11 @@ require('./scripts/profile-routes').registerProfileRoutes(app, {
   invalidateUserSessions, notifySuccessfulLogin, enqueueMail, emailTemplate, verifyCaptcha,
   mediaRoot: path.join(__dirname, 'uploads', 'avatars'), activeLanguages: activeHeaderLanguages,
 });
-app.post('/api/auth/password', auth, loginLimiter, async (req, res, next) => {
-  try {
-    const captchaValid = await verifyCaptcha(req, 'change');
-    if (!captchaValid)
-      return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-    const current = String(req.body.currentPassword || ''),
-      password = String(req.body.password || '');
-    const [u] = await query(
-      'SELECT id,email,username,password_hash,role,is_primary_admin,verified_at,must_change_password,previous_password_hash,temporary_password_expires_at,two_factor_secret,(temporary_password_expires_at IS NOT NULL AND temporary_password_expires_at<=UTC_TIMESTAMP()) AS temporaryExpired FROM users WHERE id=?',
-      [req.session.user.id],
-    );
-    if (u?.must_change_password && u.temporaryExpired)
-      return res.status(428).json({ error: 'La contraseña temporal venció. Solicita una nueva.' });
-    if (!u || !u.verified_at || !(await bcrypt.compare(current, u.password_hash)))
-      return res.status(400).json({ error: 'La contraseña actual no es correcta.' });
-    if (
-      password.length < 8 ||
-      Buffer.byteLength(password, 'utf8') > 72 ||
-      !/[A-Z]/.test(password) ||
-      !/[a-z]/.test(password) ||
-      !/[0-9]/.test(password) ||
-      !/[!@#$%^&*(),.?":{}|<>_+\-=\[\]\\/]/.test(password)
-    )
-      return res
-        .status(400)
-        .json({ error: 'Usa 8 caracteres o más con mayúscula, minúscula, número y símbolo.' });
-    const nextPasswordHash = await bcrypt.hash(password, 12);
-    await query(
-      'UPDATE users SET password_hash=?,must_change_password=FALSE,previous_password_hash=NULL,temporary_password_expires_at=NULL WHERE id=?',
-      [nextPasswordHash, u.id],
-    );
-    const notificationQueued = await notifySecurityChange(
-      u, 'password_changed.html', 'Password updated',
-    );
-    const previousTwoFactorBinding = req.session.twoFactorBinding;
-    const rememberMe = req.session.rememberMe === true;
-    await invalidateUserSessions(u.id);
-    await new Promise((resolve, reject) => req.session.regenerate((e) => (e ? reject(e) : resolve())));
-    req.session.rememberMe = rememberMe;
-    req.session.user = { ...userView(u), mustChangePassword: false };
-    req.session.credentialBinding = credentialBinding(u.id, nextPasswordHash);
-    req.session.authenticatedAt = Date.now();
-    persistAuthenticatedSession(req.session);
-    if (previousTwoFactorBinding) req.session.twoFactorBinding = previousTwoFactorBinding;
-    req.session.csrfToken = token();
-    req.session.save((e) =>
-      e ? next(e) : res.json({ ok: true, csrfToken: req.session.csrfToken, notificationQueued }),
-    );
-  } catch (e) {
-    next(e);
-  }
-});
-app.post('/api/auth/forgot', loginLimiter, async (req, res, next) => {
-  const generic = {
-    message: 'Si el correo coincide con una cuenta verificada, recibirás un enlace para restablecer tu contraseña.',
-  };
-  try {
-    const captchaValid = await verifyCaptcha(req, 'forgot');
-    if (!captchaValid)
-      return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-    if (!mailer)
-      return res.status(503).json({ error: 'El restablecimiento requiere que SMTP esté configurado.' });
-    const email = String(req.body.email || '').trim().toLowerCase();
-    const [u] =
-      email.length <= 254
-        ? await query(
-            'SELECT id,email,username FROM users WHERE email=? AND verified_at IS NOT NULL',
-            [email],
-          )
-        : [null];
-    if (u && mailer) {
-      const raw = token(),
-        conn = await pool.getConnection();
-      try {
-        await conn.beginTransaction();
-        await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [u.id]);
-        await conn.execute(
-          "UPDATE account_tokens SET used_at=NOW() WHERE user_id=? AND purpose='reset' AND used_at IS NULL",
-          [u.id],
-        );
-        await conn.execute(
-          "INSERT INTO account_tokens (user_id,token_hash,purpose,expires_at) VALUES (?,?,'reset',DATE_ADD(NOW(),INTERVAL 1 HOUR))",
-          [u.id, hash(raw)],
-        );
-        const date = new Intl.DateTimeFormat('es-EC', {
-            dateStyle: 'long',
-            timeZone: backupTimeZone,
-          }).format(new Date()),
-          hour = new Intl.DateTimeFormat('es-EC', {
-            timeStyle: 'short',
-            timeZone: backupTimeZone,
-          }).format(new Date());
-        await enqueueMail(
-          u.email,
-          'Reset your password',
-          emailTemplate('password_reset.html', {
-            username: u.username,
-            email: u.email,
-            date,
-            hour,
-            reset_link: `${baseUrl(req)}/reset?token=${encodeURIComponent(raw)}`,
-          }),
-          conn,
-        );
-        await conn.commit();
-      } catch (error) {
-        await conn.rollback().catch(() => {});
-        console.error('[Teralth Wiki] Password recovery could not be queued:', error.code || error.name || 'Error');
-        return res.json(generic);
-      } finally {
-        conn.release();
-      }
-    }
-    res.json(generic);
-  } catch (e) {
-    next(e);
-  }
-});
-app.post('/api/auth/reset', loginLimiter, async (req, res, next) => {
-  let conn;
-  try {
-    const captchaValid = await verifyCaptcha(req, 'reset');
-    if (!captchaValid)
-      return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-    const raw = String(req.body.token || ''),
-      password = String(req.body.password || '');
-    if (
-      !raw ||
-      raw.length > 200 ||
-      password.length < 8 ||
-      Buffer.byteLength(password, 'utf8') > 72 ||
-      !/[A-Z]/.test(password) ||
-      !/[a-z]/.test(password) ||
-      !/[0-9]/.test(password) ||
-      !/[!@#$%^&*(),.?":{}|<>_+\-=\[\]\\/]/.test(password)
-    )
-      return res
-        .status(400)
-        .json({ error: 'El enlace no es válido o la contraseña no cumple los requisitos.' });
-    conn = await pool.getConnection();
-    await conn.beginTransaction();
-    const [rows] = await conn.execute(
-      "SELECT id,user_id FROM account_tokens WHERE token_hash=? AND purpose='reset' AND used_at IS NULL AND expires_at>NOW() LIMIT 1 FOR UPDATE",
-      [hash(raw)],
-    );
-    const entry = rows[0];
-    if (!entry) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'El enlace venció o ya fue utilizado. Solicita otro.' });
-    }
-    const [used] = await conn.execute(
-      'UPDATE account_tokens SET used_at=NOW() WHERE id=? AND used_at IS NULL',
-      [entry.id],
-    );
-    if (!used.affectedRows) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'El enlace ya fue utilizado. Solicita otro.' });
-    }
-    await conn.execute('UPDATE users SET password_hash=?,must_change_password=FALSE,previous_password_hash=NULL,temporary_password_expires_at=NULL WHERE id=?', [
-      await bcrypt.hash(password, 12),
-      entry.user_id,
-    ]);
-    await conn.execute(
-      "UPDATE account_tokens SET used_at=NOW() WHERE user_id=? AND purpose='reset' AND used_at IS NULL",
-      [entry.user_id],
-    );
-    await conn.commit();
-    conn.release();
-    conn = null;
-    await invalidateUserSessions(entry.user_id);
-    await notifyPasswordReset(entry.user_id);
-    res.json({ ok: true });
-  } catch (e) {
-    if (conn) await conn.rollback().catch(() => {});
-    next(e);
-  } finally {
-    conn?.release();
-  }
-});
-app.post('/api/auth/reset-account', loginLimiter, async (req, res, next) => {
-  try {
-    const raw = String(req.body.token || '');
-    if (!raw || raw.length > 200) return res.status(400).json({ error: 'El enlace venció o no es válido.' });
-    const [entry] = await query(
-      "SELECT u.email FROM account_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.purpose='reset' AND t.used_at IS NULL AND t.expires_at>NOW() AND u.verified_at IS NOT NULL LIMIT 1",
-      [hash(raw)],
-    );
-    if (!entry) return res.status(400).json({ error: 'El enlace venció o no es válido.' });
-    res.set('Cache-Control', 'no-store').json({ email: entry.email });
-  } catch (error) {
-    next(error);
-  }
-});
-app.post('/api/auth/verify', async (req, res, next) => {
-  let conn;
-  try {
-    const raw = String(req.body.token || '');
-    if (!raw || raw.length > 200) return res.status(400).json({ error: 'El enlace venció o no es válido.' });
-    conn = await pool.getConnection();
-    await conn.beginTransaction();
-    const [rows] = await conn.execute(
-      "SELECT id,user_id FROM account_tokens WHERE token_hash=? AND purpose='verify' AND used_at IS NULL AND expires_at>NOW() LIMIT 1 FOR UPDATE",
-      [hash(raw)],
-    );
-    const entry = rows[0];
-    if (!entry) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'El enlace venció o no es válido.' });
-    }
-    await conn.execute('UPDATE users SET verified_at=NOW() WHERE id=?', [entry.user_id]);
-    const [used] = await conn.execute(
-      'UPDATE account_tokens SET used_at=NOW() WHERE id=? AND used_at IS NULL',
-      [entry.id],
-    );
-    if (!used.affectedRows) {
-      await conn.rollback();
-      return res.status(400).json({ error: 'El enlace ya fue utilizado.' });
-    }
-    await conn.commit();
-    if (Number(req.session.pendingVerification) === Number(entry.user_id)) delete req.session.pendingVerification;
-    res.json({ ok: true });
-  } catch (e) {
-    if (conn) await conn.rollback().catch(() => {});
-    next(e);
-  } finally {
-    conn?.release();
-  }
-});
+
+
+
+
+
 
 app.get('/api/admin/categories', auth, requireAnyPermission(['categories.create_edit', 'categories.delete']), async (req, res, next) => {
   try {
@@ -3149,7 +2716,8 @@ app.get('/api/pages', async (req, res, next) => {
       : req.session.user?.id
         ? `user:${req.session.user.id}`
         : `ip:${req.ip}`;
-    if (viewer) {
+    if (viewer) res.once('finish', async () => {
+      try {
       const day = new Intl.DateTimeFormat('en-CA', {
         timeZone: backupTimeZone,
         year: 'numeric',
@@ -3164,6 +2732,7 @@ app.get('/api/pages', async (req, res, next) => {
         [day, visitorHash],
       );
       if (Date.now() - lastDashboardRetention > 86400000) {
+        lastDashboardRetention = Date.now();
         const cutoff = new Date(Date.now() - 90 * 86400000);
         await query('DELETE FROM dashboard_visitors WHERE visit_day<?', [new Intl.DateTimeFormat('en-CA', {
           timeZone: backupTimeZone,
@@ -3177,9 +2746,11 @@ app.get('/api/pages', async (req, res, next) => {
           month: '2-digit',
           day: '2-digit',
         }).format(cutoff)]);
-        lastDashboardRetention = Date.now();
       }
-    }
+      } catch (error) {
+        console.error('Could not record dashboard visit:', error.code || 'UNKNOWN');
+      }
+    });
     const selectedPageSql = requestedSlug
       ? `SELECT ${pageColumns} FROM pages p LEFT JOIN users u ON u.id=p.updated_by LEFT JOIN user_profiles up ON up.user_id=p.updated_by WHERE p.space_slug=? AND p.publication_status='published' AND p.slug=? LIMIT 1`
       : `SELECT ${pageColumns} FROM pages p LEFT JOIN users u ON u.id=p.updated_by LEFT JOIN user_profiles up ON up.user_id=p.updated_by LEFT JOIN spaces s ON s.slug=p.space_slug WHERE p.space_slug=? AND p.publication_status='published' ORDER BY (p.slug=s.home_page_slug) DESC,p.sort_order,p.slug LIMIT 1`;
@@ -3915,6 +3486,19 @@ async function activeHeaderLanguages() {
   return Array.isArray(languages) && languages.length ? languages : ['en', 'es'];
 }
 require('./scripts/space-management').registerNavigationRoutes({ app, auth, requirePermission, pool, activeHeaderLanguages, validFontAwesomeIcon });
+app.get('/api/navigation/:id', async (req, res, next) => {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.sendStatus(404);
+    const [row] = await query("SELECT setting_value FROM settings WHERE setting_key='header_links'");
+    const link = normalizeHeaderLinks(row ? json(row.setting_value) : [], await activeHeaderLanguages())
+      .find(item => item.id === req.params.id && item.type === 'page');
+    if (!link) return res.sendStatus(404);
+    res.json({ page: { titles: link.titles, slug: link.id, content: link.content }, pages: [], categories: [] });
+  } catch (error) {
+    next(error);
+  }
+});
+app.get(/^\/navigation\/[0-9a-f-]{36}\/?$/i, sendPublicHtml('index.html'));
 app.get('/api/admin/header-links', auth, async (req, res, next) => {
   try {
     const userId = req.session.user.id,
@@ -3956,7 +3540,7 @@ app.post(
         JSON.stringify(saved),
       ]);
       await conn.commit();
-      res.json({ ok: true, links: saved });
+      res.json({ ok: true, links: normalizeHeaderLinks(saved, await activeHeaderLanguages()) });
     } catch (error) {
       if (conn) await conn.rollback();
       if (error.status) return res.status(error.status).json({ error: error.message });
@@ -3996,7 +3580,7 @@ app.put(
         JSON.stringify(links),
       ]);
       await conn.commit();
-      res.json({ ok: true, links });
+      res.json({ ok: true, links: normalizeHeaderLinks(links, await activeHeaderLanguages()) });
     } catch (error) {
       if (conn) await conn.rollback();
       if (error.status) return res.status(error.status).json({ error: error.message });
@@ -4594,7 +4178,7 @@ app.patch('/api/admin/users/:id/role', auth, requirePermission('users.role'), as
   }
 });
 async function editableLanguageCode(code) {
-  if (!validLanguageCode(code) || ['en', 'es'].includes(code.toLowerCase())) return null;
+  if (!validLanguageCode(code) || code.toLowerCase() === 'en') return null;
   const [row] = await query("SELECT setting_value FROM settings WHERE setting_key='language_catalog'");
   const catalog = row ? json(row.setting_value) : [];
   return catalog.find((item) => item.code.toLowerCase() === code.toLowerCase())?.code || null;
@@ -4673,8 +4257,8 @@ app.put(
 app.put('/api/admin/languages', auth, async (req, res, next) => {
   try {
     const languages = req.body.languages;
-    if (!Array.isArray(languages) || languages.length < 2 || languages.length > 30)
-      return res.status(400).json({ error: 'Agrega entre 2 y 30 idiomas.' });
+    if (!Array.isArray(languages) || languages.length < 1 || languages.length > 30)
+      return res.status(400).json({ error: 'Add between 1 and 30 languages.' });
     const codes = new Set();
     for (const entry of languages) {
       if (
@@ -4690,10 +4274,11 @@ app.put('/api/admin/languages', auth, async (req, res, next) => {
       if (codes.has(normalized)) return res.status(400).json({ error: 'Hay códigos de idioma duplicados.' });
       codes.add(normalized);
     }
-    const hasEnglish = languages.some((item) => item.code.toLowerCase() === 'en' && item.enabled),
-      hasSpanish = languages.some((item) => item.code.toLowerCase() === 'es' && item.enabled);
-    if (!hasEnglish || !hasSpanish)
-      return res.status(400).json({ error: 'English and Spanish must remain enabled.' });
+    const hasEnglish = languages.some((item) => item.code.toLowerCase() === 'en' && item.enabled);
+    if (!hasEnglish) return res.status(400).json({ error: 'English must remain enabled.' });
+    const selectedFallbacks = languages.filter(item => item.fallback === true);
+    if (selectedFallbacks.length > 1 || selectedFallbacks.some(item => !item.enabled))
+      return res.status(400).json({ error: 'Select one enabled fallback language.' });
     const [priorRow] = await query("SELECT setting_value FROM settings WHERE setting_key='language_catalog'");
     const priorCatalog = priorRow ? json(priorRow.setting_value) : [];
     for (const item of languages) {
@@ -4704,7 +4289,8 @@ app.put('/api/admin/languages', auth, async (req, res, next) => {
           return res.status(403).json({ error: 'No tienes permiso para crear idiomas.' });
       } else {
         const changed =
-          old.code !== item.code || old.name !== item.name.trim() || Boolean(old.enabled) !== item.enabled;
+          old.code !== item.code || old.name !== item.name.trim() || Boolean(old.enabled) !== item.enabled ||
+          (item.fallback !== undefined && Boolean(old.fallback ?? (old.code === 'en')) !== item.fallback);
         if (changed && !(await canUser(req.session.user.id, 'languages.edit')))
           return res.status(403).json({ error: 'No tienes permiso para editar idiomas.' });
       }
@@ -4724,7 +4310,7 @@ app.put('/api/admin/languages', auth, async (req, res, next) => {
     const prepared = languages.map((item) => ({
       code: ['en', 'es'].includes(item.code.toLowerCase()) ? item.code.toLowerCase() : item.code.trim(),
       name: item.name.trim(),
-      enabled: ['en', 'es'].includes(item.code.toLowerCase()) ? true : item.enabled,
+      enabled: item.enabled,
       previousCode: String(item.previousCode || '').trim(),
     }));
     for (const item of prepared) {
@@ -4732,7 +4318,9 @@ app.put('/api/admin/languages', auth, async (req, res, next) => {
       await writeLanguageFile(item, previous && previous.code !== item.code ? previous.code : '');
     }
     const active = prepared.filter((item) => item.enabled).map((item) => item.code),
-      catalog = prepared.map(({ code, name, enabled }) => ({ code, name, enabled }));
+      fallback = prepared[languages.indexOf(selectedFallbacks[0])]?.code ||
+        prepared.find(item => item.enabled && priorCatalog.some(old => old.fallback && old.code === item.code))?.code || 'en',
+      catalog = prepared.map(({ code, name, enabled }) => ({ code, name, enabled, fallback: code === fallback }));
     await query(
       "INSERT INTO settings (setting_key,setting_value) VALUES ('language_catalog',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
       [JSON.stringify(catalog)],
@@ -4974,10 +4562,22 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
         const spaceLogo = String(sp.logo || '');
         if (spaceLogo && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(spaceLogo))
           return res.status(400).json({ error: 'El logotipo del espacio debe ser una imagen local subida.' });
-        await query(
-          'INSERT INTO spaces (slug,name,icon,logo,sort_order) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),icon=VALUES(icon),logo=VALUES(logo),sort_order=VALUES(sort_order)',
-          [slug, sp.name.trim(), String(sp.icon || 'fa-book-open').slice(0, 80), spaceLogo.slice(0, 500), i],
-        );
+        const connection = await pool.getConnection();
+        try {
+          await connection.beginTransaction();
+          const [existing] = await connection.execute('SELECT slug FROM spaces WHERE slug=?', [slug]);
+          await connection.execute(
+            'INSERT INTO spaces (slug,name,icon,logo,sort_order) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),icon=VALUES(icon),logo=VALUES(logo),sort_order=VALUES(sort_order)',
+            [slug, sp.name.trim(), String(sp.icon || 'fa-book-open').slice(0, 80), spaceLogo.slice(0, 500), i],
+          );
+          if (!existing.length) await require('./scripts/space-management').createSpaceHome(connection, slug, sp.name.trim());
+          await connection.commit();
+        } catch (error) {
+          await connection.rollback();
+          throw error;
+        } finally {
+          connection.release();
+        }
       }
       const allowed = new Set(spaces.map((sp) => spaceSlugify(sp.slug || sp.name)));
       for (const row of await query('SELECT slug FROM spaces'))
@@ -5242,9 +4842,15 @@ app.delete('/api/admin/pages/:slug', auth, requirePermission('pages.delete'), as
   try {
     const space = activeSpace(req),
       slug = slugify(req.params.slug),
-      result = await pool.execute('DELETE FROM pages WHERE space_slug=? AND slug=?', [space, slug]);
-    if (!result[0].affectedRows) return res.status(404).json({ error: 'Página no encontrada.' });
-    await query('UPDATE spaces SET home_page_slug=NULL WHERE slug=? AND home_page_slug=?', [space, slug]);
+      result = await pool.execute(
+        'DELETE FROM pages WHERE space_slug=? AND slug=? AND NOT EXISTS (SELECT 1 FROM spaces WHERE slug=? AND home_page_slug=?)',
+        [space, slug, space, slug],
+      );
+    if (!result[0].affectedRows) {
+      const [home] = await query('SELECT slug FROM spaces WHERE slug=? AND home_page_slug=?', [space, slug]);
+      if (home) return res.status(409).json({ code: 'HOME_PAGE_DELETE_FORBIDDEN', error: 'The space home page cannot be deleted.' });
+      return res.status(404).json({ error: 'Página no encontrada.' });
+    }
     res.json({ ok: true });
   } catch (e) {
     next(e);
@@ -5734,13 +5340,14 @@ async function publicPageMetadata(req) {
     return { notFound: true };
   }
   if (segments.some((segment) => !segment || segment === '.' || segment === '..')) return { notFound: true };
-  if (segments[0] === 'user') return { notFound: true };
+  if (segments.length === 1 && segments[0] === 'spaces') return { canonicalPath: '/spaces' };
+  if (segments[0] === 'user') segments[0] = 'profile';
   if (segments[0] === 'settings') {
     if (segments.length > 2) return { notFound: true };
     return { noindex: true, canonicalPath: req.path.replace(/\/+$/, '') || '/settings' };
   }
   if (segments[0] === 'profile') {
-    if (!/^[1-9]\d{0,14}$/.test(segments[1] || '') || segments.length>3 || (segments[2]&&!['profile','feed','activity','followers','following'].includes(segments[2]))) return {notFound:true};
+    if (!/^[1-9]\d{0,14}$/.test(segments[1] || '') || segments.length>3 || (segments[2]&&!['profile','feed','posts','activity','followers','following'].includes(segments[2]))) return {notFound:true};
     const [profile] = await query('SELECT u.username,p.is_public,p.show_activity,p.show_followers FROM public_profiles p JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND u.verified_at IS NOT NULL',[Number(segments[1])]);
     if(!profile || (!Number(profile.is_public)&&Number(req.session?.user?.id)!==Number(segments[1])) || (segments[2]==='activity'&&!Number(profile.show_activity)) || (['followers','following'].includes(segments[2])&&!Number(profile.show_followers)&&Number(req.session?.user?.id)!==Number(segments[1])))return {notFound:true};
     return {title:Number(profile.is_public)?profile.username:'Profile',description:'Public user profile',canonicalPath:'/profile/'+Number(segments[1])+(segments[2]?'/'+segments[2]:''),noindex:!Number(profile.is_public)};
@@ -5757,7 +5364,8 @@ async function publicPageMetadata(req) {
     "SELECT page_type,titles,content,is_wip FROM pages WHERE space_slug=? AND slug=? AND publication_status='published' LIMIT 1",
     [space.slug, slug],
   );
-  if (!page || page.page_type === 'redirect') return { notFound: true };
+  if (!page) return { notFound: true };
+  if (page.page_type === 'redirect') return { noindex: true };
   const titles = json(page.titles) || {},
     pageTitle = String(titles.en || titles['en-US'] || Object.values(titles).find((value) => typeof value === 'string' && value.trim()) || '').trim();
   if (!pageTitle) return { notFound: true };
@@ -5782,7 +5390,7 @@ const sendAppIndex = sendPublicHtml('index.html', async (html, req) => {
       ? String(site.favicon)
       : '/assets/favicon.svg',
     seo = site.seo || {},
-    privatePage = /^\/(?:admin|login|register|reset|verify|change-password|two-factor(?:-setup)?|settings)(?:\/|$)/.test(req.path || ''),
+    privatePage = /^\/(?:admin|login|register|reset|verify|change-password|two-factor(?:-setup)?|settings|account|maintenance)(?:\/|$)/.test(req.path || ''),
     meta = (key, value, attr = 'name') =>
       `<meta ${attr}="${key}" content="${escapeHeadValue(value)}">`;
   const pageMetadata = !privatePage && seo.indexable !== false ? await publicPageMetadata(req) : null,
@@ -5902,7 +5510,7 @@ app.get('/sitemap.xml', async (req, res, next) => {
     next(error);
   }
 });
-app.get(['/login', '/register', '/reset', '/verify'], sendAppIndex);
+app.get(['/login', '/register', '/reset', '/verify', '/two-factor', '/two-factor-setup', '/change-password', '/spaces', '/maintenance'], sendAppIndex);
 const adminPanelPermissions = ['admin.view'];
 const sendUpdaterPage = sendStandaloneUpdaterHtml();
 app.get('/admin/updates/progress', async (req, res, next) => {
@@ -5933,8 +5541,8 @@ app.get(/^\/admin(?:\/.*)?$/, async (req, res, next) => {
     next(error);
   }
 });
-app.get(/^\/errors\/[45]\d{2}\.html$/, (req, res) =>
-  require('./scripts/error-pages').sendErrorPage(res, Number(req.path.slice(8, 11))),
+app.get(/^\/(?:errors\/[45]\d{2}\.html|error\/[45]\d{2})$/, (req, res) =>
+  require('./scripts/error-pages').sendErrorPage(res, Number(req.path.match(/[45]\d{2}/)[0])),
 );
 app.get(/^\/(?:[^/]+(?:\/[^/]+)*)?\/?$/, sendAppIndex);
 app.use((err, req, res, next) => {

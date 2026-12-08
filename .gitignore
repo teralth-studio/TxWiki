@@ -86,6 +86,7 @@ Desktop.ini
 # Local design references and untracked documentation.
 # Ignore rules do not remove files that are already tracked by Git.
 *.md
+!/LOV_EXTR.md
 !/README.md
 !/SECURITY.md
 /PRODUCT.md
@@ -98,3 +99,10 @@ installer_page_migration/
 !/custom/templates/default/README.md
 !/custom/panel_templates/default/README.md
 !/installer/README.md
+new_frontend/
+LOV_EXTR.md
+
+/custom/templates/default/node_modules/
+/custom/templates/default/.tanstack/
+
+admin_panel/

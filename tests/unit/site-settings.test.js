@@ -89,6 +89,13 @@ test('settings endpoint independently enforces identity, support and SEO permiss
   };
   vm.runInNewContext(source.slice(start, end), {
     app: { put: (route, auth, fn) => { handler = fn; } }, auth() {}, query,
+    pool: { getConnection: async () => ({
+      execute: async (...args) => [await query(...args)],
+      beginTransaction: async () => {},
+      commit: async () => {},
+      rollback: async () => {},
+      release: () => {},
+    }) },
     json: value => value, normalizeSiteOptions, normalizeSupportUrl,
     canUser: async (_, permission) => allowed && (!permissionSet || permissionSet.has(permission)), spaceSlugify: value => value,
     validFontAwesomeIcon: () => true,

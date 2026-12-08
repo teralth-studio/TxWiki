@@ -7,7 +7,7 @@ test('draft recovery is scoped to its original language',async({page,wiki})=>{
   await wiki.edit();await expect(page.locator('.tox-dialog')).toHaveCount(0);
   await page.locator('#editLanguage').selectOption('es');
   const dialog=page.locator('.tox-dialog');await expect(dialog).toContainText('Restore the draft');await dialog.getByRole('button',{name:'Yes',exact:true}).click();
-  await page.getByRole('tab',{name:'Edit',exact:true}).click();await expect(page.locator('#editContent')).toContainText('Spanish recovery only');
+  await expect(page.locator('#editContent')).toContainText('Spanish recovery only');
   await page.locator('#editLanguage').selectOption('en');
   await expect(page.locator('#editContent')).toContainText('Documentation.');await expect(page.locator('#editContent')).not.toContainText('Spanish recovery only');
 });

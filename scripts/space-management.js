@@ -1,8 +1,18 @@
 'use strict';
 
 const media = /^\/media\/[A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp)$/;
-const reserved = new Set(['api','login','register','reset','admin','verify','media','profile','auth','two-factor','two-factor-setup']);
+const reserved = new Set(['api','login','register','reset','admin','verify','media','profile','auth','two-factor','two-factor-setup','navigation']);
 const reject = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+
+async function createSpaceHome(connection, slug, name) {
+  const title = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const content = '<h1>Welcome to "' + title + '"</h1><p>To start editing this page go to <code>Admin Panel &gt; Pages &gt; [' + title + '] &gt; Home</code></p>';
+  await connection.query(
+    "INSERT INTO pages (space_slug,slug,icon,titles,content,publication_status) VALUES (?,'home','fa-house',?,?,'published')",
+    [slug, JSON.stringify({ en: 'Home' }), JSON.stringify({ en: content })],
+  );
+  await connection.query("UPDATE spaces SET home_page_slug='home' WHERE slug=?", [slug]);
+}
 
 function spaceValues(body, languages, validIcon, old) {
   const slug = typeof body.slug === 'string' ? body.slug.replace(/ /g, '-') : '';
@@ -80,7 +90,7 @@ function registerNavigationRoutes({ app, auth, requirePermission, pool, activeHe
       for (const table of ['categories','pages','page_revisions','reactions'])
         await conn.query('UPDATE ' + table + ' SET space_slug=? WHERE space_slug=?', [slug,original]);
       await conn.query('DELETE FROM spaces WHERE slug=?', [original]);
-    }
+    } else await createSpaceHome(conn, slug, name);
   }
   mutation('post','/api/admin/spaces','spaces.create',save);
   mutation('put','/api/admin/spaces/:slug','spaces.edit',save);
@@ -90,5 +100,5 @@ function registerNavigationRoutes({ app, auth, requirePermission, pool, activeHe
   });
 }
 
-module.exports = { registerNavigationRoutes, spaceValues, orderedItems };
+module.exports = { registerNavigationRoutes, spaceValues, orderedItems, createSpaceHome };
 

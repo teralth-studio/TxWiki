@@ -64,7 +64,7 @@ test('Bootstrap Dialog keeps text inert, traps focus and settles async actions o
 });
 
 for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
-  test(`${resource} dialogs cancel, retry and finish without blocking the page at ${width}px in ${theme}`, async ({ page }) => {
+  test(`${resource} inline forms and deletion dialogs cancel, retry and finish without blocking the page at ${width}px in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(theme => {
@@ -98,6 +98,11 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     await page.goto(`${origin}/admin/${resource}`);
     const add = page.getByRole('button', { name: resource === 'categories' ? 'Add category' : 'Add space', exact: true });
     const popup = page.locator('.tx-dialog');
+    const editor = page.locator('.admin-inline-editor');
+    const submit = editor.getByRole('button', { name: resource === 'categories' ? /^(Create category|Save)$/ : 'Save' });
+    const cancel = editor.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(add).toBeVisible();
+    const listUrl = page.url();
     const name = page.locator(resource === 'categories' ? '#newCategoryName' : '#navigationTitle');
     const mode = page.locator(resource === 'categories' ? '#categoryBrandMode' : '#navigationBrandMode');
     const rows = page.locator(resource === 'categories' ? '.category-row' : '#spaceRows .navigation-row');
@@ -105,13 +110,18 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     const closed = async () => {
       await expect(page.locator('.tx-dialog')).toHaveCount(0);
       await expect(page.locator('html')).not.toHaveClass(/dialog-open/);
-      await expect(add).toBeEnabled();
+      await expect(editor).toHaveCount(0);
+      await expect(add).toBeVisible();
+      await expect(page).toHaveURL(listUrl);
     };
     const edit = () => rows.last().locator(resource === 'categories' ? '.edit-category' : '[data-edit]');
     const remove = () => rows.last().locator(resource === 'categories' ? '.remove-category' : '[data-delete]');
     await add.click();
+    await expect(add).toBeHidden();
+    await expect(popup).toHaveCount(0);
+    await expect(page).toHaveURL(listUrl);
     if (resource === 'categories') {
-      const toggle = popup.getByRole('switch', { name: 'Keep the subcategory expanded when opening the page', exact: true });
+      const toggle = editor.getByRole('switch', { name: 'Keep the subcategory expanded when opening the page', exact: true });
       await expect(toggle).toBeChecked();
       await expect(toggle).toHaveCSS('appearance', 'none');
       await expect(toggle).toHaveCSS('width', '36px');
@@ -126,31 +136,31 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
       await toggle.press('Space'); await expect(toggle).toBeChecked();
       await page.screenshot({ path: test.info().outputPath('category-switch.png') });
     }
-    await popup.locator('.dialog-cancel').click();
+    await cancel.click();
     await closed(); expect(writes).toBe(0);
     await add.click();
     await name.fill('Guide');
     if (resource === 'spaces') await page.locator('#navigationRoute').fill('guide');
     await mode.selectOption('icon');
-    await popup.locator('[data-brand-pick]').click();
+    await editor.locator('[data-brand-pick]').click();
     await expect(popup.getByRole('heading', { name: 'Choose icon', exact: true })).toBeVisible();
     await popup.locator('.dialog-cancel').click();
     await expect(name).toHaveValue('Guide');
-    await popup.locator('.dialog-cancel').click();
+    await cancel.click();
     await closed(); expect(writes).toBe(0);
     await add.click();
     await name.fill('Guide');
     if (resource === 'spaces') await page.locator('#navigationRoute').fill('guide');
     rejectNext = true;
-    await popup.locator('.dialog-confirm').click();
-    await expect(popup.locator('.dialog-validation')).toBeVisible();
-    await expect(popup.locator('.dialog-cancel')).toBeEnabled();
-    await expect(popup.locator('.dialog-confirm')).toBeEnabled();
+    await submit.click();
+    await expect(editor.getByRole('alert')).toBeVisible();
+    await expect(cancel).toBeEnabled();
+    await expect(submit).toBeEnabled();
     holdNext = true;
-    await popup.locator('.dialog-confirm').click();
-    await expect(popup).toHaveAttribute('aria-busy', 'true');
-    await page.keyboard.press('Escape');
-    await expect(popup).toBeVisible();
+    await submit.click();
+    await expect(editor.locator('form')).toHaveAttribute('aria-busy', 'true');
+    await expect(cancel).toBeDisabled();
+    await expect(submit).toBeDisabled();
     await expect.poll(() => typeof releaseWrite).toBe('function');
     releaseWrite();
     await closed();
@@ -158,11 +168,11 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     await expect(rows.last()).toContainText('Guide');
     await edit().click();
     await name.fill('Unsaved');
-    await page.keyboard.press('Escape');
+    await cancel.click();
     await closed(); await expect(rows.last()).toContainText('Guide');
     await edit().click();
     await name.fill('Updated guide');
-    await popup.locator('.dialog-confirm').click();
+    await submit.click();
     await closed(); await expect(rows.last()).toContainText('Updated guide');
     await remove().click();
     await popup.locator('.dialog-cancel').click();
@@ -175,7 +185,7 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     await popup.locator('.dialog-confirm').click();
     await closed(); await expect(rows).toHaveCount(expectedRows - 1);
     await add.click(); await expect(name).toBeVisible();
-    await popup.locator('.dialog-cancel').click(); await closed();
+    await cancel.click(); await closed();
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
