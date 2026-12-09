@@ -1,1 +1,0 @@
-import{i as e}from"./screens-CVTyzz2j.js";var t=e;export{t as component};

@@ -1,1 +1,0 @@
-import{rn as e}from"./ui-7CjDiA22.js";import{u as t}from"./index-BSERK-6e.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`404`});export{r as notFoundComponent};

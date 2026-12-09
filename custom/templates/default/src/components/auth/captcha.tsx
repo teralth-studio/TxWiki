@@ -113,7 +113,8 @@ export function CaptchaWidget({ captcha, attempt }: { captcha: ReturnType<typeof
           }
         });
       };
-      if (client.ready) client.ready(render); else render();
+      if (provider === "recaptcha" && client.ready) client.ready(render);
+      else render();
     }).catch(() => { if (!destroyed) node.textContent = t("No se pudo cargar CAPTCHA."); });
     return () => {
       destroyed = true;
