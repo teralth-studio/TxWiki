@@ -124,5 +124,9 @@ export function CaptchaWidget({ captcha, attempt }: { captcha: ReturnType<typeof
       node.replaceChildren();
     };
   }, [config.siteKey, config.provider, captcha.enabled, captcha.score, captcha.invisible, attempt]);
-  return captcha.enabled && !captcha.score ? <div ref={target} className="max-w-full overflow-auto" /> : null;
+  return captcha.enabled && !captcha.score ? (
+    <div className="flex max-w-full justify-center overflow-x-auto">
+      <div ref={target} className="w-fit max-w-full" />
+    </div>
+  ) : null;
 }

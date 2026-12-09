@@ -43,8 +43,9 @@ describe("Turnstile widget", () => {
 
     expect(api.ready).not.toHaveBeenCalled();
     expect(api.render).toHaveBeenCalledWith(
-      container.firstElementChild,
+      container.firstElementChild?.firstElementChild,
       expect.objectContaining({ sitekey: "test-site-key" }),
     );
+    expect(container.firstElementChild).toHaveClass("justify-center");
   });
 });

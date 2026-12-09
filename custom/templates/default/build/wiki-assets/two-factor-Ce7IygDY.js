@@ -1,1 +1,0 @@
-import{c as e}from"./screens-CoOm1tN_.js";var t=e;export{t as component};

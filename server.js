@@ -359,7 +359,7 @@ app.use(
       directives: {
         defaultSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        fontSrc: ["'self'"],
+        fontSrc: ["'self'", 'data:'],
         scriptSrc: [
           "'self'",
           'https://static.cloudflareinsights.com',
