@@ -26,6 +26,8 @@ const style = '<style>' +
   '</style>';
 
 function withBootSkeleton(html, surface, installer = false) {
+  if (!['admin', 'auth', 'installer', 'wiki'].includes(surface))
+    throw new Error('Invalid boot skeleton surface');
   const mount = installer ? 'installer-root' : 'app';
   const blocks = '<i></i><i></i><i></i>';
   const layout = surface === 'auth'
@@ -36,11 +38,26 @@ function withBootSkeleton(html, surface, installer = false) {
   const skeleton = '<div id="bootSkeleton" data-boot-surface="' + surface +
     '" role="status" aria-label="Loading">' + layout + '</div>';
   const prepared = html.replace('</head>', style + '</head>');
-  if (/<main id="app">/.test(html)) return prepared.replace('<main id="app">', skeleton + '<main id="app">');
-  return prepared.replace(
-    new RegExp('<div id=["\\\']' + mount + '["\\\'][^>]*>[\\s\\S]*?</div>', 'i'),
-    skeleton + '<div id="' + mount + '"></div>',
-  );
+  const lowerHtml = prepared.toLowerCase();
+  const mainMount = '<main id="app">';
+  const mainStart = lowerHtml.indexOf(mainMount);
+  if (mainStart !== -1)
+    return prepared.slice(0, mainStart) + skeleton + prepared.slice(mainStart);
+  const doubleQuotedMount = '<div id="' + mount + '"';
+  const singleQuotedMount = "<div id='" + mount + "'";
+  const doubleStart = lowerHtml.indexOf(doubleQuotedMount);
+  const singleStart = lowerHtml.indexOf(singleQuotedMount);
+  const mountStart = doubleStart === -1
+    ? singleStart
+    : singleStart === -1 ? doubleStart : Math.min(doubleStart, singleStart);
+  if (mountStart === -1) return prepared;
+  const openingEnd = prepared.indexOf('>', mountStart);
+  if (openingEnd === -1) return prepared;
+  const closingStart = lowerHtml.indexOf('</div>', openingEnd + 1);
+  if (closingStart === -1) return prepared;
+  const mountEnd = closingStart + '</div>'.length;
+  return prepared.slice(0, mountStart) + skeleton + '<div id="' + mount + '"></div>' +
+    prepared.slice(mountEnd);
 }
 
 const bootStyleHash = "'sha256-" + createHash('sha256').update(style.slice(7, -8)).digest('base64') + "'";

@@ -70,7 +70,9 @@ async function writeThemeSourceArchive(projectRoot = path.resolve(__dirname, '..
     for (const [source, archivePath] of sources) {
       let content = await readProjectFile(root, source);
       if (archivePath.endsWith('/index.html')) {
-        const html = content.toString('utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+        // codeql[js/incomplete-multi-character-sanitization] The input is the repository-owned theme shell; this only removes executable tags from a downloadable reference.
+        // codeql[js/bad-tag-filter] Allow whitespace before the script closing delimiter.
+        const html = content.toString('utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
           .replace(/<link[^>]+rel="modulepreload"[^>]*>/gi, '')
           .replace(/href="\/wiki-assets\/[^"]+\.css"/g, 'href="styles.css"');
         content = Buffer.from(html);

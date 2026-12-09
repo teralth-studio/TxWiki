@@ -1,6 +1,13 @@
 (() => {
   'use strict';
   const libraries = {};
+  let generatedId = 0;
+  const uniqueId = (doc, prefix) => {
+    let id;
+    do id = prefix + '-' + ++generatedId;
+    while (doc.getElementById(id));
+    return id;
+  };
   const load = (name, assetUrl) =>
     (libraries[name] ||= new Promise((resolve, reject) => {
       const globals = { math: 'TxWikiMath', diagram: 'TxWikiDiagram' };
@@ -251,7 +258,7 @@
           label = heading?.textContent || String(i + 1),
           control = button(label, () => choose(i));
         control.setAttribute('role', 'tab');
-        if (!panel.id) panel.id = 'wiki-b-tab-' + Math.random().toString(36).slice(2);
+        if (!panel.id) panel.id = uniqueId(doc, 'wiki-b-tab');
         panel.setAttribute('role', 'tabpanel');
         control.id = panel.id + '-control';
         control.setAttribute('aria-controls', panel.id);
@@ -301,7 +308,7 @@
     });
     root.querySelectorAll('[data-glossary]').forEach((node, index) => {
       const tip = ui('span', 'wiki-glossary-tip');
-      tip.id = 'wiki-glossary-' + index + '-' + Math.random().toString(36).slice(2);
+      tip.id = uniqueId(doc, 'wiki-glossary-' + index);
       tip.setAttribute('role', 'tooltip');
       tip.textContent = node.dataset.glossary;
       tip.hidden = true;
@@ -622,7 +629,7 @@
           tip = ui('span', 'wiki-hotspot-tip');
         tip.textContent = explanation;
         tip.hidden = true;
-        tip.id = 'wiki-point-' + index + '-' + Math.random().toString(36).slice(2);
+        tip.id = uniqueId(doc, 'wiki-point-' + index);
         control.setAttribute('aria-label', t('Punto', 'Point') + ' ' + (index + 1));
         control.setAttribute('aria-describedby', tip.id);
         control.setAttribute('aria-expanded', 'false');

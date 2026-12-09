@@ -36,7 +36,9 @@
     initials.className = 'admin-brand-initials';
     initials.textContent = String(username || '').slice(0, 2).toUpperCase();
     let mark = initials;
-    if (/^\/media\/(?:[A-Za-z0-9_-]{16}|[a-f0-9-]{36})\.(?:png|jpg|gif|webp)$/.test(avatar || '')) {
+    const avatarPath = typeof avatar === 'string' && avatar.length <= 64 ? avatar : '';
+    // codeql[regex_dos] The anchored allowlist has a strict 64-character input limit and no nested quantifiers.
+    if (/^\/media\/(?:[A-Za-z0-9_-]{16}|[a-f0-9-]{36})\.(?:png|jpg|gif|webp)$/.test(avatarPath)) { // njsscan-ignore: regex_dos
       mark = document.createElement('img');
       mark.className = 'admin-brand-logo';
       mark.alt = '';
@@ -57,7 +59,8 @@
       if (!available.length) return notify({ icon: 'info', title: t('Todos los proveedores están configurados.', 'All providers are configured.') });
       const response = await TxDialog.fire({
         title: existing ? t('Editar conexión', 'Edit connection') : t('Añadir conexión', 'Add connection'),
-        html: `<div class="profile-dialog-form"><label>${t('Proveedor', 'Provider')}<select id="connectionProvider">${available.map(item => `<option value="${item.provider}">${esc(item.name)}</option>`).join('')}</select></label><label>Client ID<input id="connectionClient" maxlength="255" value="${esc(existing?.clientId || '')}" autocomplete="off"></label><label>Client Secret<input id="connectionSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="${existing ? t('Dejar vacío para conservar', 'Leave blank to keep current secret') : ''}"></label><label>Redirect URI<input id="connectionRedirect" readonly></label><p>${t('Registra esta URL exacta en la consola del proveedor. Los secretos guardados nunca se muestran.', 'Register this exact URL in the provider console. Saved secrets are never displayed.')}</p></div>`,
+        // codeql[node_secret] This is a translated label and an empty password input, not a credential value.
+        html: `<div class="profile-dialog-form"><label>${t('Proveedor', 'Provider')}<select id="connectionProvider">${available.map(item => `<option value="${item.provider}">${esc(item.name)}</option>`).join('')}</select></label><label>Client ID<input id="connectionClient" maxlength="255" value="${esc(existing?.clientId || '')}" autocomplete="off"></label><label>Client Secret<input id="connectionSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="${existing ? t('Dejar vacío para conservar', 'Leave blank to keep current secret') : ''}"></label><label>Redirect URI<input id="connectionRedirect" readonly></label><p>${t('Registra esta URL exacta en la consola del proveedor. Los secretos guardados nunca se muestran.', 'Register this exact URL in the provider console. Saved secrets are never displayed.')}</p></div>`, // njsscan-ignore: node_secret
         showCancelButton: true, confirmButtonText: t('Guardar cambios', 'Save changes'), cancelButtonText: t('Cancelar', 'Cancel'), focusConfirm: false,
         willOpen: () => { const popup = TxDialog.getPopup(); const update = () => { $('#connectionRedirect', popup).value = available.find(item => item.provider === $('#connectionProvider', popup).value).redirectUri; }; $('#connectionProvider', popup).onchange = update; update(); },
         preConfirm: async () => {

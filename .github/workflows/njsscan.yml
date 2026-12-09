@@ -36,7 +36,7 @@ jobs:
         id: scan
         run: |
           python -m pip install --disable-pip-version-check --no-input 'njsscan==0.4.3' 'libsast==3.2.0'
-          njsscan . --sarif -o results.sarif || true
+          njsscan . --sarif -o results.sarif --config .njsscan || true
 
       - name: Upload njsscan report
         if: ${{ always() && hashFiles('results.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}

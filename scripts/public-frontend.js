@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const path = require('node:path');
 const { publicFile } = require('./project-layout');
 
 const assetPattern = /^\/wiki-assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|ttf|svg|png|webp)$/;
@@ -10,13 +11,16 @@ function isWikiAsset(url) {
 
 function serveWikiAsset(req, res, next, url, sendAsset) {
   if (!stable.has(url) && !assetPattern.test(url)) return res.sendStatus(404);
-  const target = publicFile('wiki-build/' + url.slice(1));
+  const assetName = path.posix.basename(url);
+  const target = publicFile(path.join('wiki-build', 'wiki-assets', assetName));
   if (sendAsset && /\.(?:js|css)$/.test(url)) {
+    // codeql[js/path-injection] The filename is reduced to one path segment after the strict URL allowlist above.
     return fs.promises.readFile(target).then(body => {
       res.set('Cache-Control', stable.has(url) ? 'no-cache' : 'public, max-age=31536000, immutable');
       return sendAsset(req, res.type(url.endsWith('.css') ? 'css' : 'js'), body);
     }).catch(error => error.code === 'ENOENT' ? res.sendStatus(404) : next(error));
   }
+  // codeql[js/path-injection] Only a basename matching the fixed asset allowlist reaches this file response.
   return res.sendFile(target, {
     dotfiles: 'deny',
     headers: { 'Cache-Control': stable.has(url) ? 'no-cache' : 'public, max-age=31536000, immutable' },

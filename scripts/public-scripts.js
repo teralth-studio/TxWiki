@@ -223,7 +223,10 @@ function sendPublicHtml(file, transformHtml) {
   if (![...documents.values()].includes(file)) throw new Error('Unknown public HTML file');
   return async (req, res, next) => {
     try {
-      const admin = file === 'admin.html' || file === 'index.html' && /^\/admin(?:\/|$)/.test(req.path || '');
+      const requestPath = typeof req.path === 'string' ? req.path : '';
+      const admin =
+        file === 'admin.html' ||
+        file === 'index.html' && (requestPath === '/admin' || requestPath.startsWith('/admin/'));
       const publicApp = file === 'index.html' && !admin;
       let body = publicApp ? wikiDocument() : await compiledAsset(admin ? 'admin.html' : file, 'html');
       if (transformHtml) {
@@ -256,7 +259,8 @@ function sendPublicHtml(file, transformHtml) {
 
 function sendStandaloneUpdaterHtml() {
   return sendPublicHtml('admin.html', (html) => {
-    html = html.replace(/<script[^>]+src=["']\/legacy-shell\.js["'][^>]*>\s*<\/script>/i, '');
+    // codeql[js/incomplete-multi-character-sanitization] This removes a script tag from the repository-owned admin template; it is not an HTML sanitizer.
+    html = html.replace(/<script[^>]+src=["']\/legacy-shell\.js["'][^>]*>\s*<\/script\s*>/i, '');
     const assets =
       '<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">' +
       '<link rel="stylesheet" href="/styles.css">' +

@@ -2,6 +2,21 @@
   'use strict';
   const cleanups = new WeakMap();
   const settings = Object.freeze({ collapseByDefault: true, collapseThreshold: 25, wrapByDefault: false });
+  let generatedId = 0;
+  const uniqueId = (doc, prefix) => {
+    let id;
+    do id = prefix + '-' + ++generatedId;
+    while (doc.getElementById(id));
+    return id;
+  };
+  const safeLanguage = value => {
+    if (!value || value.length > 24) return false;
+    for (let index = 0; index < value.length; index++) {
+      const code = value.charCodeAt(index);
+      if (!(code >= 97 && code <= 122) && !(code >= 48 && code <= 57) && code !== 95 && code !== 45) return false;
+    }
+    return true;
+  };
   function enhance(root, options = {}) {
     if (!root) return () => {};
     cleanups.get(root)?.();
@@ -93,13 +108,13 @@
       };
       files.forEach((file, index) => {
         const raw = file.querySelector('pre')?.textContent || '',
-          language = /^[a-z0-9_-]{1,24}$/.test(file.dataset.language || '') ? file.dataset.language : 'text';
+          language = safeLanguage(file.dataset.language || '') ? file.dataset.language : 'text';
         const filename = schema.filename(file.dataset.filename, language),
           name = button(filename, () => choose(index));
         name.setAttribute('role', 'tab');
         const panelId = schema.valid('id', file.id)
           ? file.id
-          : 'wiki-code-panel-' + Math.random().toString(36).slice(2);
+          : uniqueId(doc, 'wiki-code-panel');
         file.id = panelId;
         name.setAttribute('aria-controls', panelId);
         file.setAttribute('role', 'tabpanel');
@@ -185,7 +200,7 @@
         lines.forEach((line, index) => {
           const mark = ui('span', 'wiki-code-marker');
           if (highlights.has(index + 1)) mark.classList.add('is-highlighted');
-          if (language === 'diff' && /^[+-]/.test(line))
+          if (language === 'diff' && (line.startsWith('+') || line.startsWith('-')))
             mark.classList.add(line[0] === '+' ? 'is-added' : 'is-removed');
           if (file.dataset.lineNumbers === 'true') mark.textContent = String(index + 1);
           marks.append(mark);

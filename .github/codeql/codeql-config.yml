@@ -2,6 +2,7 @@ name: TxWiki CodeQL configuration
 paths-ignore:
   - tests/**
   - .tsupgrader/**
+  - custom/templates/default/build/**
   - custom/templates/default/public/vendor/**
   - custom/templates/default/public/public/shared/reference/**
   - '**/*.min.js'

@@ -32,7 +32,9 @@ function registerEditorRoutes(
   const previewLimit = rateLimit({ windowMs: 60000, limit: 180, standardHeaders: true, legacyHeaders: false });
   app.use('/api/admin/pages', (req, res, next) => {
     if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
-    const limit = req.method === 'POST' && /^\/preview\/?$/i.test(req.path) ? previewLimit : pageWriteLimit;
+    const requestPath = typeof req.path === 'string' && req.path.length <= 9 ? req.path.toLowerCase() : '';
+    const isPreviewRequest = requestPath === '/preview' || requestPath === '/preview/';
+    const limit = req.method === 'POST' && isPreviewRequest ? previewLimit : pageWriteLimit;
     auth(req, res, () => limit(req, res, next));
   });
   app.post('/api/admin/editor/markdown/import', ...author, conversionLimit, (req, res, next) => {

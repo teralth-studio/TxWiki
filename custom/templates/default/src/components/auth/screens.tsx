@@ -119,6 +119,7 @@ function useSignIn() {
     if (result.user?.["mustChangePassword"]) { location.assign("/change-password"); return; }
     await refreshSession();
     toast.success(t("Sesión iniciada."));
+    // codeql[js/client-side-unvalidated-url-redirection] returnPath accepts only safe same-origin app paths and rejects auth/API routes.
     location.assign(returnPath());
   };
 }

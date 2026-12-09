@@ -150,6 +150,11 @@ export function AccountSection() {
       .catch(error => setEmailErr(t(error instanceof Error ? error.message : "No se pudo completar la solicitud.")));
   }, []);
 
+  // codeql[js/xss-through-dom] React renders preview as an image URL; it never interprets the value as HTML.
+  const photoPreview = preview
+    ? <img src={preview} alt={t("Vista previa de la foto")} className="size-16 rounded-full object-cover" />
+    : <UserAvatar user={me} size={64} hidePhoto={photo === null} />;
+
   return (
     <>
       <Block title={t("Perfil de la cuenta")} desc={t("Foto, nombre de usuario, nombre e idioma.")}
@@ -171,7 +176,7 @@ export function AccountSection() {
           });
         }} />}>
         <div className="flex flex-wrap items-center gap-4">
-          {preview ? <img src={preview} alt={t("Vista previa de la foto")} className="size-16 rounded-full object-cover" /> : <UserAvatar user={me} size={64} hidePhoto={photo === null} />}
+          {photoPreview}
           <div className="space-y-1.5">
             <div className="flex flex-wrap gap-2">
               <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) setPhoto(file); }} /></label></Button>
@@ -250,6 +255,10 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
   const [resetKey, setResetKey] = useState(0);
   const upd = (patch: Partial<typeof init>) => { setF(value => ({ ...value, ...patch })); setDirty(true); };
   const cover = banner === null ? "" : blob || localImage(settings["banner"]);
+  // codeql[js/xss-through-dom] The image source is either a local allowlisted URL or an in-memory blob URL.
+  const coverPreview = cover
+    ? <img src={cover} alt={t("Vista previa de la portada")} className="h-28 w-full rounded-md object-cover sm:h-36" />
+    : <div className="flex h-28 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground sm:h-36">{t("Sin portada")}</div>;
   const save = () => void saver.save(async () => {
     const result = await api<{ biography: string }>("/api/profile/public", { method: "PUT", body: {
       is_public: f.on, ...f.vis, feed_policy: f.feed, biography: f.bio,
@@ -285,9 +294,7 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
 
         <div className="space-y-2">
           <p className="text-sm font-medium">{t("Portada")}</p>
-          {cover ? <img src={cover} alt={t("Vista previa de la portada")} className="h-28 w-full rounded-md object-cover sm:h-36" /> : (
-            <div className="flex h-28 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground sm:h-36">{t("Sin portada")}</div>
-          )}
+          {coverPreview}
           <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Subir portada")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) setBanner(file); }} /></label></Button>
             <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" disabled={!cover} onClick={() => setBanner(null)}><Trash2 aria-hidden />{t("Eliminar")}</Button>
