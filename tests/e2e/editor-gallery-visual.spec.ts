@@ -41,5 +41,7 @@ for(const theme of ['light','dark'])for(const width of [390,1440])test(`complete
   await frame.locator('iframe').evaluate((element:HTMLIFrameElement)=>element.loading='eager');await expect(frame.frameLocator('iframe').getByText('Video preview')).toBeVisible();
   await frame.locator('img').evaluateAll(images=>images.forEach((image:HTMLImageElement)=>image.loading='eager'));
   await expect.poll(()=>frame.locator('img').evaluateAll(images=>images.every((image:HTMLImageElement)=>image.complete&&image.naturalWidth>0))).toBe(true);await page.evaluate(()=>document.fonts.ready);
-  await expect(frame).toHaveScreenshot(`all-blocks-${theme}-${width}.png`,{animations:'disabled',maxDiffPixelRatio:.01});
+  // The pinned Linux Chromium runner has a distinct mobile rendering baseline.
+  const platformSuffix=width===390&&test.info().project.name==='chromium'&&process.platform==='linux'?'-linux':'';
+  await expect(frame).toHaveScreenshot(`all-blocks-${theme}-${width}${platformSuffix}.png`,{animations:'disabled',maxDiffPixelRatio:.01});
 });

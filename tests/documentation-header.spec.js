@@ -96,8 +96,11 @@ for (const width of [320, 390, 768, 1024, 1440]) for (const theme of ['light', '
     expect(assets.some(url => /^\/(?:styles\.css|legacy-app|legacy-shell|account-auth)/.test(url))).toBe(false);
     await expect(page.locator('.tox')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(page.locator('html')).toHaveCSS('overflow-y', 'hidden');
     const header = page.getByRole('banner'), before = await header.boundingBox();
     await reading(page).evaluate(node => node.scrollTop = node.scrollHeight);
+    expect(await reading(page).evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
     await expect(page.getByRole('contentinfo')).toBeInViewport();
     expect(await header.boundingBox()).toEqual(before);
     if (width >= 1280) {

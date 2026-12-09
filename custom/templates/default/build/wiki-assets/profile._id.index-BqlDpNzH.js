@@ -1,0 +1,1 @@
+import{rn as e}from"./ui-7CjDiA22.js";import{l as t,t as n}from"./views-_1d7Y2QJ.js";import{r}from"./index-BSERK-6e.js";var i=e();function a(){let{id:e}=r.useParams(),{user:a,own:o}=t(e);return a?(0,i.jsx)(n,{user:a,own:o}):null}export{a as component};

@@ -1,1 +1,0 @@
-import{rn as e}from"./ui-DF1V2_7B.js";import{t}from"./page-DcML_ill.js";import{c as n}from"./index-QCa5gBqM.js";var r=e(),i=()=>(0,r.jsx)(t,{segment:n.useParams().space,slug:n.useParams().page});export{i as component};

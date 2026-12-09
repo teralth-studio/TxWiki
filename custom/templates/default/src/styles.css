@@ -172,6 +172,9 @@
   html {
     background-color: var(--color-background);
   }
+  html:has([data-app-frame]) {
+    overflow: hidden;
+  }
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);

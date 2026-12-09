@@ -401,7 +401,7 @@ export function AppFrame({ children, spaceSlug = "main", space: selectedSpace, a
   }, []);
   return (
     <SearchCtx.Provider value={search}>
-      <div className="flex h-dvh flex-col">
+      <div data-app-frame className="flex h-dvh flex-col">
         <a href="#contenido" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:shadow-md">{t("Saltar al contenido")}</a>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-4">
           <Sheet open={sheet} onOpenChange={setSheet}>

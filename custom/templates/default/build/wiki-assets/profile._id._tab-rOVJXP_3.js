@@ -1,1 +1,0 @@
-import{rn as e}from"./ui-DF1V2_7B.js";import{u as t}from"./index-QCa5gBqM.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`500`});export{r as errorComponent};

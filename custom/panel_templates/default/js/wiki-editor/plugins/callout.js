@@ -142,7 +142,7 @@
     editor.ui.registry.addContextToolbar('wikiCallout', {
       predicate: (node) => node.matches('[data-callout],.hint'),
       items: 'wikieditcallout',
-      position: 'node',
+      position: 'selection',
       scope: 'node',
     });
     editor.on('dblclick', (event) => {

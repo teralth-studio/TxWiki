@@ -1,1 +1,0 @@
-import{rn as e}from"./ui-DF1V2_7B.js";import{t}from"./page-DcML_ill.js";var n=e(),r=()=>(0,n.jsx)(t,{});export{r as component};
