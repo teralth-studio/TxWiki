@@ -129,12 +129,14 @@
     clear.className = 'btn btn-soft btn-error';
     clear.textContent = text('Eliminar', 'Delete');
     clear.setAttribute('aria-label', text('Eliminar foto', 'Delete photo'));
+    const selectionStatus = document.createElement('span');
+    selectionStatus.className = 'sr-only';
+    selectionStatus.setAttribute('role', 'status');
     actions.append(upload, clear);
     input.after(wrapper);
     input.classList.add('tx-file-upload-native');
-    wrapper.append(previewArea, actions);
+    wrapper.append(previewArea, actions, selectionStatus);
 
-    let previewUrl = '';
     const sync = () => {
       wrapper.hidden = input.hidden || Boolean(input.closest('[hidden]'));
       upload.disabled = input.matches(':disabled');
@@ -144,15 +146,14 @@
       clear.disabled = input.matches(':disabled');
       clear.setAttribute('aria-label', text('Eliminar foto', 'Delete photo'));
       image.alt = text('Vista previa de la foto', 'Photo preview');
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      previewUrl = '';
       const file = input.files?.[0];
-      if (file?.type.startsWith('image/')) {
-        previewUrl = URL.createObjectURL(file);
-        // codeql[js/xss-through-dom] Local blob is used only by <img>; SVG scripts are inert in image context.
-        image.src = previewUrl;
-        image.hidden = false;
-        placeholder.hidden = true;
+      selectionStatus.textContent = file
+        ? text(`Archivo seleccionado: ${file.name}`, `File selected: ${file.name}`)
+        : '';
+      if (file) {
+        image.removeAttribute('src');
+        image.hidden = true;
+        placeholder.hidden = false;
       } else if (input.dataset.currentSrc) {
         image.src = input.dataset.currentSrc;
         image.hidden = false;

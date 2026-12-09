@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pipeline } = require('node:stream/promises');
 const yazl = require('yazl');
+const { parseDocument, DomUtils } = require('htmlparser2');
 const { readRegularFileNoFollow } = require('./safe-file');
 
 const ARCHIVE_NAME = 'templates_default.zip';
@@ -27,6 +28,24 @@ upload this ZIP in the Themes panel. The source/public files are retained as edi
 the application continues to render its own public shell and does not execute
 or serve uploaded HTML. Do not add scripts, secrets, or external asset URLs.
 `;
+
+function prepareThemeReferenceHtml(source) {
+  const document = parseDocument(source);
+  const executableReferences = DomUtils.findAll(node => {
+    if (node.name === 'script') return true;
+    if (node.name !== 'link') return false;
+    const rel = node.attribs?.rel || '';
+    return rel.toLowerCase().split(/\s+/).includes('modulepreload');
+  }, document.children);
+  for (const node of executableReferences) DomUtils.removeElement(node);
+
+  const stylesheetLinks = DomUtils.findAll(node => node.name === 'link', document.children);
+  for (const node of stylesheetLinks) {
+    const href = node.attribs?.href || '';
+    if (href.startsWith('/wiki-assets/') && href.endsWith('.css')) node.attribs.href = 'styles.css';
+  }
+  return DomUtils.getOuterHTML(document);
+}
 
 async function readProjectFile(projectRoot, relativePath) {
   const absolutePath = relativePath.startsWith('public/')
@@ -70,12 +89,7 @@ async function writeThemeSourceArchive(projectRoot = path.resolve(__dirname, '..
     for (const [source, archivePath] of sources) {
       let content = await readProjectFile(root, source);
       if (archivePath.endsWith('/index.html')) {
-        // codeql[js/incomplete-multi-character-sanitization] The input is the repository-owned theme shell; this only removes executable tags from a downloadable reference.
-        // codeql[js/bad-tag-filter] Allow whitespace before the script closing delimiter.
-        const html = content.toString('utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, '')
-          .replace(/<link[^>]+rel="modulepreload"[^>]*>/gi, '')
-          .replace(/href="\/wiki-assets\/[^"]+\.css"/g, 'href="styles.css"');
-        content = Buffer.from(html);
+        content = Buffer.from(prepareThemeReferenceHtml(content.toString('utf8')));
       }
       archive.addBuffer(content, archivePath, { mode: 0o600, compress: true });
     }
@@ -111,7 +125,7 @@ async function ensureThemeSourceArchive(themesDirectory) {
   return writeThemeSourceArchive(path.resolve(__dirname, '..'), target);
 }
 
-module.exports = { ARCHIVE_NAME, ensureThemeSourceArchive, writeThemeSourceArchive };
+module.exports = { ARCHIVE_NAME, ensureThemeSourceArchive, prepareThemeReferenceHtml, writeThemeSourceArchive };
 
 if (require.main === module) {
   writeThemeSourceArchive()

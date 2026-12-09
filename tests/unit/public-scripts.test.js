@@ -103,6 +103,7 @@ test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded
       assert.match(body, /src="\/vendor\/react-toastify\/react-toastify\.min-[a-f0-9]{16}\.js"/);
       assert.match(body, /src="\/notifications-[a-f0-9]{16}\.js"/);
       assert.match(body, /src="\/pagination-[a-f0-9]{16}\.js"/);
+      assert.doesNotMatch(body, /legacy-shell\.js/);
       assert.doesNotMatch(body, /id="adminNavigation"/);
       assert.doesNotMatch(body, /id="maintenanceTitle"/);
     } finally {

@@ -7,6 +7,7 @@ import { usePrefs, useT, useViewState } from "@/lib/prefs";
 import { useProviders, useSite } from "@/data/site";
 import { api, safeLink, type SessionResponse } from "@/lib/api";
 import { authenticatePasskey } from "@/lib/webauthn";
+import { authReturnPath } from "@/components/auth/return-path";
 import { CaptchaWidget, useCaptcha } from "./captcha";
 import { Brand, LangMenu, PasswordField, Spinner, TextField, ThemeToggle } from "@/components/common/ui";
 import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
@@ -69,10 +70,7 @@ function Providers({ onPick, busy }: { onPick: (id: string) => void; busy: boole
 }
 function message(error: unknown) { return error instanceof Error ? error.message : "No se pudo completar la solicitud."; }
 const tokenFromUrl = () => new URLSearchParams(window.location.search).get("token") || "";
-function returnPath() {
-  const path = safeLink(new URLSearchParams(window.location.search).get("next"), []);
-  return path.startsWith("/") && !/^\/(?:api|auth|wiki-assets)(?:\/|$)/.test(path) ? path : "/";
-}
+const returnPath = () => authReturnPath(new URLSearchParams(window.location.search).get("next"), window.location.origin);
 function useOAuth(captcha: ReturnType<typeof useCaptcha>, rememberMe: boolean) {
   return async (provider: string) => {
     const { url } = await api<{ url: string }>(`/api/auth/oauth/${encodeURIComponent(provider)}/start`, {
@@ -119,7 +117,6 @@ function useSignIn() {
     if (result.user?.["mustChangePassword"]) { location.assign("/change-password"); return; }
     await refreshSession();
     toast.success(t("Sesión iniciada."));
-    // codeql[js/client-side-unvalidated-url-redirection] returnPath accepts only safe same-origin app paths and rejects auth/API routes.
     location.assign(returnPath());
   };
 }

@@ -6,6 +6,7 @@ const { promisify } = require('node:util');
 const { obfuscate } = require('js-confuser');
 const { minify } = require('html-minifier-terser');
 const lightningcss = require('lightningcss');
+const { parseDocument, DomUtils } = require('htmlparser2');
 const { prismBundle } = require('./prism-bundle');
 const { publicFile } = require('./project-layout');
 const { withBootSkeleton } = require('./site/first-paint');
@@ -259,8 +260,13 @@ function sendPublicHtml(file, transformHtml) {
 
 function sendStandaloneUpdaterHtml() {
   return sendPublicHtml('admin.html', (html) => {
-    // codeql[js/incomplete-multi-character-sanitization] This removes a script tag from the repository-owned admin template; it is not an HTML sanitizer.
-    html = html.replace(/<script[^>]+src=["']\/legacy-shell\.js["'][^>]*>\s*<\/script\s*>/i, '');
+    const document = parseDocument(html);
+    const legacyShellScripts = DomUtils.findAll(
+      node => node.name === 'script' && node.attribs?.src === '/legacy-shell.js',
+      document.children,
+    );
+    for (const script of legacyShellScripts) DomUtils.removeElement(script);
+    html = DomUtils.getOuterHTML(document);
     const assets =
       '<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">' +
       '<link rel="stylesheet" href="/styles.css">' +

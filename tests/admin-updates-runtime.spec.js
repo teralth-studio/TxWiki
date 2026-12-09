@@ -269,7 +269,8 @@ test('photo and general-file controls use their respective FlyonUI presets and p
     mimeType: 'image/png',
     buffer: Buffer.from('image bytes'),
   });
-  await expect(page.locator('.tx-photo-upload img')).toBeVisible();
+  await expect(page.locator('.tx-photo-upload img')).toBeHidden();
+  await expect(page.locator('.tx-photo-upload [role="status"]')).toContainText('File selected: avatar.png');
   await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeVisible();
   expect(await page.locator('#uploads').evaluate(form => new FormData(form).get('avatar').name)).toBe('avatar.png');
 
