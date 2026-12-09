@@ -136,7 +136,7 @@ test('release workflow gates publishing on separate security workflows', () => {
   assert.match(publishJob, /--prerelease/);
   assert.match(playwright, /timeout: process\.env\.CI \? 60_000 : 30_000/);
   assert.match(playwright, /timeout: process\.env\.CI \? 10_000 : 5_000/);
-  assert.match(playwright, /workers: process\.env\.CI \? '50%' : undefined/);
+  assert.match(playwright, /workers: process\.env\.CI \? '50%' : 4/);
   assert.match(playwright, /process\.env\.GITHUB_ACTIONS === 'true'[\s\S]*?github[\s\S]*?html/);
   assert.match(workflow, /--test-list=playwright-shard\.list/);
   assert.doesNotMatch(workflow, /--workers=/);

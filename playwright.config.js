@@ -28,8 +28,8 @@ export default defineConfig({
   },
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Keep browser concurrency bounded to avoid multi-process crashes. */
-  workers: 4,
+  /* Use half of CI capacity; cap local runs to avoid browser-process overload. */
+  workers: process.env.CI ? '50%' : 4,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: process.env.GITHUB_ACTIONS === 'true'
     ? [['github'], ['html', { open: 'never' }]]
