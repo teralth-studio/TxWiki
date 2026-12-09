@@ -12,7 +12,9 @@ function isWikiAsset(url) {
 function serveWikiAsset(req, res, next, url, sendAsset) {
   if (!stable.has(url) && !assetPattern.test(url)) return res.sendStatus(404);
   const assetName = path.posix.basename(url);
-  const target = publicFile(path.join('wiki-build', 'wiki-assets', assetName));
+  const target = publicFile(stable.has(url)
+    ? path.join('wiki-build', assetName)
+    : path.join('wiki-build', 'wiki-assets', assetName));
   if (sendAsset && /\.(?:js|css)$/.test(url)) {
     // codeql[js/path-injection] The filename is reduced to one path segment after the strict URL allowlist above.
     return fs.promises.readFile(target).then(body => {
