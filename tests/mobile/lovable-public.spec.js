@@ -43,7 +43,9 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
     await page.reload();
     await expect(field).toHaveValue('Mobile author');
-    await page.getByRole('link', { name: 'Security', exact: true }).tap();
+    const securityLink = page.getByRole('link', { name: 'Security', exact: true });
+    await expect(securityLink).toBeVisible();
+    await securityLink.tap();
     await expect(page).toHaveURL(/\/settings\/security$/);
     await expect(page.getByRole('region', { name: 'Passkeys', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
