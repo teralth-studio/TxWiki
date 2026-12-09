@@ -141,6 +141,7 @@ test('username cooldown is server-backed and other account fields remain editabl
 });
 
 test('personal account forms stay readable in both themes', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const section of ['settings', 'public']) {
     await page.goto(fixture.origin + '/settings/' + section);
     await expect(save(page)).toBeVisible();
@@ -148,10 +149,25 @@ test('personal account forms stay readable in both themes', async ({ page }) => 
       await page.setViewportSize({ width, height: 1000 });
       for (const theme of ['dark', 'light']) {
         if (await page.locator('html').evaluate(html => html.classList.contains('dark')) !== (theme === 'dark')) await toggleTheme(page).click();
+        await expect(toggleTheme(page)).toHaveAccessibleName(theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       }
     }
-    const audit = await new AxeBuilder({ page }).include('main').analyze();
-    expect(audit.violations).toEqual([]);
+    for (const theme of ['dark', 'light']) {
+      if (await page.locator('html').evaluate(html => html.classList.contains('dark')) !== (theme === 'dark')) await toggleTheme(page).click();
+      await expect(toggleTheme(page)).toHaveAccessibleName(theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+      await expect.poll(() => page.evaluate(() => {
+        const label = document.querySelector('main label');
+        if (!label) return false;
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--foreground)';
+        document.body.append(probe);
+        const themeColor = getComputedStyle(probe).color;
+        probe.remove();
+        return getComputedStyle(label).color === themeColor;
+      })).toBe(true);
+      const audit = await new AxeBuilder({ page }).include('main').analyze();
+      expect(audit.violations).toEqual([]);
+    }
   }
 });
