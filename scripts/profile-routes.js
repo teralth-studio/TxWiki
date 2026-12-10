@@ -13,6 +13,8 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 
 const { requireAccountPermission } = require('./account-permissions');
 
+const readProviderConfig = value => typeof value === 'string' ? JSON.parse(value) : value ?? null;
+
 function registerProfileRoutes(app, deps) {
   const { pool, query, auth, canUser, limiter, requirePermission, sessionSecret, baseUrl, bcrypt, token, userView, publicUserView, invalidateUserSessions, notifySuccessfulLogin, enqueueMail, emailTemplate, mediaRoot, verifyCaptcha, activeLanguages } = deps;
   const secrets = createSecretStore(sessionSecret);
@@ -47,7 +49,7 @@ function registerProfileRoutes(app, deps) {
     const byKey = new Map(settings.map(row => [row.setting_key, row.setting_value]));
     return configured.flatMap(row => {
       const stored = byKey.get(oauthSetting(row.provider));
-      const config = Object.hasOwn(providers, row.provider) ? providers[row.provider] : (customProvider(row.provider) && stored && JSON.parse(stored));
+      const config = Object.hasOwn(providers, row.provider) ? providers[row.provider] : (customProvider(row.provider) && readProviderConfig(stored));
       return config ? [{ ...row, name: config.name, ...(customProvider(row.provider) ? { customConfig: config } : {}) }] : [];
     });
   };
@@ -55,7 +57,7 @@ function registerProfileRoutes(app, deps) {
     if (Object.hasOwn(providers, provider)) return providers[provider];
     if (!customProvider(provider)) return null;
     const [row] = await query('SELECT setting_value FROM settings WHERE setting_key=?', [oauthSetting(provider)]);
-    return row ? JSON.parse(row.setting_value) : null;
+    return readProviderConfig(row?.setting_value);
   };
   const fingerprint = (connection, config) => digest(JSON.stringify([connection.client_id, connection.secret_ciphertext, connection.redirect_uri, config]));
   const primary = async req => { const account = await user(req); return Boolean(account?.is_primary_admin); };
@@ -81,7 +83,7 @@ function registerProfileRoutes(app, deps) {
       const input = validateConnection({ ...req.body, provider }, baseUrl(req), existing?.secret_ciphertext);
       if (custom && existing) {
         const [[stored]] = await conn.execute('SELECT setting_value FROM settings WHERE setting_key=?', [oauthSetting(provider)]);
-        const previous = stored && JSON.parse(stored.setting_value);
+        const previous = readProviderConfig(stored?.setting_value);
         if (previous && (input.clientId !== existing.client_id || ['authorize','token','user','subjectField'].some(field => previous[field] !== config[field]))) {
           const [[linked]] = await conn.execute('SELECT user_id FROM oauth_identities WHERE provider=? LIMIT 1', [provider]);
           if (linked) throw fail('Remove existing account links before changing the provider identity settings.', 409);
@@ -300,7 +302,7 @@ function registerProfileRoutes(app, deps) {
         const [[stored]] = customProvider(pending.provider)
           ? await conn.execute('SELECT setting_value FROM settings WHERE setting_key=?', [oauthSetting(pending.provider)])
           : [[]];
-        const latest = customProvider(pending.provider) ? stored && JSON.parse(stored.setting_value) : config;
+        const latest = customProvider(pending.provider) ? readProviderConfig(stored?.setting_value) : config;
         if (!current || !latest || fingerprint(current, latest) !== pending.fingerprint) throw fail('Connection configuration changed. Start again.');
         await conn.execute('INSERT INTO oauth_identities (provider,subject,user_id,display_name) VALUES (?,?,?,?)', [pending.provider, identity.subject, account.id, identity.displayName]);
         await conn.commit();

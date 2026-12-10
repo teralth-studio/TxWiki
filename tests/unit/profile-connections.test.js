@@ -42,7 +42,9 @@ test('OAuth account labels use Google email and Discord username without retaini
   }
 });
 
-test('profile routes isolate users, mask secrets, persist settings and reject unbound OAuth callbacks', async t => {
+for (const decodedSettings of [false, true]) test(
+  'profile routes handle ' + (decodedSettings ? 'decoded MySQL JSON' : 'SQLite JSON text') + ' and enforce account ownership',
+  async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-profile-test-'));
   const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-avatar-'));
   const pool = new SqlitePool(path.join(directory, 'test.sqlite')), secret = 'test-session-secret-test-session-secret';
@@ -53,7 +55,20 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   await pool.query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
   await pool.query('UPDATE users SET is_primary_admin=1 WHERE id=1');
   await ensureProfileSchema(pool); await ensureProfileSchema(pool);
-  const query = async (sql, params = []) => (await pool.execute(sql, params))[0];
+  const decodeSettings = (sql, rows) => decodedSettings && /^SELECT .+ FROM settings WHERE setting_key/.test(sql)
+    ? rows.map(row => ({ ...row, setting_value: JSON.parse(row.setting_value) }))
+    : rows;
+  const query = async (sql, params = []) => decodeSettings(sql, (await pool.execute(sql, params))[0]);
+  const getConnection = pool.getConnection.bind(pool);
+  pool.getConnection = async () => {
+    const conn = await getConnection();
+    const execute = conn.execute.bind(conn);
+    conn.execute = async (sql, params) => {
+      const [rows, fields] = await execute(sql, params);
+      return [decodeSettings(sql, rows), fields];
+    };
+    return conn;
+  };
   const app = express(); app.use(express.json()); app.use(session({ secret, resave: false, saveUninitialized: false }));
   app.post('/test/session/:id', (req, res) => { req.session.user = { id: Number(req.params.id) }; res.json({ ok: true }); });
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);
@@ -189,6 +204,9 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
     tokenAuth: 'client_secret_basic', create: true,
   };
   assert.equal((await request('/api/admin/connections/custom-example', 'PUT', custom)).status, 200);
+  const adminCatalog = await request('/api/admin/connections');
+  assert.equal(adminCatalog.status, 200);
+  assert.equal((await adminCatalog.json()).connections.find(row => row.provider === 'custom-example').customConfig.name, custom.name);
   const catalog = await (await request('/api/auth/connections')).json();
   assert.deepEqual(catalog.connections.find(entry => entry.provider === 'custom-example'), { provider: 'custom-example', name: 'Example Identity' });
   assert.equal((await request('/api/admin/connections/custom-example', 'PUT', custom)).status, 409);
@@ -203,5 +221,13 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   await request('/test/logout', 'POST'); cookie = '';
   const customLogin = new URL((await (await request('/api/auth/oauth/custom-example/start', 'POST', {})).json()).url);
   assert.equal((await request(`/auth/oauth/custom-example/finish?state=${customLogin.searchParams.get('state')}&code=valid-code`)).headers.get('location'), '/two-factor');
+  await request('/test/session/2', 'POST');
+  assert.equal((await request('/api/admin/connections/custom-example', 'DELETE')).status, 403);
+  await request('/test/session/1', 'POST');
+  assert.equal((await request('/api/admin/connections/custom-example', 'DELETE')).status, 200);
+  assert.deepEqual(await query('SELECT provider FROM oauth_connections'), [{ provider: 'google' }]);
+  assert.deepEqual(await query('SELECT provider FROM oauth_identities'), [{ provider: 'google' }]);
+  assert.deepEqual(await query('SELECT setting_value FROM settings WHERE setting_key=?', ['oauth_custom-example']), []);
+
 
 });
