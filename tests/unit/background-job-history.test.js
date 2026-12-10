@@ -11,9 +11,10 @@ test('schema repair creates missing job history and migrates existing queue reco
   const pool = new SqlitePool(':memory:');
   try {
     await pool.query(`CREATE TABLE background_jobs (
-      id INTEGER PRIMARY KEY,
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
       job_type TEXT NOT NULL,
       status TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       completed_at TEXT
     )`);
@@ -26,13 +27,15 @@ test('schema repair creates missing job history and migrates existing queue reco
       [42, 'backup', 'done', '2026-11-23 09:00:00', '2026-11-23 09:02:00'],
     );
 
+    await pool.execute('UPDATE background_jobs SET attempts=2 WHERE id=42');
     await ensureBackgroundJobHistory(pool, 'sqlite');
+    await pool.execute('DELETE FROM background_jobs WHERE id=42');
     await ensureBackgroundJobHistory(pool, 'sqlite');
 
-    const [rows] = await pool.query('SELECT id,status,category,action,error_code FROM background_job_history ORDER BY id');
+    const [rows] = await pool.query('SELECT id,status,attempts,category,action,error_code FROM background_job_history ORDER BY id');
     assert.deepEqual(rows, [
-      { id: 41, status: 'queued', category: 'SMTP', action: 'Send email', error_code: null },
-      { id: 42, status: 'success', category: 'Backups', action: 'Create backup', error_code: null },
+      { id: 41, status: 'queued', attempts: 0, category: 'SMTP', action: 'Send email', error_code: null },
+      { id: 42, status: 'success', attempts: 2, category: 'Backups', action: 'Create backup', error_code: null },
     ]);
   } finally {
     await pool.end();

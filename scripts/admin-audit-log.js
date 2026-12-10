@@ -56,8 +56,10 @@ function describeAdminAction(method, path, body = {}) {
   };
 
   if (pathname === '/api/admin/smtp/test') return action('smtp.tested');
+  if (/^\/api\/admin\/smtp\/messages\/[a-z_]+$/.test(pathname)) return action('smtp.message.updated');
+  if (/^\/api\/admin\/jobs\/\d+\/retry$/.test(pathname)) return action('job.retried', segments.at(-2));
   if (pathname === '/api/admin/pages/import-markdown') return action('page.markdown.imported');
-  if (/^\/api\/admin\/connections\/(google|discord|github)$/.test(pathname))
+  if (/^\/api\/admin\/connections\/(google|discord|github|custom-[a-z0-9][a-z0-9-]{0,12})$/.test(pathname))
     return action(normalizedMethod === 'DELETE' ? 'connection.deleted' : 'connection.updated', segments.at(-1));
   if (pathname === '/api/admin/settings/registration') return action('registration.updated');
   if (pathname === '/api/admin/backups/import') return action('backup.imported');

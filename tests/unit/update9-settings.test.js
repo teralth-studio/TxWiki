@@ -6,6 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const vm = require('node:vm');
 const { SqlitePool } = require('../../scripts/database');
+const { accountPermissionKeys, roleGrants, storeRoleGrants } = require('../../scripts/account-permissions');
 const { resolveSmtpPassword } = require('../../scripts/smtp-security');
 const source = fs.readFileSync(path.join(__dirname, '../../server.js'), 'utf8').replace(/\r\n/g, '\n');
 function route(startMarker, endMarker, context) {
@@ -18,7 +19,7 @@ function response() {
 }
 const next = error => { throw error; };
 
-test('system role names and colors save to SQLite while submitted permissions stay immutable', async t => {
+test('system role account permissions save to SQLite and cannot grant administrative access', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-role-test-'));
   const pool = new SqlitePool(path.join(directory, 'test.sqlite'));
   pool.db.exec(fs.readFileSync(path.join(__dirname, '../../databases/schemas/schema.sqlite.sql'), 'utf8'));
@@ -29,19 +30,26 @@ test('system role names and colors save to SQLite while submitted permissions st
   let handler;
   route("app.put('/api/admin/roles'", "\napp.get('/api/admin/smtp'", {
     app: { put: (...args) => { handler = args.at(-1); } }, auth() {}, requirePermission: () => () => {},
-    query, pool, json: JSON.parse, rolePermissionKeys: ['admin.view'], rolePermissionsDefault: ['admin.view'],
+    query, pool, roleGrants, storeRoleGrants, accountPermissionKeys,
+    rolePermissionKeys: ['admin.view', ...accountPermissionKeys], rolePermissionsDefault: ['admin.view', ...accountPermissionKeys],
     spaceSlugify: value => value.toLowerCase().replaceAll(' ', '-'),
     getRoleCatalog: () => query('SELECT role_key,name,color,permissions,is_system FROM roles ORDER BY role_key'),
   });
-  const res = response();
-  await handler({ session: { user: { id: 1 } }, body: { roles: [
-    { roleKey: 'administrator', name: ' Owner ', color: '#abcdef', permissions: [] },
-    { roleKey: 'user', name: ' Reader ', color: '#fedcba', permissions: ['admin.view'] },
-  ] } }, res, next);
+  const saveRoles = async (permissions) => {
+    const res = response();
+    await handler({ session: { user: { id: 1 } }, body: { roles: [
+      { roleKey: 'administrator', name: ' Owner ', color: '#abcdef', permissions: [] },
+      { roleKey: 'user', name: ' Reader ', color: '#fedcba', permissions },
+    ] } }, res, next);
+    return res;
+  };
+  assert.deepEqual(roleGrants('user', '["admin.view"]'), [...accountPermissionKeys]);
+  assert.equal((await saveRoles(['admin.view'])).statusCode, 400);
+  const res = await saveRoles(['account.avatar']);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(await query('SELECT role_key,name,color,permissions,is_system FROM roles ORDER BY role_key'), [
     { role_key: 'administrator', name: 'Owner', color: '#abcdef', permissions: '["admin.view"]', is_system: 1 },
-    { role_key: 'user', name: 'Reader', color: '#fedcba', permissions: '[]', is_system: 1 },
+    { role_key: 'user', name: 'Reader', color: '#fedcba', permissions: storeRoleGrants(['account.avatar']), is_system: 1 },
   ]);
 });
 

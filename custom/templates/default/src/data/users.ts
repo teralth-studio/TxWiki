@@ -11,6 +11,7 @@ export type Visibility = {
 };
 export type User = {
   id: string;
+  permissions?: string[] | undefined;
   username: string;
   name: string;
   email: string;
@@ -44,6 +45,7 @@ export function toUser(value: Record<string, unknown>): User {
   const feed = value["feedPermission"];
   return {
     id: String(value["id"] ?? ""), username: text(value["username"]),
+    permissions: Array.isArray(value["permissions"]) ? value["permissions"].filter((permission): permission is string => typeof permission === "string") : undefined,
     name: text(value["fullName"]) || text(value["name"]) || text(value["username"]),
     email: text(value["email"]), role: text(value["roleName"]) || roles[text(value["role"])] || text(value["role"]) || "Miembro",
     avatar: localImage(value["avatar"]), banner: localImage(value["banner"]),

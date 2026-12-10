@@ -46,6 +46,5 @@ export const DiscordIcon = (p: P) => (
 export function ProviderIcon({ id, className }: { id: string; className?: string }) {
   if (id === "google") return <GoogleIcon className={className} />;
   if (id === "discord") return <DiscordIcon className={className} />;
-  return <GitHubIcon className={className} />;
+  return id === "github" ? <GitHubIcon className={className} /> : <NamedIcon name="link" className={className || ""} />;
 }
-export const PROVIDER_NAME: Record<string, string> = { google: "Google", discord: "Discord", github: "GitHub" };

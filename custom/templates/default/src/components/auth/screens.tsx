@@ -10,7 +10,7 @@ import { authenticatePasskey } from "@/lib/webauthn";
 import { authReturnPath } from "@/components/auth/return-path";
 import { CaptchaWidget, useCaptcha } from "./captcha";
 import { Brand, LangMenu, PasswordField, Spinner, TextField, ThemeToggle } from "@/components/common/ui";
-import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
+import { ProviderIcon } from "@/components/common/icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 

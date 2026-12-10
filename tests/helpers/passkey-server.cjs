@@ -50,7 +50,7 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   app.get('/api/auth/me', (req, res) => { req.session.csrfToken ||= token(); res.json({ user: req.session.user || null, csrfToken: req.session.csrfToken }); });
   const noop = (req, res, next) => next();
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);
-  const deps = { pool, query, auth, limiter: noop, bcrypt, uploadsRoot: path.join(directory, 'uploads'), sessionSecret: 'fixture secret for passkey handles', token, userView, invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, notifySecurityChange: async (...args) => { securityNotifications.push(args); }, origin: () => origin, ...(verification ? { verification } : {}) };
+  const deps = { canUser: async () => true, pool, query, auth, limiter: noop, bcrypt, uploadsRoot: path.join(directory, 'uploads'), sessionSecret: 'fixture secret for passkey handles', token, userView, invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, notifySecurityChange: async (...args) => { securityNotifications.push(args); }, origin: () => origin, ...(verification ? { verification } : {}) };
   registerPasskeyRoutes(app, { ...deps, limiter: limiters.limiter || noop, authLimiter: limiters.authLimiter || noop });
   registerExtra?.(app,deps);
   const accountRoutes = fs.readFileSync('scripts/auth/account-routes.js', 'utf8');

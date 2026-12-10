@@ -10,7 +10,7 @@ export const Route = createFileRoute("/auth/oauth/$provider/callback")({ compone
 function Callback() {
   const { provider } = Route.useParams();
   const t = useT();
-  const valid = ["google", "discord", "github"].includes(provider);
+  const valid = ["google", "discord", "github"].includes(provider) || /^custom-[a-z0-9][a-z0-9-]{0,12}$/.test(provider);
   useEffect(() => {
     if (valid) location.replace(`/auth/oauth/${encodeURIComponent(provider)}/finish${location.search}`);
   }, [provider, valid]);

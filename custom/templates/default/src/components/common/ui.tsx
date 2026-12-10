@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, Copy, Eye, EyeOff, Inbox, Languages, Loader2, Lock, Moon, RotateCw, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePrefs, useT } from "@/lib/prefs";
-import { LANGS } from "@/lib/i18n";
 import { useSite } from "@/data/site";
 import { initials, type User } from "@/data/users";
 import { Button } from "@/components/ui/button";
@@ -245,7 +244,11 @@ export function PasswordDialog({ open, onOpenChange, title, description, confirm
 /* ---------- Language + theme ---------- */
 export function LangMenu({ compact }: { compact?: boolean }) {
   const { lang, setLang, t } = usePrefs();
-  const current = LANGS.find((l) => l.code === lang);
+  const { enabledLanguages: enabled, loading } = useSite(lang);
+  const current = enabled.find(language => language.code === lang) ?? enabled[0];
+  useEffect(() => {
+    if (!loading && current && current.code !== lang) setLang(current.code);
+  }, [current, lang, loading, setLang]);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -255,8 +258,8 @@ export function LangMenu({ compact }: { compact?: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44">
-        <DropdownMenuRadioGroup value={lang} onValueChange={(v) => setLang(v as typeof lang)}>
-          {LANGS.map((l) => (
+        <DropdownMenuRadioGroup value={current?.code || ""} onValueChange={(v) => setLang(v as typeof lang)}>
+          {enabled.map((l) => (
             <DropdownMenuRadioItem key={l.code} value={l.code} lang={l.code}>{l.name}</DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

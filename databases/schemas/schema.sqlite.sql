@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS background_jobs (
 CREATE TABLE IF NOT EXISTS background_job_history (
   id INTEGER PRIMARY KEY,
   status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','success','error')),
+  attempts INTEGER NOT NULL DEFAULT 0,
   category TEXT NOT NULL,
   action TEXT NOT NULL,
   error_code TEXT,

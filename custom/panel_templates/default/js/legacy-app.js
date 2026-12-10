@@ -297,6 +297,15 @@ const can = (permission) =>
   );
 const canAny = (permissions) => permissions.some(can);
 const rolePermissionKeys = [
+  'account.avatar',
+  'account.username',
+  'account.full_name',
+  'account.email',
+  'account.biography',
+  'account.connections',
+  'account.two_factor',
+  'account.passkeys',
+
   'connections.manage',
   'captcha.configure',
   'admin.view',
@@ -3445,6 +3454,8 @@ async function logsTab(root) {
     'user.role.updated': ['Se cambió el rol del usuario', 'Changed user role'],
     'user.password.reset': ['Se solicitó un restablecimiento de contraseña', 'Requested a password reset'],
     'user.deleted': ['Se eliminó el usuario', 'Deleted user'],
+    'smtp.message.updated': ['Editó un mensaje de correo', 'Edited an email message'],
+    'job.retried': ['Reintentó un trabajo', 'Retried a job'],
     'smtp.updated': ['Se actualizó la configuración SMTP', 'Updated SMTP settings'],
     'smtp.tested': ['Envió correo de prueba de SMTP', 'Sent an SMTP test email'],
     'captcha.enabled': ['Activó la verificación CAPTCHA mediante', 'Enabled CAPTCHA verification with'],
@@ -3514,7 +3525,7 @@ async function logsTab(root) {
   try { await load(1); } catch (error) { showError($('#adminPanel'), error); }
 }
 async function jobsTab(root) {
-  root.innerHTML = `<section class="admin-section audit-log-section jobs-section"><div class="audit-log-heading"><div><h2>${t('Trabajos del servidor', 'Server jobs')}</h2><p>${t('Consulta los trabajos de la cola del servidor y su estado. Se muestran 10 trabajos por página.', 'Review server queue jobs and their status. Each page shows 10 jobs.')}</p></div><div class="audit-log-search"><label class="sr-only" for="jobsSearch">${t('Buscar por ID, estado, categoría o acción', 'Search by ID, status, category, or action')}</label><input class="settings-input" id="jobsSearch" type="search" maxlength="100" placeholder="${t('Buscar trabajos', 'Search jobs')}"><button class="primary-button" id="jobsSearchButton" type="button" aria-label="${t('Buscar trabajos', 'Search jobs')}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button></div></div><div class="audit-log-count" id="jobsCount" aria-live="polite"></div><div class="audit-log-table-wrap"><table class="audit-log-table jobs-table"><thead><tr><th scope="col">ID</th><th scope="col">${t('Fecha y hora', 'Date and time')}</th><th scope="col">${t('Estado', 'Status')}</th><th scope="col">${t('Categoría', 'Category')}</th><th scope="col">${t('Acción', 'Action')}</th><th scope="col">${t('Ver', 'View')}</th></tr></thead><tbody id="jobsRows"></tbody></table></div><nav class="audit-log-pagination" id="jobsPagination" aria-label="${t('Páginas de trabajos', 'Job pages')}"></nav></section>`;
+  root.innerHTML = `<section class="admin-section audit-log-section jobs-section"><div class="audit-log-heading"><div><h2>${t('Trabajos del servidor', 'Server jobs')}</h2><p>${t('Consulta los trabajos de la cola del servidor y su estado. Se muestran 10 trabajos por página.', 'Review server queue jobs and their status. Each page shows 10 jobs.')}</p></div><div class="audit-log-search"><label class="sr-only" for="jobsSearch">${t('Buscar por ID, estado, categoría o acción', 'Search by ID, status, category, or action')}</label><input class="settings-input" id="jobsSearch" type="search" maxlength="100" placeholder="${t('Buscar trabajos', 'Search jobs')}"><button class="primary-button" id="jobsSearchButton" type="button" aria-label="${t('Buscar trabajos', 'Search jobs')}"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button></div></div><div class="audit-log-count" id="jobsCount" aria-live="polite"></div><div class="audit-log-table-wrap"><table class="audit-log-table jobs-table"><thead><tr><th scope="col">ID</th><th scope="col">${t('Fecha y hora', 'Date and time')}</th><th scope="col">${t('Estado', 'Status')}</th><th scope="col">${t('Categoría', 'Category')}</th><th scope="col">${t('Acción', 'Action')}</th><th scope="col">${t('Intentos', 'Attempts')}</th><th scope="col">${t('Acciones', 'Actions')}</th></tr></thead><tbody id="jobsRows"></tbody></table></div><nav class="audit-log-pagination" id="jobsPagination" aria-label="${t('Páginas de trabajos', 'Job pages')}"></nav></section>`;
   const searchInput = $('#jobsSearch', root),
     rows = $('#jobsRows', root),
     pager = $('#jobsPagination', root),
@@ -3540,11 +3551,13 @@ async function jobsTab(root) {
     'Create backup': t('Crear copia de seguridad', 'Create backup'),
     'Execute system task': t('Ejecutar tarea del sistema', 'Execute system task'),
   })[action] || t('Ejecutar trabajo del servidor', 'Run server job');
+  let shownJobs = [];
   const load = async (page = currentPage) => {
     const result = await api(`/api/admin/jobs?page=${page}&search=${encodeURIComponent(searchTerm)}`);
     currentPage = result.page;
     totalPages = Math.max(1, Number(result.totalPages) || 1);
     count.textContent = t(`${result.total} trabajos`, `${result.total} jobs`);
+    shownJobs = result.jobs;
     rows.innerHTML = result.jobs.length
       ? result.jobs.map((job) => {
           const date = new Date(job.createdAt),
@@ -3553,23 +3566,23 @@ async function jobsTab(root) {
               : new Intl.DateTimeFormat(state.lang === 'es' ? 'es-EC' : 'en-US', {
                   dateStyle: 'medium', timeStyle: 'short', timeZone: result.timeZone || 'America/Guayaquil',
                 }).format(date),
-            viewButton = job.status === 'error'
-              ? `<button type="button" class="jobs-view-error" data-job-error="${esc(job.errorCode || 'JOB_FAILED')}" aria-label="${t('Ver detalle del error del trabajo', 'View job error details')}" title="${t('Ver detalle', 'View details')}"><i class="fa-regular fa-eye"></i></button>`
-              : '';
-          return `<tr><td>${Number(job.id)}</td><td><time datetime="${esc(job.createdAt)}">${esc(formattedDate)}</time></td><td><span class="job-status-badge job-status-${esc(job.status)}">${esc(statusName(job.status))}</span></td><td>${esc(formatCategory(job.category))}</td><td>${esc(formatAction(job.action))}</td><td>${viewButton}</td></tr>`;
+            id = Number(job.id),
+            details = t('Detalles', 'Details'),
+            retry = t('Reintentar', 'Retry'),
+            mayRetry = job.status === 'error' && job.retryable &&
+              can(job.category === 'SMTP' ? 'smtp.configure' : 'backups.schedule'),
+            retryButton = mayRetry ? `<button type="button" class="jobs-view-error" data-job-retry="${id}" aria-label="${retry}" title="${retry}"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>` : '',
+            detailButton = `<button type="button" class="jobs-view-error" data-job-details="${id}" aria-label="${details}" title="${details}"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>`;
+          return `<tr><td>${id}</td><td><time datetime="${esc(job.createdAt)}">${esc(formattedDate)}</time></td><td><span class="job-status-badge job-status-${esc(job.status)}">${esc(statusName(job.status))}</span></td><td>${esc(formatCategory(job.category))}</td><td>${esc(formatAction(job.action))}</td><td>${Number(job.attempts) || 0}</td><td>${retryButton}${detailButton}</td></tr>`;
         }).join('')
-      : `<tr><td class="audit-log-empty" colspan="6">${t('No hay trabajos para mostrar.', 'No jobs to display.')}</td></tr>`;
+      : `<tr><td class="audit-log-empty" colspan="7">${t('No hay trabajos para mostrar.', 'No jobs to display.')}</td></tr>`;
     renderPager();
   };
-  const showJobError = (code) => {
-    const safeCode = /^[A-Z][A-Z0-9_]{1,99}$/.test(code) ? code : 'JOB_FAILED';
-    return TxDialog.fire({
-      icon: 'error',
-      title: t('El trabajo falló', 'Job failed'),
-      html: `<p>${t('El servidor no pudo completar el trabajo. Se ocultan los datos internos por seguridad.', 'The server could not complete this job. Internal data is hidden for security.')}</p><p>${t('Código de error:', 'Error code:')} <code>${esc(safeCode)}</code></p>`,
-      confirmButtonText: t('Cerrar', 'Close'),
-    });
-  };
+  const showJobDetails = job => TxDialog.fire({
+    title: t('Detalles del trabajo', 'Job details'),
+    html: `<dl><dt>ID</dt><dd>${Number(job.id)}</dd><dt>${t('Estado', 'Status')}</dt><dd>${esc(statusName(job.status))}</dd><dt>${t('Intentos', 'Attempts')}</dt><dd>${Number(job.attempts) || 0}</dd><dt>${t('Acción', 'Action')}</dt><dd>${esc(formatAction(job.action))}</dd>${job.status === 'error' ? `<dt>${t('Código de error', 'Error code')}</dt><dd><code>${esc(/^[A-Z][A-Z0-9_]{1,99}$/.test(job.errorCode) ? job.errorCode : 'JOB_FAILED')}</code></dd>` : ''}</dl>`,
+    confirmButtonText: t('Cerrar', 'Close'),
+  });
   $('#jobsSearchButton', root).onclick = async () => {
     searchTerm = searchInput.value.trim();
     try { await load(1); } catch (error) { showError($('#adminPanel'), error); }
@@ -3582,14 +3595,42 @@ async function jobsTab(root) {
     if (!button || button.disabled) return;
     try { await load(Number(button.dataset.jobPage)); } catch (error) { showError($('#adminPanel'), error); }
   };
-  rows.onclick = (event) => {
-    const button = event.target.closest('[data-job-error]');
-    if (button) showJobError(button.dataset.jobError);
+  rows.onclick = async event => {
+    const button = event.target.closest('[data-job-details], [data-job-retry]');
+    if (!button || button.disabled) return;
+    const job = shownJobs.find(item => Number(item.id) === Number(button.dataset.jobDetails || button.dataset.jobRetry));
+    if (!job) return;
+    if (button.dataset.jobDetails) return showJobDetails(job);
+    button.disabled = true;
+    try {
+      await api('/api/admin/jobs/' + Number(job.id) + '/retry', { method: 'POST' });
+      await load();
+    } catch (error) {
+      showError(root, error);
+      button.disabled = false;
+    }
   };
   try { await load(1); } catch (error) { showError($('#adminPanel'), error); }
 }
 
 const ROLE_PERMISSION_GROUPS = [
+  ['account', 'Cuenta', 'Account', [
+    ['account.avatar', 'Subir foto de perfil', 'Upload profile picture'],
+    ['account.username', 'Cambiar nombre de usuario', 'Change username'],
+    ['account.full_name', 'Cambiar nombre completo', 'Change full name'],
+    ['account.email', 'Cambiar correo electrónico', 'Change email address'],
+  ]],
+  ['public_profile', 'Perfil público', 'Public profile', [
+    ['account.biography', 'Cambiar biografía', 'Change biography'],
+  ]],
+  ['account_connections', 'Conexiones', 'Connections', [
+    ['account.connections', 'Conectar cuentas de terceros', 'Connect third-party accounts'],
+  ]],
+  ['account_security', 'Seguridad', 'Security', [
+    ['account.two_factor', 'Habilitar la verificación en dos pasos', 'Enable two-factor authentication'],
+    ['account.passkeys', 'Agregar llaves de acceso', 'Add passkeys'],
+  ]],
+
   [
     'pages',
     'Sección de páginas wiki',
@@ -3706,6 +3747,7 @@ function headerLinksTab(root) {
 function roleEditorRow(role, expanded = false) {
   const permissions = Array.isArray(role.permissions) ? role.permissions.filter((permission) => rolePermissionKeys.includes(permission)) : [],
     system = Boolean(role.isSystem),
+    baseUser = role.roleKey === 'user',
     rowId = esc(role.roleKey || ''),
     name = esc(role.name || t('Nuevo rol', 'New role')),
     color = /^#[0-9a-fA-F]{6}$/.test(role.color || '') ? role.color : '#64748b';
@@ -3745,10 +3787,10 @@ function roleEditorRow(role, expanded = false) {
     logs: t('Consulta el historial de cambios administrativos.', 'Review administrative change history.'),
     themes: t('Instala, activa, configura y elimina temas de la wiki.', 'Install, activate, configure, and remove wiki themes.'),
   };
-  return `<article class="role-editor-card" data-role-key="${rowId}" data-system="${system}"><div class="role-line"><div class="role-line-identity"><span class="role-badge role-line-badge" style="--role-color:${esc(color)}">${name}</span>${system ? `<span class="role-system-lock"><i class="fa-solid fa-lock"></i> ${t('Rol del sistema', 'System role')}</span>` : ''}</div><div class="role-line-actions"><button type="button" class="secondary-button edit-role" aria-expanded="${expanded}"><i class="fa-solid fa-pen"></i> ${t('Editar', 'Edit')}</button>${system ? '' : `<button type="button" class="danger-button remove-role"><i class="fa-solid fa-trash"></i></button>`}</div></div><div class="role-edit-panel" ${expanded ? '' : 'hidden'}><div class="role-editor-fields"><label><span class="admin-label">${t('Nombre del rol', 'Role name')}</span><input class="settings-input" data-role-name maxlength="80" value="${esc(role.name || '')}"></label><label><span class="admin-label">${t('Color del badge', 'Badge color')}</span><input type="color" data-role-color value="${esc(color)}"></label><span class="role-badge role-preview" style="--role-color:${esc(color)}">${name}</span></div><label class="role-permission-all"><input type="checkbox" role="switch" data-permission-all ${permissions.length === rolePermissionKeys.length ? 'checked' : ''} ${system ? 'disabled' : ''}><strong>${t('Todos los permisos', 'All permissions')}</strong></label><label class="role-permission-admin-view"><input type="checkbox" role="switch" data-permission="admin.view" ${permissions.includes('admin.view') ? 'checked' : ''} ${system ? 'disabled' : ''}><span><strong>${t('Ver panel de administrador', 'View administrator panel')}</strong><small>${t('Mostrar el engranaje y permitir el acceso al panel.', 'Show the gear and allow access to the admin panel.')}</small></span></label><div class="role-permissions">${ROLE_PERMISSION_GROUPS.map(
+  return `<article class="role-editor-card" data-role-key="${rowId}" data-system="${system}"><div class="role-line"><div class="role-line-identity"><span class="role-badge role-line-badge" style="--role-color:${esc(color)}">${name}</span>${system ? `<span class="role-system-lock"><i class="fa-solid fa-lock"></i> ${t('Rol del sistema', 'System role')}</span>` : ''}</div><div class="role-line-actions"><button type="button" class="secondary-button edit-role" aria-expanded="${expanded}"><i class="fa-solid fa-pen"></i> ${t('Editar', 'Edit')}</button>${system ? '' : `<button type="button" class="danger-button remove-role"><i class="fa-solid fa-trash"></i></button>`}</div></div><div class="role-edit-panel" ${expanded ? '' : 'hidden'}><div class="role-editor-fields"><label><span class="admin-label">${t('Nombre del rol', 'Role name')}</span><input class="settings-input" data-role-name maxlength="80" value="${esc(role.name || '')}"></label><label><span class="admin-label">${t('Color del badge', 'Badge color')}</span><input type="color" data-role-color value="${esc(color)}"></label><span class="role-badge role-preview" style="--role-color:${esc(color)}">${name}</span></div>${baseUser ? '' : `<label class="role-permission-all"><input type="checkbox" role="switch" data-permission-all ${permissions.length === rolePermissionKeys.length ? 'checked' : ''} ${system ? 'disabled' : ''}><strong>${t('Todos los permisos', 'All permissions')}</strong></label><label class="role-permission-admin-view"><input type="checkbox" role="switch" data-permission="admin.view" ${permissions.includes('admin.view') ? 'checked' : ''} ${system ? 'disabled' : ''}><span><strong>${t('Ver panel de administrador', 'View administrator panel')}</strong><small>${t('Mostrar el engranaje y permitir el acceso al panel.', 'Show the gear and allow access to the admin panel.')}</small></span></label>`}<div class="role-permissions">${ROLE_PERMISSION_GROUPS.filter(group => !baseUser || group[3].every(([permission]) => permission.startsWith('account.'))).map(
     ([key, es, en, items]) => {
       const checked = items.every(([permission]) => permissions.includes(permission));
-      return `<fieldset class="role-permission-group"><legend><label><input type="checkbox" role="switch" data-permission-group="${key}" ${checked ? 'checked' : ''} ${system ? 'disabled' : ''}> ${t(es, en)}</label></legend><p class="role-permission-description">${descriptions[key] || ''}</p>${items.map(([permission, labelEn, labelEs]) => `<label class="role-permission-item"><input type="checkbox" role="switch" data-permission="${permission}" ${permissions.includes(permission) ? 'checked' : ''} ${system ? 'disabled' : ''}><span>${t(labelEn, labelEs)}</span></label>`).join('')}</fieldset>`;
+      return `<fieldset class="role-permission-group"><legend><label><input type="checkbox" role="switch" data-permission-group="${key}" ${checked ? 'checked' : ''} ${system && !baseUser ? 'disabled' : ''}> ${t(es, en)}</label></legend><p class="role-permission-description">${descriptions[key] || ''}</p>${items.map(([permission, labelEn, labelEs]) => `<label class="role-permission-item"><input type="checkbox" role="switch" data-permission="${permission}" ${permissions.includes(permission) ? 'checked' : ''} ${system && !baseUser ? 'disabled' : ''}><span>${t(labelEn, labelEs)}</span></label>`).join('')}</fieldset>`;
     },
   ).join('')}</div></div></article>`;
 }
@@ -3793,7 +3835,7 @@ async function rolesTab(root) {
   };
   rows.addEventListener('change', (event) => {
     const card = event.target.closest('.role-editor-card');
-    if (!card || card.dataset.system === 'true') return;
+    if (!card || card.dataset.roleKey === 'administrator') return;
     if (event.target.matches('[data-permission-all]')) {
       $$('[data-permission]', card).forEach((input) => (input.checked = event.target.checked));
       ROLE_PERMISSION_GROUPS.forEach((group) => {
@@ -4084,6 +4126,49 @@ async function smtpTab(root) {
     } catch (error) {
       showError($('#adminPanel'), error);
     }
+  };
+  await smtpMessageList(root).catch(error => {
+    const message = document.createElement('p');
+    message.className = 'auth-error';
+    message.setAttribute('role', 'alert');
+    message.textContent = userErrorText(error);
+    root.append(message);
+  });
+}
+
+async function smtpMessageList(root) {
+  const endpoint = '/api/admin/smtp/messages';
+  const { messages } = await api(endpoint);
+  const panel = document.createElement('section');
+  panel.className = 'admin-section';
+  panel.innerHTML = `<h2>${t('Mensajes de correo', 'Email messages')}</h2><div class="navigation-rows">${messages.map(message =>
+    `<div class="navigation-row"><div class="navigation-row-copy"><strong>${esc(message.subject)}</strong></div><button type="button" class="secondary-button" data-email-message="${esc(message.id)}">${t('Editar', 'Edit')}</button></div>`
+  ).join('')}</div>`;
+  root.append(panel);
+  panel.onclick = async event => {
+    const button = event.target.closest('[data-email-message]');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    const url = endpoint + '/' + encodeURIComponent(button.dataset.emailMessage);
+    try {
+      const message = await api(url);
+      if (!panel.isConnected) return;
+      openAdminForm(root, {
+        title: t('Editar mensaje de correo', 'Edit email message'),
+        confirmText: t('Guardar cambios', 'Save changes'),
+        fields: `<label><span class="admin-label">${t('Asunto del correo', 'Email subject')}</span><input class="settings-input" name="subject" maxlength="200" required value="${esc(message.subject)}"></label>
+          <details><summary>${t('Variables que se pueden usar en el mensaje', 'Variables available in this message')}</summary><dl>${message.variables.map(({ name, description, descriptionEs, bodyOnly }) => `<dt><code>{{${esc(name)}}}</code></dt><dd>${esc(t(descriptionEs || description, description))}${bodyOnly ? ` (${t('solo en el cuerpo', 'body only')})` : ''}</dd>`).join('')}</dl></details>
+          <label><span class="admin-label">${t('Cuerpo del correo (HTML)', 'Email body (HTML)')}</span><textarea class="settings-input" name="html" rows="16" maxlength="65536" spellcheck="false" required>${esc(message.html)}</textarea></label>`,
+        mount: () => {},
+        save: async form => {
+          const payload = Object.fromEntries(new FormData(form));
+          await api(url, { method: 'PUT', body: JSON.stringify(payload) });
+          return payload.subject.trim();
+        },
+        refresh: subject => { button.closest('.navigation-row').querySelector('strong').textContent = subject; },
+      });
+    } catch (error) { if (panel.isConnected) setNotice(userErrorText(error), 'error'); }
+    finally { button.disabled = false; }
   };
 }
 

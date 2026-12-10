@@ -59,3 +59,30 @@ for (const lang of codes) for (const width of [390, 1440]) {
     expect((await image.boundingBox()).width).toBeLessThanOrEqual(40);
   });
 }
+
+
+test('public language picker lists only enabled languages, including installed custom languages', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('wiki-language', 'de');
+    document.cookie = 'teralth_cookie_consent=accepted;path=/';
+  });
+  await page.route('**/api/config', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: {
+      ...await response.json(),
+      languages: ['en', 'it'],
+      languageCatalog: [
+        { code: 'en', name: 'English', enabled: true },
+        { code: 'de', name: 'Deutsch', enabled: false },
+        { code: 'it', name: 'Italiano', enabled: true },
+      ],
+    } });
+  });
+  await page.route('**/languages/language_it.json', route => route.fulfill({ json: { 'Idioma': 'Lingua' } }));
+  await page.goto(fixture.origin);
+  await page.getByRole('button', { name: 'Language: English' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Deutsch' })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Italiano' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'it');
+  await expect(page.getByRole('button', { name: 'Lingua: Italiano' })).toBeVisible();
+});

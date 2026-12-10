@@ -86,6 +86,7 @@ test('setup, recovery codes, challenge binding and disable are enforced server-s
   }));
   const invalidations = [], notifications = [], logins = [];
   registerTwoFactorRoutes(app, {
+    canUser: async () => true,
     pool, query: async () => [{ ...user }],
     auth: (req, res, next) => req.session.user ? next() : res.sendStatus(401),
     limiter: rateLimit({ windowMs: 60000, limit: 15, keyGenerator: req => String(req.session.user?.id || req.session.pendingTwoFactor?.id), handler: (req, res) => res.status(429).json({ error: 'rate limited' }) }),

@@ -12,9 +12,9 @@ test('background worker processes a claimed mail job and records delivery failur
   const plainTextEnd = source.indexOf('\nconst emailTemplate', plainTextStart);
   assert.ok(start >= 0 && end > start);
   assert.ok(plainTextStart >= 0 && plainTextEnd > plainTextStart);
-  for (const fail of [false, true]) {
+  for (const { fail, attempts } of [{ fail: false, attempts: 3 }, { fail: true, attempts: 1 }, { fail: true, attempts: 2 }, { fail: true, attempts: 3 }]) {
     const calls = [], messages = [], errors = [], historyUpdates = [];
-    const job = { id: 17, job_type: 'mail', payload: 'encrypted', attempts: 1 };
+    const job = { id: 17, job_type: 'mail', payload: 'encrypted', attempts };
     const context = {
       require,
       crypto: { randomUUID: () => 'test-lock' },
@@ -43,15 +43,16 @@ test('background worker processes a claimed mail job and records delivery failur
     assert.equal(messages.length, 1);
     assert.deepEqual(JSON.parse(JSON.stringify(messages[0])), ['example', 'subject', { text: 'body' }]);
     if (fail) {
-      const retry = calls.find(call => call.sql.includes('SET status=?,payload=IF'));
+      const retry = calls.find(call => call.sql.includes('SET status=?,attempts=?,available_at='));
       assert.ok(retry);
-      assert.equal(retry.params[0], 'queued');
+      assert.equal(retry.params[0], attempts === 3 ? 'failed' : 'queued');
+      assert.equal(retry.params[1], attempts);
       assert.equal(retry.params[3], 'ETIMEDOUT');
-      assert.deepEqual(historyUpdates, [[17, 'running'], [17, 'queued', null]]);
+      assert.deepEqual(historyUpdates, [[17, 'running', attempts], [17, attempts === 3 ? 'error' : 'queued', attempts, attempts === 3 ? 'ETIMEDOUT' : null]]);
       assert.match(errors[0], /ETIMEDOUT/);
     } else {
       assert.ok(calls.some(call => call.sql.includes("SET status='done',payload=NULL")));
-      assert.deepEqual(historyUpdates, [[17, 'running'], [17, 'success']]);
+      assert.deepEqual(historyUpdates, [[17, 'running', attempts], [17, 'success', attempts]]);
       assert.equal(errors.length, 0);
     }
   }

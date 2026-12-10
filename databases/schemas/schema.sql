@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS background_jobs (
 CREATE TABLE IF NOT EXISTS background_job_history (
   id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
   status ENUM('queued','running','success','error') NOT NULL DEFAULT 'queued',
+  attempts INT UNSIGNED NOT NULL DEFAULT 0,
   category VARCHAR(40) NOT NULL,
   action VARCHAR(120) NOT NULL,
   error_code VARCHAR(100) NULL,

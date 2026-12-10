@@ -1,8 +1,9 @@
 import { api, safeLink, text, translated, localImage } from "@/lib/api";
 import { useQuery } from "@tanstack/react-query";
+import { LANGS, validLang } from "@/lib/i18n";
 import type { SpaceRecord } from "./wiki";
 
-export type Provider = "google" | "discord" | "github";
+export type Provider = "google" | "discord" | "github" | `custom-${string}`;
 export type CaptchaConfig = { enabled?: boolean; provider?: string; siteKey?: string; variant?: string };
 type Link = { label: string; href: string; icon?: string };
 type Config = {
@@ -13,6 +14,7 @@ type Config = {
   captcha?: CaptchaConfig;
   theme?: { slug: string; version?: string; values?: Record<string, unknown> };
   languages?: string[];
+  languageCatalog?: { code: string; name?: string }[];
 };
 function supportColors(start: unknown, end: unknown, defaults: readonly [string, string]) {
   const hex = (value: unknown) => typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value) ? value : "";
@@ -53,6 +55,9 @@ export function useSite(lang = document.documentElement.lang) {
   return {
     name, links, spaces: data?.spaces || [], loading: isPending, failed: isError,
     logo: localImage(site["logo"]), languages: data?.languages || ["en"],
+    enabledLanguages: [...new Set((data?.languages || ["en"]).filter(validLang))].map(code => ({
+      code, name: data?.languageCatalog?.find(language => language.code === code)?.name || LANGS.find(language => language.code === code)?.name || code,
+    })),
     registration: data?.registrationEnabled, captcha: data?.captcha || {},
     timezone: text(site["timeZone"]) || "UTC",
     sidebarLabel: text(site["sidebarLabel"]),

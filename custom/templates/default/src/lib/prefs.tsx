@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { translate, type Lang, LANGS } from "./i18n";
+import { translate, type Lang, LANGS, validLang } from "./i18n";
 import { api, getSession } from "./api";
 import { toUser, type User } from "@/data/users";
 
@@ -25,7 +25,7 @@ type Prefs = {
 const Ctx = createContext<Prefs | null>(null);
 const initialLang = () => {
   const stored = localStorage.getItem("wiki-language") || localStorage.getItem("txwiki.lang");
-  return LANGS.find(item => item.code === stored)?.code || "en";
+  return validLang(stored) ? stored : "en";
 };
 export const sessionQuery = { queryKey: ["account-session"], queryFn: getSession, staleTime: 60_000 };
 
@@ -33,6 +33,21 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => document.documentElement.classList.contains("dark") ? "dark" : "light");
   const [lang, setLangState] = useState<Lang>(initialLang);
   const query = useQuery(sessionQuery);
+  const customLanguage = useQuery({
+    queryKey: ["language", lang],
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/languages/language_" + encodeURIComponent(lang) + ".json", {
+        signal, credentials: "same-origin", redirect: "error", headers: { Accept: "application/json" },
+      });
+      if (!response.ok) throw new Error("Could not load the language file.");
+      const dictionary: unknown = await response.json();
+      if (!dictionary || typeof dictionary !== "object" || Array.isArray(dictionary)) return {};
+      return dictionary as Record<string, unknown>;
+    },
+    enabled: validLang(lang) && !LANGS.some(language => language.code === lang),
+    staleTime: 60_000,
+    retry: false,
+  });
   const client = useQueryClient();
   const setTheme = useCallback((next: Theme) => {
     localStorage.setItem("wiki-theme", next);
@@ -58,7 +73,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
         await api("/api/auth/logout", { method: "POST" });
         window.location.assign("/");
       },
-      t: (key, vars) => translate(lang, key, vars),
+      t: (key, vars) => translate(lang, key, vars, customLanguage.data),
     }}>{children}</Ctx.Provider>
   );
 }
@@ -76,6 +91,8 @@ export function formatDate(iso: string, lang: Lang, withTime = false) {
   const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(iso) ? iso.replace(" ", "T") + "Z" : iso;
   const date = new Date(normalized);
   if (!Number.isFinite(date.getTime())) return "";
-  return new Intl.DateTimeFormat(lang, withTime ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "long" }).format(date);
+  const options: Intl.DateTimeFormatOptions = withTime ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "long" };
+  try { return new Intl.DateTimeFormat(lang, options).format(date); }
+  catch { return new Intl.DateTimeFormat("en", options).format(date); }
 }
 export function timeZoneName() { return Intl.DateTimeFormat().resolvedOptions().timeZone; }

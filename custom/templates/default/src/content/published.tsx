@@ -200,7 +200,7 @@ export function PublishedHtml({ html, title, space = "main" }: { html: string; t
         }
         const { default: mermaid } = await import("mermaid");
         if (!mounted) return "";
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: theme === "dark" ? "dark" : "default", maxTextSize: 30000, maxEdges: 200 });
+        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", htmlLabels: false, flowchart: { htmlLabels: false }, theme: theme === "dark" ? "dark" : "default", maxTextSize: 30000, maxEdges: 200 });
         const id = elementId();
         return (await mermaid.render(id, source)).svg;
       };

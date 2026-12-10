@@ -53,20 +53,82 @@
   }
   async function adminConnections(root, { api, t, esc, TxDialog, notify }) {
     const result = await api('/api/admin/connections');
-    root.innerHTML = `<section class="admin-section"><div class="section-heading"><div><h2>${t('Lista de conexiones', 'Connection list')}</h2><p>${t('Configura los proveedores disponibles para vincular e iniciar sesión.', 'Configure providers for account linking and sign-in.')}</p></div><button class="primary-button" id="addConnection">${t('Añadir conexión', 'Add connection')}</button></div><div id="connectionRows">${result.connections.map(item => `<div class="profile-connection-row"><strong><i class="${icons[item.provider]}" aria-hidden="true"></i> ${esc(result.providers.find(provider => provider.provider === item.provider)?.name || item.provider)}</strong><div><button class="secondary-button" data-edit-connection="${esc(item.provider)}">${t('Editar', 'Edit')}</button> <button class="danger-button" data-delete-connection="${esc(item.provider)}">${t('Eliminar', 'Delete')}</button></div></div>`).join('') || `<p>${t('No hay conexiones configuradas.', 'No connections configured.')}</p>`}</div></section>`;
+    root.innerHTML = `<section class="admin-section"><div class="section-heading"><div><h2>${t('Lista de conexiones', 'Connection list')}</h2><p>${t('Configura los proveedores disponibles para vincular e iniciar sesión.', 'Configure providers for account linking and sign-in.')}</p></div><button type="button" class="primary-button" id="addConnection">${t('Añadir conexión', 'Add connection')}</button></div><div id="connectionRows">${result.connections.map(item => `<div class="profile-connection-row"><strong><i class="${icons[item.provider] || "fa-solid fa-link"}" aria-hidden="true"></i> ${esc(result.providers.find(provider => provider.provider === item.provider)?.name || item.provider)}</strong><div><button class="secondary-button" data-edit-connection="${esc(item.provider)}">${t('Editar', 'Edit')}</button> <button class="danger-button" data-delete-connection="${esc(item.provider)}">${t('Eliminar', 'Delete')}</button></div></div>`).join('') || `<p>${t('No hay conexiones configuradas.', 'No connections configured.')}</p>`}</div></section>`;
     const edit = async existing => {
-      const available = existing ? result.providers.filter(item => item.provider === existing.provider) : result.providers.filter(item => !result.connections.some(connection => connection.provider === item.provider));
-      if (!available.length) return notify({ icon: 'info', title: t('Todos los proveedores están configurados.', 'All providers are configured.') });
+      const config = existing?.customConfig;
+      if (config && !result.customAllowed) return;
+      const available = existing
+        ? result.providers.filter(item => item.provider === existing.provider)
+        : result.providers.filter(item => !item.provider.startsWith('custom-') && !result.connections.some(connection => connection.provider === item.provider));
+      const offerCustom = result.customAllowed && (!existing || Boolean(config));
+      if (!available.length && !offerCustom) return notify({ icon: 'info', title: t('Todos los proveedores están configurados.', 'All providers are configured.') });
+      const validSlug = /^[a-z0-9][a-z0-9-]{0,12}$/;
+      const origin = result.providers[0]?.redirectUri ? new URL(result.providers[0].redirectUri).origin : location.origin;
+      const field = (id, name, value, type = 'text', extra = '') =>
+        `<label>${esc(name)}<input class="settings-input" id="${id}" type="${type}" value="${esc(value || '')}" ${extra}></label>`;
+      const customFields = offerCustom ? `
+          ${field('customSlug', 'Slug', existing?.provider.slice(7), 'text', existing ? 'readonly' : 'maxlength="13"')}
+          ${field('customName', t('Nombre', 'Name'), config?.name)}
+          ${field('customAuthorize', t('URL de autorización', 'Authorization URL'), config?.authorize, 'url')}
+          ${field('customToken', t('URL de token', 'Token URL'), config?.token, 'url')}
+          ${field('customUser', t('URL de identidad', 'User information URL'), config?.user, 'url')}
+          ${field('customScope', t('Ámbitos', 'Scopes'), config?.scope)}
+          ${field('customSubject', t('Campo del identificador estable', 'Stable user identifier field'), config?.subjectField || 'sub')}
+          ${field('customDisplay', t('Campo del nombre visible', 'Display name field'), config?.displayField || 'name')}
+          <label>${t('Autenticación del token', 'Token authentication')}<select class="settings-input" id="customTokenAuth"><option value="client_secret_basic">client_secret_basic</option><option value="client_secret_post" ${config?.tokenAuth === 'client_secret_post' ? 'selected' : ''}>client_secret_post</option></select></label>
+      ` : '';
       const response = await TxDialog.fire({
         title: existing ? t('Editar conexión', 'Edit connection') : t('Añadir conexión', 'Add connection'),
         // codeql[node_secret] This is a translated label and an empty password input, not a credential value.
-        html: `<div class="profile-dialog-form"><label>${t('Proveedor', 'Provider')}<select id="connectionProvider">${available.map(item => `<option value="${item.provider}">${esc(item.name)}</option>`).join('')}</select></label><label>Client ID<input id="connectionClient" maxlength="255" value="${esc(existing?.clientId || '')}" autocomplete="off"></label><label>Client Secret<input id="connectionSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="${existing ? t('Dejar vacío para conservar', 'Leave blank to keep current secret') : ''}"></label><label>Redirect URI<input id="connectionRedirect" readonly></label><p>${t('Registra esta URL exacta en la consola del proveedor. Los secretos guardados nunca se muestran.', 'Register this exact URL in the provider console. Saved secrets are never displayed.')}</p></div>`, // njsscan-ignore: node_secret
+        html: `<div class="profile-dialog-form"><label>${t('Proveedor', 'Provider')}<select id="connectionProvider">${(config ? [] : available).map(item => `<option value="${esc(item.provider)}">${esc(item.name)}</option>`).join('')}${offerCustom ? `<option value="custom">${t('Personalizado (OAuth2)', 'Custom (OAuth2)')}</option>` : ''}</select></label><div id="customConnectionFields" hidden>${customFields}</div><label>Client ID<input id="connectionClient" maxlength="255" value="${esc(existing?.clientId || '')}" autocomplete="off"></label><label>Client Secret<input id="connectionSecret" type="password" maxlength="4096" autocomplete="new-password" placeholder="${existing ? t('Dejar vacío para conservar', 'Leave blank to keep current secret') : ''}"></label><label>Redirect URI<input id="connectionRedirect" readonly></label><p>${t('Registra esta URL exacta en la consola del proveedor. Los secretos guardados nunca se muestran.', 'Register this exact URL in the provider console. Saved secrets are never displayed.')}</p></div>`, // njsscan-ignore: node_secret
         showCancelButton: true, confirmButtonText: t('Guardar cambios', 'Save changes'), cancelButtonText: t('Cancelar', 'Cancel'), focusConfirm: false,
-        willOpen: () => { const popup = TxDialog.getPopup(); const update = () => { $('#connectionRedirect', popup).value = available.find(item => item.provider === $('#connectionProvider', popup).value).redirectUri; }; $('#connectionProvider', popup).onchange = update; update(); },
+        willOpen: popup => {
+          const select = $('#connectionProvider', popup);
+          const fields = $('#customConnectionFields', popup);
+          const slug = $('#customSlug', popup);
+          const redirect = $('#connectionRedirect', popup);
+          const update = () => {
+            const custom = select.value === 'custom';
+            fields.hidden = !custom;
+            fields.classList.toggle('profile-dialog-form', custom);
+            redirect.value = custom
+              ? validSlug.test(slug.value) ? `${origin}/auth/oauth/custom-${slug.value}/callback` : ''
+              : available.find(item => item.provider === select.value)?.redirectUri || '';
+          };
+          select.onchange = () => {
+            $('#connectionClient', popup).value = '';
+            $('#connectionSecret', popup).value = '';
+            update();
+          };
+          if (slug) slug.oninput = update;
+          update();
+        },
         preConfirm: async () => {
-          const popup = TxDialog.getPopup(), provider = $('#connectionProvider', popup).value;
-          try { await api(`/api/admin/connections/${provider}`, { method: 'PUT', body: JSON.stringify({ clientId: $('#connectionClient', popup).value, clientSecret: $('#connectionSecret', popup).value, redirectUri: $('#connectionRedirect', popup).value }) }); return true; }
-          catch (error) { TxDialog.showValidationMessage(esc(error.message)); return false; }
+          const popup = TxDialog.getPopup();
+          const value = id => $('#' + id, popup).value;
+          let provider = value('connectionProvider');
+          const payload = { clientId: value('connectionClient'), clientSecret: value('connectionSecret'), redirectUri: value('connectionRedirect') };
+          if (provider === 'custom') {
+            const slug = value('customSlug');
+            if (!validSlug.test(slug)) {
+              TxDialog.showValidationMessage(t('Slug no válido.', 'Invalid slug.'));
+              return false;
+            }
+            provider = 'custom-' + slug;
+            if (!existing && result.connections.some(connection => connection.provider === provider)) {
+              TxDialog.showValidationMessage(t('Ese slug ya está en uso.', 'That slug is already in use.'));
+              return false;
+            }
+            Object.assign(payload, {
+              name: value('customName'), authorize: value('customAuthorize'), token: value('customToken'), user: value('customUser'),
+              scope: value('customScope'), subjectField: value('customSubject'), displayField: value('customDisplay'),
+              tokenAuth: value('customTokenAuth'), create: !existing,
+            });
+          }
+          try {
+            await api(`/api/admin/connections/${encodeURIComponent(provider)}`, { method: 'PUT', body: JSON.stringify(payload) });
+            return true;
+          } catch (error) { TxDialog.showValidationMessage(esc(error.message)); return false; }
         },
       });
       if (response.isConfirmed) { notify({ icon: 'success', title: t('Conexión guardada', 'Connection saved') }); await adminConnections(root, { api, t, esc, TxDialog, notify }); }

@@ -182,3 +182,18 @@ test('security notifications queue account details, and log queue failures witho
   assert.equal(await noMailer.notify(user, 'two_factor_enabled.html', 'Test'), false);
   assert.equal(warnings.length, 1);
 });
+
+test('editable SMTP templates render available variables and keep security tokens out of the subject', () => {
+  const { validateMessage, renderMessage, messages } = require('../../scripts/email-message-settings');
+  const template = validateMessage('password_reset', {
+    subject: 'Password reset for {{ username }}',
+    html: '<p>Continue as {{username}}</p><a href="{{ reset_link }}">Reset your password</a>',
+  });
+  const result = renderMessage(template, { username: 'Alice & Bob', reset_link: 'https://wiki.test/reset?token=test' }, html => html.replace(/<[^>]+>/g, ''));
+  assert.equal(result.subject, 'Password reset for Alice & Bob');
+  assert.match(result.html, /Alice &amp; Bob/);
+  assert.ok(result.text.includes('Reset your password'));
+  assert.throws(() => validateMessage('password_reset', { ...template, subject: '{{reset_link}}' }), { status: 400 });
+  assert.throws(() => validateMessage('password_reset', { ...template, html: '<p>{{unknown}}</p>' }), { status: 400 });
+  assert.ok(Object.hasOwn(messages, 'smtp_test'));
+});

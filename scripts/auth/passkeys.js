@@ -38,12 +38,15 @@ function relyingParty(configuredOrigin, req) {
   return { origin: url.origin, rpID: url.hostname };
 }
 
+const { requireAccountPermission } = require('../account-permissions');
+
 function registerPasskeyRoutes(
   app,
   {
     pool,
     query,
     auth,
+    canUser,
     limiter,
     authLimiter = limiter,
     bcrypt,
@@ -155,6 +158,7 @@ function registerPasskeyRoutes(
     auth,
     limiter,
     wrap(async (req, res) => {
+      await requireAccountPermission(canUser, req.session.user.id, 'passkeys');
       const user = await currentUser(req);
       await passwordCheck(req, user);
       const { rpID } = relyingParty(origin(), req);
@@ -184,6 +188,7 @@ function registerPasskeyRoutes(
     auth,
     limiter,
     wrap(async (req, res) => {
+      await requireAccountPermission(canUser, req.session.user.id, 'passkeys');
       const pending = await consume(req, 'register'),
         user = await currentUser(req);
       if (Number(pending.user_id) !== Number(user.id) || pending.account_binding !== binding(user))

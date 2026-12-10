@@ -47,9 +47,11 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'txwiki-avatar-'));
   const pool = new SqlitePool(path.join(directory, 'test.sqlite')), secret = 'test-session-secret-test-session-secret';
   t.after(() => pool.end());
-  await pool.query('CREATE TABLE users (id INTEGER PRIMARY KEY,username TEXT UNIQUE,email TEXT UNIQUE,password_hash TEXT,role TEXT,verified_at TEXT,must_change_password INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP,two_factor_secret TEXT)');
+  await pool.query('CREATE TABLE users (id INTEGER PRIMARY KEY,username TEXT UNIQUE,email TEXT UNIQUE,password_hash TEXT,role TEXT,verified_at TEXT,must_change_password INTEGER DEFAULT 0,created_at TEXT DEFAULT CURRENT_TIMESTAMP,two_factor_secret TEXT,is_primary_admin INTEGER NOT NULL DEFAULT 0)');
   await pool.execute('INSERT INTO users (id,username,email,password_hash,role,verified_at) VALUES (1,?,?,?,?,CURRENT_TIMESTAMP)', ['alice', 'alice@example.test', 'hash', 'administrator']);
   await pool.execute('INSERT INTO users (id,username,email,password_hash,role,verified_at) VALUES (2,?,?,?,?,CURRENT_TIMESTAMP)', ['bob', 'bob@example.test', 'hash', 'user']);
+  await pool.query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
+  await pool.query('UPDATE users SET is_primary_admin=1 WHERE id=1');
   await ensureProfileSchema(pool); await ensureProfileSchema(pool);
   const query = async (sql, params = []) => (await pool.execute(sql, params))[0];
   const app = express(); app.use(express.json()); app.use(session({ secret, resave: false, saveUninitialized: false }));
@@ -57,6 +59,7 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);
   let subject = 'google-alice', exchanges = 0, lastToken;
   const queuedMails = [];
+  const revoked = new Set();
   app.get('/test/state', (req, res) => res.json({
     user: req.session.user || null,
     pending: Boolean(req.session.pendingTwoFactor),
@@ -64,7 +67,7 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   }));
   app.post('/test/logout', (req, res) => req.session.destroy(() => res.json({ ok: true })));
   registerProfileRoutes(app, {
-    pool, query, auth, limiter: (req, res, next) => next(), requirePermission: () => (req, res, next) => req.session.user.id === 1 ? next() : res.sendStatus(403), sessionSecret: secret,
+    pool, query, auth, canUser: async (_userId, permission) => !revoked.has(permission), limiter: (req, res, next) => next(), requirePermission: () => (req, res, next) => req.session.user.id === 1 ? next() : res.sendStatus(403), sessionSecret: secret,
     baseUrl: () => 'https://wiki.test', bcrypt: { compare: async value => value === 'correct' }, token: () => (lastToken = crypto.randomBytes(32).toString('hex')),
     userView: row => ({ id: row.id, username: row.username }), publicUserView: async row => ({ id: row.id, username: row.username, email: row.email }), invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, enqueueMail: async (...mail) => { queuedMails.push(mail); },
     emailTemplate: (name, values) => ({ template: name, values, text: Object.values(values).join('\n') }),
@@ -172,4 +175,33 @@ test('profile routes isolate users, mask secrets, persist settings and reject un
   assert.equal((await query('SELECT email FROM users WHERE id=2'))[0].email, 'new-bob@example.test');
   await request('/test/session/2', 'POST');
   assert.equal((await request('/api/profile/email/confirm', 'POST', { token: emailToken })).status, 400);
+  revoked.add('account.connections');
+  assert.equal((await request('/api/profile/connections/google/start', 'POST', { password: 'correct' })).status, 403);
+  revoked.add('account.username');
+  assert.equal((await request('/api/profile', 'PUT', { username: 'bob-new', fullName: '', preferredLanguage: 'en' })).status, 403);
+  assert.equal((await request('/api/profile', 'PUT', { username: 'bob', fullName: 'Bob', preferredLanguage: 'es' })).status, 200);
+
+  await request('/test/session/1', 'POST');
+  const custom = {
+    name: 'Example Identity', clientId: 'example-client', clientSecret: 'example-secret',
+    authorize: 'https://login.example.test/authorize', token: 'https://login.example.test/token',
+    user: 'https://login.example.test/me', scope: 'profile', subjectField: 'id', displayField: 'login',
+    tokenAuth: 'client_secret_basic', create: true,
+  };
+  assert.equal((await request('/api/admin/connections/custom-example', 'PUT', custom)).status, 200);
+  const catalog = await (await request('/api/auth/connections')).json();
+  assert.deepEqual(catalog.connections.find(entry => entry.provider === 'custom-example'), { provider: 'custom-example', name: 'Example Identity' });
+  assert.equal((await request('/api/admin/connections/custom-example', 'PUT', custom)).status, 409);
+  revoked.delete('account.connections');
+  const customStart = new URL((await (await request('/api/profile/connections/custom-example/start', 'POST', { password: 'correct' })).json()).url);
+  assert.equal(customStart.hostname, 'login.example.test');
+  assert.equal(customStart.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(customStart.searchParams.get('redirect_uri'), 'https://wiki.test/auth/oauth/custom-example/callback');
+  subject = 'custom-alice';
+  assert.equal((await request(`/auth/oauth/custom-example/finish?state=${customStart.searchParams.get('state')}&code=valid-code`)).headers.get('location'), '/settings/connections');
+  assert.equal((await request('/api/admin/connections/custom-example', 'PUT', { ...custom, create: false, subjectField: 'otherId' })).status, 409);
+  await request('/test/logout', 'POST'); cookie = '';
+  const customLogin = new URL((await (await request('/api/auth/oauth/custom-example/start', 'POST', {})).json()).url);
+  assert.equal((await request(`/auth/oauth/custom-example/finish?state=${customLogin.searchParams.get('state')}&code=valid-code`)).headers.get('location'), '/two-factor');
+
 });

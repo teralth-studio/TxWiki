@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const multer = require('multer');
 const sharp = require('sharp');
-const { providers, createSecretStore, validateConnection, providerIdentity } = require('./oauth-providers');
+const { providers, createSecretStore, validateConnection, providerIdentity, customProvider, oauthSetting, normalizeCustomProvider } = require('./oauth-providers');
 const { binding } = require('./two-factor');
 const { credentialBinding, persistAuthenticatedSession } = require('./session-security');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -11,8 +11,10 @@ const save = session => new Promise((resolve, reject) => session.save(error => e
 const regenerate = session => new Promise((resolve, reject) => session.regenerate(error => error ? reject(error) : resolve()));
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 
+const { requireAccountPermission } = require('./account-permissions');
+
 function registerProfileRoutes(app, deps) {
-  const { pool, query, auth, limiter, requirePermission, sessionSecret, baseUrl, bcrypt, token, userView, publicUserView, invalidateUserSessions, notifySuccessfulLogin, enqueueMail, emailTemplate, mediaRoot, verifyCaptcha, activeLanguages } = deps;
+  const { pool, query, auth, canUser, limiter, requirePermission, sessionSecret, baseUrl, bcrypt, token, userView, publicUserView, invalidateUserSessions, notifySuccessfulLogin, enqueueMail, emailTemplate, mediaRoot, verifyCaptcha, activeLanguages } = deps;
   const secrets = createSecretStore(sessionSecret);
   const resolveIdentity = deps.resolveIdentity || providerIdentity;
   const wrap = callback => (req, res, next) => Promise.resolve(callback(req, res)).catch(error => {
@@ -38,28 +40,70 @@ function registerProfileRoutes(app, deps) {
   app.use('/api/profile', noStore);
   app.use('/api/admin/connections', noStore);
 
+  const catalog = async () => {
+    const configured = await query('SELECT provider,client_id AS clientId,redirect_uri AS redirectUri FROM oauth_connections ORDER BY provider');
+    const settings = configured.some(row => customProvider(row.provider))
+      ? await query("SELECT setting_key,setting_value FROM settings WHERE setting_key LIKE 'oauth_custom-%'") : [];
+    const byKey = new Map(settings.map(row => [row.setting_key, row.setting_value]));
+    return configured.flatMap(row => {
+      const stored = byKey.get(oauthSetting(row.provider));
+      const config = Object.hasOwn(providers, row.provider) ? providers[row.provider] : (customProvider(row.provider) && stored && JSON.parse(stored));
+      return config ? [{ ...row, name: config.name, ...(customProvider(row.provider) ? { customConfig: config } : {}) }] : [];
+    });
+  };
+  const configFor = async provider => {
+    if (Object.hasOwn(providers, provider)) return providers[provider];
+    if (!customProvider(provider)) return null;
+    const [row] = await query('SELECT setting_value FROM settings WHERE setting_key=?', [oauthSetting(provider)]);
+    return row ? JSON.parse(row.setting_value) : null;
+  };
+  const fingerprint = (connection, config) => digest(JSON.stringify([connection.client_id, connection.secret_ciphertext, connection.redirect_uri, config]));
+  const primary = async req => { const account = await user(req); return Boolean(account?.is_primary_admin); };
   app.get('/api/auth/connections', noStore, wrap(async (req, res) => {
-    res.json({ connections: (await query('SELECT provider FROM oauth_connections ORDER BY provider')).filter(row => Object.hasOwn(providers, row.provider)).map(row => ({ provider: row.provider, name: providers[row.provider].name })) });
+    res.json({ connections: (await catalog()).map(({ provider, name }) => ({ provider, name })) });
   }));
   app.get('/api/admin/connections', auth, requirePermission('connections.manage'), wrap(async (req, res) => {
-    const connections = await query('SELECT provider,client_id AS clientId,redirect_uri AS redirectUri FROM oauth_connections ORDER BY provider');
-    res.json({ connections, providers: Object.entries(providers).map(([provider, config]) => ({ provider, name: config.name, redirectUri: new URL(`/auth/oauth/${provider}/callback`, baseUrl(req)).href })) });
+    const connections = await catalog();
+    const available = [...Object.entries(providers), ...connections.filter(row => row.customConfig).map(row => [row.provider, row.customConfig])];
+    res.json({ connections, customAllowed: await primary(req), providers: available.map(([provider, config]) => ({ provider, name: config.name, redirectUri: new URL(`/auth/oauth/${provider}/callback`, baseUrl(req)).href })) });
   }));
   app.put('/api/admin/connections/:provider', auth, limiter, requirePermission('connections.manage'), wrap(async (req, res) => {
-    const [existing] = await query('SELECT client_id,secret_ciphertext FROM oauth_connections WHERE provider=?', [req.params.provider]);
-    if (existing && req.body.clientId !== existing.client_id && !req.body.clientSecret) throw fail('Enter the Client Secret when changing Client ID.');
-    const input = validateConnection({ ...req.body, provider: req.params.provider }, baseUrl(req), existing?.secret_ciphertext);
-    const encrypted = input.secret ? secrets.encrypt(input.secret) : existing.secret_ciphertext;
-    await query('INSERT INTO oauth_connections (provider,client_id,secret_ciphertext,redirect_uri) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE client_id=VALUES(client_id),secret_ciphertext=VALUES(secret_ciphertext),redirect_uri=VALUES(redirect_uri)', [input.provider, input.clientId, encrypted, input.redirectUri]);
+    const { provider } = req.params;
+    const custom = customProvider(provider);
+    if (custom && !await primary(req)) throw fail('Only the primary administrator can configure custom providers.', 403);
+    const config = custom ? normalizeCustomProvider(req.body) : null;
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [[existing]] = await conn.execute('SELECT client_id,secret_ciphertext FROM oauth_connections WHERE provider=? FOR UPDATE', [provider]);
+      if (custom && req.body.create === true && existing) throw fail('That provider slug is already in use.', 409);
+      if (existing && req.body.clientId !== existing.client_id && !req.body.clientSecret) throw fail('Enter the Client Secret when changing Client ID.');
+      const input = validateConnection({ ...req.body, provider }, baseUrl(req), existing?.secret_ciphertext);
+      if (custom && existing) {
+        const [[stored]] = await conn.execute('SELECT setting_value FROM settings WHERE setting_key=?', [oauthSetting(provider)]);
+        const previous = stored && JSON.parse(stored.setting_value);
+        if (previous && (input.clientId !== existing.client_id || ['authorize','token','user','subjectField'].some(field => previous[field] !== config[field]))) {
+          const [[linked]] = await conn.execute('SELECT user_id FROM oauth_identities WHERE provider=? LIMIT 1', [provider]);
+          if (linked) throw fail('Remove existing account links before changing the provider identity settings.', 409);
+        }
+      }
+      const encrypted = input.secret ? secrets.encrypt(input.secret) : existing.secret_ciphertext;
+      await conn.execute('INSERT INTO oauth_connections (provider,client_id,secret_ciphertext,redirect_uri) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE client_id=VALUES(client_id),secret_ciphertext=VALUES(secret_ciphertext),redirect_uri=VALUES(redirect_uri)', [input.provider, input.clientId, encrypted, input.redirectUri]);
+      if (custom) await conn.execute('INSERT INTO settings (setting_key,setting_value) VALUES (?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)', [oauthSetting(provider), JSON.stringify(config)]);
+      await conn.commit();
+    } catch (error) { await conn.rollback().catch(() => {}); throw error; }
+    finally { conn.release(); }
     res.json({ ok: true });
   }));
   app.delete('/api/admin/connections/:provider', auth, limiter, requirePermission('connections.manage'), wrap(async (req, res) => {
+    if (customProvider(req.params.provider) && !await primary(req)) throw fail('Only the primary administrator can remove custom providers.', 403);
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
       await connection.query('SELECT provider FROM oauth_connections WHERE provider=? FOR UPDATE', [req.params.provider]);
       await connection.execute('DELETE FROM oauth_identities WHERE provider=?', [req.params.provider]);
       await connection.execute('DELETE FROM oauth_connections WHERE provider=?', [req.params.provider]);
+      if (customProvider(req.params.provider)) await connection.execute('DELETE FROM settings WHERE setting_key=?', [oauthSetting(req.params.provider)]);
       await connection.commit();
     } catch (error) { await connection.rollback(); throw error; }
     finally { connection.release(); }
@@ -73,18 +117,26 @@ function registerProfileRoutes(app, deps) {
     const [usernameChange]=await query('SELECT changed_at FROM profile_username_changes WHERE user_id=?',[account.id]);
     profile.usernameChangeAvailableAt=usernameChange?Number(usernameChange.changed_at)+30*86400000:null;
     const linked = await query('SELECT provider,display_name AS displayName FROM oauth_identities WHERE user_id=?', [account.id]);
-    const configured = await query('SELECT provider FROM oauth_connections ORDER BY provider');
-    res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile: { ...profile, loginNotifications: Boolean(profile.loginNotifications) }, connections: configured.filter(row => Object.hasOwn(providers, row.provider)).map(row => ({ provider: row.provider, name: providers[row.provider].name, linked: linked.find(item => item.provider === row.provider) || null })) });
+    const configured = await catalog();
+    res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile: { ...profile, loginNotifications: Boolean(profile.loginNotifications) }, connections: configured.map(row => ({ provider: row.provider, name: row.name, linked: linked.find(item => item.provider === row.provider) || null })) });
   }));
   app.put('/api/profile', auth, limiter, wrap(async (req, res) => {
     const username = String(req.body.username || '').trim(), fullName = String(req.body.fullName || '').trim(), language = String(req.body.preferredLanguage || '');
     if (!/^[\p{L}\p{N}_-]{2,60}$/u.test(username) || !/^[\p{L}\p{M} ]{0,120}$/u.test(fullName) || !(await activeLanguages()).includes(language)) throw fail('Check your username, full name and preferred language.');
+    const [mayChangeUsername, mayChangeFullName] = await Promise.all([
+      canUser(req.session.user.id, 'account.username'), canUser(req.session.user.id, 'account.full_name'),
+    ]);
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
       const [currentUsers]=await conn.execute('SELECT username FROM users WHERE id=? FOR UPDATE',[req.session.user.id]);
       if(!currentUsers[0])throw fail('Account not found.',404);
       const usernameChanged=currentUsers[0].username!==username;
+      if (!mayChangeUsername && usernameChanged) throw fail('Your role does not allow this account change.', 403);
+      if (!mayChangeFullName) {
+        const [[profile]] = await conn.execute('SELECT full_name FROM user_profiles WHERE user_id=? FOR UPDATE', [req.session.user.id]);
+        if ((profile?.full_name || '') !== fullName) throw fail('Your role does not allow this account change.', 403);
+      }
       if(usernameChanged){
         const [changes]=await conn.execute('SELECT changed_at FROM profile_username_changes WHERE user_id=?',[req.session.user.id]);
         if(changes[0]&&Number(changes[0].changed_at)+30*86400000>Date.now())throw fail('You can change your username once every 30 days.',409);
@@ -109,7 +161,7 @@ function registerProfileRoutes(app, deps) {
     res.json({ ok: true });
   }));
   const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 0 } }).single('avatar');
-  app.post('/api/profile/avatar', auth, limiter, (req, res, next) => avatarUpload(req, res, error => {
+  app.post('/api/profile/avatar', auth, limiter, (req, _res, next) => requireAccountPermission(canUser, req.session.user.id, 'avatar').then(() => next(), next), (req, res, next) => avatarUpload(req, res, error => {
     if (error) return res.status(400).json({ error: 'Choose one JPEG or PNG image, up to 2 MB.' });
     next();
   }), wrap(async (req, res) => {
@@ -138,6 +190,7 @@ function registerProfileRoutes(app, deps) {
     res.json({ avatar: '' });
   }));
   app.post('/api/profile/email', auth, limiter, wrap(async (req, res) => {
+    await requireAccountPermission(canUser, req.session.user.id, 'email');
     const account = await user(req); await passwordCheck(req, account);
     const email = String(req.body.email || '').trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email === account.email.toLowerCase()) throw fail('Enter a different valid email address.');
@@ -165,6 +218,7 @@ function registerProfileRoutes(app, deps) {
     res.json({ ok: true });
   }));
   app.post('/api/profile/email/confirm', auth, limiter, wrap(async (req, res) => {
+    await requireAccountPermission(canUser, req.session.user.id, 'email');
     const raw = String(req.body.token || '');
     if (!raw || raw.length > 200) throw fail('The confirmation link has expired or is invalid.');
     const conn = await pool.getConnection();
@@ -185,9 +239,11 @@ function registerProfileRoutes(app, deps) {
 
   const start = mode => wrap(async (req, res) => {
     const provider = req.params.provider;
-    if (!Object.hasOwn(providers, provider)) throw fail('Connection unavailable.', 404);
+    const config = await configFor(provider);
+    if (!config) throw fail('Connection unavailable.', 404);
     let accountBinding = null;
     if (mode === 'link') {
+      await requireAccountPermission(canUser, req.session.user.id, 'connections');
       const account = await user(req);
       await passwordCheck(req, account);
       if (!account.verified_at || account.must_change_password) throw fail('Complete account verification before linking.', 403);
@@ -201,11 +257,11 @@ function registerProfileRoutes(app, deps) {
     const [connection] = await query('SELECT * FROM oauth_connections WHERE provider=?', [provider]);
     if (!connection) throw fail('Connection unavailable.', 404);
     const state = crypto.randomBytes(32).toString('base64url'), verifier = crypto.randomBytes(32).toString('base64url');
-    req.session.oauthPending = { provider, state, verifier, mode, userId: req.session.user?.id || null, accountBinding, rememberMe, fingerprint: digest(connection.client_id + connection.secret_ciphertext + connection.redirect_uri), expires: Date.now() + 600000 };
+    req.session.oauthPending = { provider, state, verifier, mode, userId: req.session.user?.id || null, accountBinding, rememberMe, fingerprint: fingerprint(connection, config), expires: Date.now() + 600000 };
     await save(req.session);
-    const url = new URL(providers[provider].authorize);
-    for (const [key, value] of Object.entries({ client_id: connection.client_id, redirect_uri: connection.redirect_uri, response_type: 'code', scope: providers[provider].scope, state })) url.searchParams.set(key, value);
-    if (providers[provider].pkce) {
+    const url = new URL(config.authorize);
+    for (const [key, value] of Object.entries({ client_id: connection.client_id, redirect_uri: connection.redirect_uri, response_type: 'code', scope: config.scope, state })) url.searchParams.set(key, value);
+    if (config.pkce) {
       url.searchParams.set('code_challenge', crypto.createHash('sha256').update(verifier).digest('base64url'));
       url.searchParams.set('code_challenge_method', 'S256');
     }
@@ -214,7 +270,7 @@ function registerProfileRoutes(app, deps) {
   app.post('/api/profile/connections/:provider/start', auth, limiter, start('link'));
   app.post('/api/auth/oauth/:provider/start', limiter, start('login'));
   app.get('/auth/oauth/:provider/callback', noStore, (req, res) => {
-    if (!Object.hasOwn(providers, req.params.provider)) return res.sendStatus(404);
+    if (!Object.hasOwn(providers, req.params.provider) && !customProvider(req.params.provider)) return res.sendStatus(404);
     // Load a same-origin document before completion so Strict session cookies remain protected.
     res.set('Referrer-Policy', 'no-referrer').type('html').send(require('./public-frontend').wikiDocument());
   });
@@ -227,24 +283,37 @@ function registerProfileRoutes(app, deps) {
     if (!pending || pending.expires < Date.now() || pending.provider !== req.params.provider || !state || Buffer.byteLength(state) !== Buffer.byteLength(pending.state) || !crypto.timingSafeEqual(Buffer.from(state), Buffer.from(pending.state)) || !code || code.length > 4096 || req.query.error)
       return res.redirect(303, '/login?notice=oauth-failed');
     const [connection] = await query('SELECT * FROM oauth_connections WHERE provider=?', [pending.provider]);
-    if (!connection || pending.fingerprint !== digest(connection.client_id + connection.secret_ciphertext + connection.redirect_uri)) return res.redirect(303, '/login?notice=oauth-failed');
+    const config = await configFor(pending.provider);
+    if (!config || !connection || pending.fingerprint !== fingerprint(connection, config)) return res.redirect(303, '/login?notice=oauth-failed');
     let identity;
-    try { identity = await resolveIdentity(pending.provider, connection, code, pending.verifier, secrets.decrypt(connection.secret_ciphertext)); }
+    try { identity = await resolveIdentity(pending.provider, customProvider(pending.provider) ? { ...connection, customConfig: config } : connection, code, pending.verifier, secrets.decrypt(connection.secret_ciphertext)); }
     catch { return res.redirect(303, pending.mode === 'link' ? '/settings/connections?notice=oauth-failed' : '/login?notice=oauth-failed'); }
     if (pending.mode === 'link') {
       if (!req.session.user || req.session.user.id !== pending.userId) return res.redirect(303, '/login?notice=oauth-failed');
+      await requireAccountPermission(canUser, req.session.user.id, 'connections');
       const account = await user(req);
       if (!account?.verified_at || account.must_change_password || pending.accountBinding !== binding(account)) throw fail('Your account security changed. Start again.', 403);
       const conn = await pool.getConnection();
       try {
         await conn.beginTransaction();
-        const [current] = await conn.execute('SELECT secret_ciphertext FROM oauth_connections WHERE provider=? FOR UPDATE', [pending.provider]);
-        if (!current[0] || current[0].secret_ciphertext !== connection.secret_ciphertext) throw fail('Connection configuration changed. Start again.');
+        const [[current]] = await conn.execute('SELECT * FROM oauth_connections WHERE provider=? FOR UPDATE', [pending.provider]);
+        const [[stored]] = customProvider(pending.provider)
+          ? await conn.execute('SELECT setting_value FROM settings WHERE setting_key=?', [oauthSetting(pending.provider)])
+          : [[]];
+        const latest = customProvider(pending.provider) ? stored && JSON.parse(stored.setting_value) : config;
+        if (!current || !latest || fingerprint(current, latest) !== pending.fingerprint) throw fail('Connection configuration changed. Start again.');
         await conn.execute('INSERT INTO oauth_identities (provider,subject,user_id,display_name) VALUES (?,?,?,?)', [pending.provider, identity.subject, account.id, identity.displayName]);
         await conn.commit();
       } catch (error) { await conn.rollback(); if (error.code === 'ER_DUP_ENTRY' || String(error.code).startsWith('SQLITE_CONSTRAINT')) return res.redirect(303, '/settings/connections?notice=oauth-failed'); throw error; }
       finally { conn.release(); }
       return res.redirect(303, '/settings/connections');
+    }
+    if (customProvider(pending.provider)) {
+      const [[current], latest] = await Promise.all([
+        query('SELECT * FROM oauth_connections WHERE provider=?', [pending.provider]), configFor(pending.provider),
+      ]);
+      if (!current || !latest || fingerprint(current, latest) !== pending.fingerprint)
+        return res.redirect(303, '/login?notice=oauth-failed');
     }
     const [account] = await query('SELECT u.* FROM users u JOIN oauth_identities i ON i.user_id=u.id WHERE i.provider=? AND i.subject=?', [pending.provider, identity.subject]);
     if (!account || !account.verified_at || account.must_change_password) return res.redirect(303, '/login?notice=oauth-unlinked');

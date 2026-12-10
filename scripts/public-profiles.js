@@ -146,7 +146,9 @@ function sanitizeBiography(value, userId) {
     nestingLimit: 20,
   });
 }
-function registerPublicProfileRoutes(app, { pool, query, auth, limiter, uploadsRoot = path.resolve(__dirname, '../uploads') }) {
+const { requireAccountPermission } = require('./account-permissions');
+
+function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter, uploadsRoot = path.resolve(__dirname, '../uploads') }) {
   let imageJobs=0;
   const ensure = (id) => query("INSERT IGNORE INTO public_profiles (user_id,biography) VALUES (?,'')", [id]);
   const wrap = (callback) => async (req, res, next) => {
@@ -299,12 +301,18 @@ function registerPublicProfileRoutes(app, { pool, query, auth, limiter, uploadsR
       if (!['nobody', 'everyone', 'following'].includes(body.feed_policy))
         throw fail('Choose who can post on your feed.');
       const bio = sanitizeBiography(body.biography, req.session.user.id);
+      const canEditBio = await canUser(req.session.user.id, 'account.biography');
       await ensure(req.session.user.id);
+      if (!canEditBio) {
+        const [current] = await query('SELECT biography FROM public_profiles WHERE user_id=?', [req.session.user.id]);
+        if (bio !== sanitizeBiography(current?.biography, req.session.user.id))
+          throw fail('Your role does not allow this account change.', 403);
+      }
       await query(
-        `UPDATE public_profiles SET is_public=?,biography=?,${flags.map((key) => key + '=?').join(',')},feed_policy=? WHERE user_id=?`,
+        `UPDATE public_profiles SET is_public=?,${canEditBio ? 'biography=?,' : ''}${flags.map((key) => key + '=?').join(',')},feed_policy=? WHERE user_id=?`,
         [
           Number(body.is_public),
-          bio,
+          ...(canEditBio ? [bio] : []),
           ...flags.map((key) => Number(body[key])),
           body.feed_policy,
           req.session.user.id,
@@ -330,6 +338,9 @@ function registerPublicProfileRoutes(app, { pool, query, auth, limiter, uploadsR
       '/api/profile/public/' + kind,
       auth,
       limiter,
+      (req, _res, next) => kind === 'images'
+        ? requireAccountPermission(canUser, req.session.user.id, 'biography').then(() => next(), next)
+        : next(),
       imageUpload,
       wrap(async (req, res) => {
         await verified(req);

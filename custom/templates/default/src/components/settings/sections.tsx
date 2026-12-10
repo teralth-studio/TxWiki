@@ -4,7 +4,7 @@ import { AlertCircle, Check, Download, Eye, EyeOff, ExternalLink, Fingerprint, I
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDate, usePrefs, useT } from "@/lib/prefs";
-import { LANGS, type Lang } from "@/lib/i18n";
+import { type Lang } from "@/lib/i18n";
 import { useSite, type Provider } from "@/data/site";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, localImage, safeLink, text } from "@/lib/api";
@@ -12,7 +12,7 @@ import { registerPasskey } from "@/lib/webauthn";
 import { CaptchaWidget, useCaptcha } from "@/components/auth/captcha";
 import { toUser } from "@/data/users";
 import { CopyButton, EmptyState, PasswordDialog, PasswordField, Pill, RoleBadge, Spinner, TextField, UserAvatar } from "@/components/common/ui";
-import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
+import { ProviderIcon } from "@/components/common/icons";
 import { CodeInput, PasswordRules, passwordValid } from "@/components/auth/screens";
 import { BioEditor } from "@/components/editor/bio-editor";
 import { Button } from "@/components/ui/button";
@@ -82,13 +82,14 @@ function useMe() {
 export function SummarySection() {
   const { t, lang } = usePrefs();
   const me = useMe();
+  const { enabledLanguages } = useSite(lang);
   const { data } = useAccount();
   const rows: [string, ReactNode][] = [
     [t("Usuario"), <span key="u" className="font-mono text-[0.9em]">@{me.username}</span>],
     [t("Nombre"), me.name],
     [t("Correo electrónico"), me.email],
     [t("Miembro desde"), formatDate(me.joined, lang)],
-    [t("Idioma"), LANGS.find((l) => l.code === lang)?.name],
+    [t("Idioma"), enabledLanguages.find(l => l.code === lang)?.name],
     [t("Autenticación"), <span key="a" className="flex flex-wrap gap-1.5"><Pill tone="success"><ShieldCheck className="size-3" aria-hidden />{t(data?.user["twoFactorEnabled"] ? "2FA activa" : "Desactivada")}</Pill><Pill>{t("Contraseña")}</Pill>{data?.connections.filter(entry => entry.linked).map(entry => <Pill key={entry.provider}>{entry.name}</Pill>)}</span>],
   ];
   return (
@@ -111,13 +112,21 @@ export function SummarySection() {
 }
 
 /* ---------- /settings/settings ---------- */
+function useAccountPermission(key: string) {
+  return usePrefs().me?.permissions?.includes("account." + key) ?? true;
+}
+
 export function AccountSection() {
   const { t, lang, setLang, refreshSession } = usePrefs();
   const me = useMe();
   const client = useQueryClient();
-  const { languages } = useSite(lang);
+  const { enabledLanguages } = useSite(lang);
   const account = useAccount().data!;
-  const preferred = LANGS.find(item => item.code === account.profile.preferredLanguage)?.code || lang;
+  const preferred = enabledLanguages.find(item => item.code === account.profile.preferredLanguage)?.code || lang;
+  const canUploadAvatar = useAccountPermission("avatar");
+  const canChangeUsername = useAccountPermission("username");
+  const canChangeName = useAccountPermission("full_name");
+  const canChangeEmail = useAccountPermission("email");
   const cooldown = Number(account.profile.usernameChangeAvailableAt);
   const locked = cooldown > Date.now();
   const saver = useSaver();
@@ -171,21 +180,21 @@ export function AccountSection() {
           {photoPreview}
           <div className="space-y-1.5">
             <div className="flex flex-wrap gap-2">
-              <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) setPhoto(file); }} /></label></Button>
+              {canUploadAvatar ? <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) setPhoto(file); }} /></label></Button> : null}
               <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" onClick={() => setPhoto(null)} disabled={photo === null}><Trash2 aria-hidden />{t("Quitar")}</Button>
             </div>
             <p className="text-xs text-muted-foreground">{t("JPG o PNG, mínimo 256 × 256 px.")}</p>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField label={t("Usuario")} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} disabled={locked} error={err}
+          <TextField label={t("Usuario")} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} disabled={locked || !canChangeUsername} error={err}
             hint={locked ? `${t("Cambiaste tu usuario hace poco. Podrás cambiarlo de nuevo el")} ${formatDate(new Date(cooldown).toISOString(), lang)}.` : t("Solo puedes cambiarlo una vez cada 30 días.")} />
-          <TextField label={t("Nombre completo")} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <TextField label={t("Nombre completo")} value={f.name} disabled={!canChangeName} onChange={(e) => setF({ ...f, name: e.target.value })} />
           <div className="space-y-1.5">
             <Label htmlFor="set-lang">{t("Idioma")}</Label>
             <Select value={f.lang} onValueChange={(v) => setF({ ...f, lang: v as Lang })}>
               <SelectTrigger id="set-lang" className="bg-card"><SelectValue /></SelectTrigger>
-              <SelectContent>{LANGS.filter(item => languages.includes(item.code) || item.code === preferred).map((l) => <SelectItem key={l.code} value={l.code}>{l.name}</SelectItem>)}</SelectContent>
+              <SelectContent>{enabledLanguages.map((l) => <SelectItem key={l.code} value={l.code}>{l.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
         </div>
@@ -193,7 +202,7 @@ export function AccountSection() {
 
       <Block title={t("Correo electrónico")} desc={t("Para cambiarlo confirmaremos tu contraseña y la nueva dirección.")}>
         <p className="text-sm">{t("Correo actual")}: <strong className="break-all">{me.email}</strong></p>
-        {pending ? (
+        {!canChangeEmail ? null : pending ? (
           <div role="status" className="flex items-start gap-2.5 rounded-md border border-info/35 bg-info-soft px-3 py-2.5 text-sm text-info">
             <MailCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
             <div className="min-w-0 space-y-1"><p>{t("Hemos enviado un enlace de confirmación a")} <strong className="break-all">{pending}</strong>. {t("El cambio se aplicará cuando lo abras.")}</p></div>
@@ -225,6 +234,7 @@ export function PublicSection() {
   return <PublicForm settings={query.data.settings} />;
 }
 function PublicForm({ settings }: { settings: PublicSettings }) {
+  const canEditBiography = useAccountPermission("biography");
   const t = useT();
   const me = useMe();
   const saver = useSaver();
@@ -289,7 +299,7 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
 
         <div className="space-y-2">
           <p className="text-sm font-medium">{t("Biografía")}</p>
-          <BioEditor key={resetKey} initial={f.bio} onChange={(html) => upd({ bio: html })} disabled={saver.busy} />
+          <BioEditor key={resetKey} initial={f.bio} onChange={(html) => upd({ bio: html })} disabled={saver.busy || !canEditBiography} />
           <p className="text-xs text-muted-foreground">{t("Se publica con los mismos estilos que los artículos.")}</p>
         </div>
 
@@ -323,10 +333,11 @@ export function NotificationsSection() {
 
 /* ---------- /settings/connections ---------- */
 export function ConnectionsSection() {
+  const canLink = useAccountPermission("connections");
   const t = useT();
   const client = useQueryClient();
   const providers = useAccount().data?.connections || [];
-  const [ask, setAsk] = useState<{ id: string; link: boolean } | null>(null);
+  const [ask, setAsk] = useState<{ id: string; name: string; link: boolean } | null>(null);
   return (
     <Block title={t("Conexiones")} desc={t("Vincula proveedores externos para iniciar sesión con ellos.")}>
       {providers.length === 0 ? (
@@ -335,7 +346,7 @@ export function ConnectionsSection() {
         <ul className="grid gap-3">
           {providers.map(({ provider: p, linked, name }) => {
             const identity = linked?.displayName;
-            const as = identity && p !== "google" ? "@" + identity.replace(/^@/, "") : identity;
+            const as = identity && (p === "discord" || p === "github") ? "@" + identity.replace(/^@/, "") : identity;
             const [linkedPrefix, linkedSuffix] = t("Conectado como {name}").split("{name}");
             return (
               <li key={p} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 rounded-md border p-3.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -344,7 +355,7 @@ export function ConnectionsSection() {
                   <p className="flex flex-wrap items-center gap-2 font-medium">{name}{linked ? <Pill tone="success"><Check className="size-3" aria-hidden />{t("Conectado")}</Pill> : <Pill>{t("Disponible")}</Pill>}</p>
                   <p className="text-sm text-muted-foreground">{as ? <>{linkedPrefix}<strong className="font-semibold">{as}</strong>{linkedSuffix}</> : t("Sin vincular")}</p>
                 </div>
-                <Button type="button" size="sm" variant={linked ? "outline" : "default"} className={cn("col-span-2 sm:col-span-1", linked && "text-danger hover:text-danger")} onClick={() => setAsk({ id: p, link: !linked })}>
+                <Button type="button" size="sm" variant={linked ? "outline" : "default"} className={cn("col-span-2 sm:col-span-1", linked && "text-danger hover:text-danger")} disabled={!linked && !canLink} onClick={() => setAsk({ id: p, name, link: !linked })}>
                   {linked ? t("Desvincular") : <><Plug aria-hidden />{t("Vincular")}</>}
                 </Button>
               </li>
@@ -353,7 +364,7 @@ export function ConnectionsSection() {
         </ul>
       )}
       <PasswordDialog open={ask !== null} onOpenChange={(o) => !o && setAsk(null)} destructive={ask ? !ask.link : false}
-        title={ask?.link ? `${t("Vincular")} ${PROVIDER_NAME[ask.id] ?? ""}` : `${t("Desvincular")} ${PROVIDER_NAME[ask?.id ?? ""] ?? ""}`}
+        title={ask?.link ? `${t("Vincular")} ${ask.name}` : `${t("Desvincular")} ${ask?.name ?? ""}`}
         description={ask?.link ? t("Confirma tu contraseña para vincular esta cuenta.") : t("Ya no podrás iniciar sesión con esta cuenta.")}
         confirmLabel={ask?.link ? t("Vincular") : t("Desvincular")}
         onConfirm={async password => {
@@ -378,6 +389,8 @@ export function ConnectionsSection() {
 type Passkey = { id: string; name: string; created_at: string; last_used_at?: string };
 
 export function SecuritySection() {
+  const canEnableTwoFactor = useAccountPermission("two_factor");
+  const canAddPasskey = useAccountPermission("passkeys");
   const { t, lang, refreshSession } = usePrefs();
   const account = useAccount();
   const client = useQueryClient();
@@ -439,7 +452,7 @@ export function SecuritySection() {
 
       <Block title={t("Verificación en dos pasos (2FA)")} desc={t("Añade un código de tu aplicación de autenticación al iniciar sesión.")}>
         <p className="flex flex-wrap items-center gap-2 text-sm">{t("Estado")}: {tfa === "on" ? <Pill tone="success"><ShieldCheck className="size-3" aria-hidden />{t("Activa")}</Pill> : tfa === "setup" ? <Pill tone="warning">{t("Configuración pendiente")}</Pill> : <Pill>{t("Desactivada")}</Pill>}</p>
-        {tfa === "off" ? <Button type="button" size="sm" disabled={saver.busy} onClick={start}><ShieldCheck aria-hidden />{t("Activar 2FA")}</Button> : null}
+        {tfa === "off" ? <Button type="button" size="sm" disabled={saver.busy || !canEnableTwoFactor} onClick={start}><ShieldCheck aria-hidden />{t("Activar 2FA")}</Button> : null}
         {tfa === "setup" ? (
           <div className="mx-auto flex max-w-sm flex-col items-center gap-4 rounded-md border p-5 text-center">
             {setup?.qr.startsWith("data:image/png;base64,") ? <img src={setup.qr} alt={t("Código QR")} className="size-40 rounded-md border bg-card p-2" /> : null}
@@ -500,7 +513,7 @@ export function SecuritySection() {
             ))}
           </ul>
         )}
-        <Button type="button" size="sm" variant="outline" disabled={unsupported} onClick={() => { setKeyName(""); setNaming(true); }}><KeyRound aria-hidden />{t("Añadir llave de acceso")}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={unsupported || !canAddPasskey} onClick={() => { setKeyName(""); setNaming(true); }}><KeyRound aria-hidden />{t("Añadir llave de acceso")}</Button>
         <p className="flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2.5 text-sm text-muted-foreground"><Info className="mt-0.5 size-4 shrink-0" aria-hidden />{t("Con 2FA activa, la contraseña y el acceso con proveedores externos piden un código. Una llave de acceso válida completa el inicio de sesión sin pedir un segundo código.")}</p>
       </Block>
 

@@ -383,6 +383,63 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
   });
 }
 
+test('Add connection configures both built-in and custom OAuth2 providers', async ({ page }) => {
+  const providers = ['google', 'discord', 'github'].map((provider, i) => ({
+    provider, name: ['Google', 'Discord', 'GitHub'][i],
+    redirectUri: 'https://wiki.test/auth/oauth/' + provider + '/callback',
+  }));
+  let connections = [], customAllowed = true, submitted;
+  await page.route('**/api/admin/connections', route => route.fulfill({ json: { providers, connections, customAllowed } }));
+  await page.route('**/api/admin/connections/custom-example', route => {
+    submitted = route.request().postDataJSON();
+    const { name, clientId, redirectUri, authorize, token, user, scope, subjectField, displayField, tokenAuth } = submitted;
+    providers.push({ provider: 'custom-example', name, redirectUri });
+    connections = [{ provider: 'custom-example', clientId, redirectUri,
+      customConfig: { name, authorize, token, user, scope, subjectField, displayField, tokenAuth } }];
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto(origin + '/admin/connections');
+  const add = page.getByRole('button', { name: 'Add connection', exact: true });
+  await expect(page.getByRole('button', { name: 'Add OAuth2 provider' })).toHaveCount(0);
+  await add.click();
+  const dropdown = page.locator('#connectionProvider');
+  await expect(dropdown.locator('option')).toHaveText(['Google', 'Discord', 'GitHub', 'Custom (OAuth2)']);
+  await expect(page.locator('#customSlug')).toBeHidden();
+  await dropdown.selectOption('discord');
+  await expect(page.locator('#connectionRedirect')).toHaveValue(providers[1].redirectUri);
+  await dropdown.selectOption('custom');
+  await page.locator('#customSlug').fill('example');
+  await page.locator('#customName').fill('Example Identity');
+  await page.locator('#connectionClient').fill('test-client');
+  await page.locator('#connectionSecret').fill('test-credential');
+  await page.locator('#customAuthorize').fill('https://identity.example.test/authorize');
+  await page.locator('#customToken').fill('https://identity.example.test/token');
+  await page.locator('#customUser').fill('https://identity.example.test/user');
+  const redirectUri = 'https://wiki.test/auth/oauth/custom-example/callback';
+  await expect(page.locator('#connectionRedirect')).toHaveValue(redirectUri);
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect.poll(() => submitted).toMatchObject({ name: 'Example Identity', clientId: 'test-client', redirectUri, create: true });
+  await expect(dropdown).toHaveCount(0);
+  await page.locator('[data-edit-connection="custom-example"]').click();
+  await expect(dropdown).toHaveValue('custom');
+  await expect(page.locator('#customSlug')).toHaveValue('example');
+  await expect(page.locator('#customSlug')).not.toBeEditable();
+  await expect(page.locator('#connectionSecret')).toHaveValue('');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  connections = providers;
+  await page.reload();
+  await add.click();
+  await expect(dropdown.locator('option')).toHaveText(['Custom (OAuth2)']);
+  await expect(page.locator('#customSlug')).toBeVisible();
+
+  customAllowed = false;
+  connections = [];
+  await page.reload();
+  await add.click();
+  await expect(dropdown.locator('option')).toHaveText(['Google', 'Discord', 'GitHub']);
+});
+
 test('admin connections render masked configuration and login lists configured providers', async ({ page }) => {
   await delaySweetAlertDidOpen(page);
   await page.route('**/api/config', route => route.fulfill({ json: {

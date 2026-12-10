@@ -459,6 +459,15 @@ kbd.tx-kbd {
 .tx-prose [data-published] :is(details, [data-countdown]) { border: 1px solid var(--border); border-radius: var(--radius); padding: .65rem .85rem; }
 .tx-prose [data-published] summary { cursor: pointer; font-weight: 600; }
 .tx-prose [data-published] [data-diagram] { overflow: auto; }
+.tx-prose [data-published] [data-diagram] svg { display: block; height: auto; margin-inline: auto; }
+.tx-prose [data-published] [data-diagram="mermaid"] :is(.node rect, .node polygon, .node circle, .node ellipse, .cluster rect) { fill: var(--card); stroke: var(--border-strong); }
+.tx-prose [data-published] [data-diagram="mermaid"] :is(.flowchart-link, .messageLine0, .messageLine1, .actor-line, .transition) { fill: none; stroke: var(--muted-foreground); }
+.tx-prose [data-published] [data-diagram="mermaid"] :is(text, tspan) { fill: var(--foreground); }
+.tx-prose [data-published] [data-diagram="mermaid"] marker path { fill: var(--muted-foreground); stroke: var(--muted-foreground); }
+.tx-prose [data-published] [data-diagram="plantuml"] :is(text, tspan) { fill: var(--foreground); }
+.tx-prose [data-published] [data-diagram="plantuml"] :is([stroke="black" i], [stroke="#000" i], [stroke="#000000" i], [stroke="#181818" i]) { stroke: var(--muted-foreground); }
+.tx-prose [data-published] [data-diagram="plantuml"] :is(path, polygon)[fill="#181818" i] { fill: var(--muted-foreground); }
+.tx-prose [data-published] [data-diagram="plantuml"] :is([fill="white" i], [fill="#fff" i], [fill="#ffffff" i], [fill="#f1f1f1" i]) { fill: var(--card); }
 .tx-prose .tx-published-copy { display: block; margin-inline-start: auto; border: 1px solid var(--border); border-radius: var(--radius); padding: .3rem .65rem; color: var(--muted-foreground); font-size: .8rem; }
 .tx-prose .tx-published-copy:hover { color: var(--foreground); background: var(--accent); }
 

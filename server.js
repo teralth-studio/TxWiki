@@ -47,6 +47,7 @@ const { normalizeSiteOptions, normalizeSupportUrl } = require('./scripts/site-se
 const { HEADER_LINK_LIMIT, normalizeHeaderLink, normalizeHeaderLinks } = require('./scripts/header-links');
 const { migrateSitePermissions } = require('./scripts/role-permissions');
 const { createAdminAuditMiddleware } = require('./scripts/admin-audit-log');
+const { accountPermissionKeys, roleGrants, storeRoleGrants } = require('./scripts/account-permissions');
 const { ensureBackgroundJobHistory } = require('./scripts/background-job-history');
 const { capturePageRevision } = require('./scripts/page-revisions');
 const { publicationInput, publicPage, ensurePublicationSchema, registerPublicationRoutes } = require('./scripts/page-publication');
@@ -998,6 +999,7 @@ const userView = (u) =>
     twoFactorEnabled: !!u.two_factor_secret,
   };
 const rolePermissionsDefault = [
+  ...accountPermissionKeys,
   'captcha.configure',
   'admin.view',
   'connections.manage',
@@ -1037,7 +1039,7 @@ async function permissionsFor(user) {
   if (!user) return [];
   if (user.is_primary_admin || user.role === 'administrator') return [...rolePermissionsDefault];
   const [row] = await query('SELECT permissions FROM roles WHERE role_key=?', [user.role]);
-  return row ? json(row.permissions) : [];
+  return roleGrants(user.role, row?.permissions);
 }
 async function canUser(userId, permission) {
   const [row] = await query(
@@ -1045,7 +1047,7 @@ async function canUser(userId, permission) {
     [userId],
   );
   const required = Array.isArray(permission) ? permission : [permission],
-    granted = row?.permissions ? json(row.permissions) : [];
+    granted = row ? roleGrants(row.role, row.permissions) : [];
   return !!row && required.some(key => row.is_primary_admin || row.role === 'administrator' || granted.includes(key));
 }
 const requirePermission = (permission) => (req, res, next) => {
@@ -1075,9 +1077,7 @@ async function publicUserView(user) {
   const permissions =
     user.is_primary_admin || user.role === 'administrator'
       ? [...rolePermissionsDefault]
-      : Array.isArray(role?.permissions)
-        ? role.permissions
-        : json(role?.permissions) || [];
+      : roleGrants(user.role, role?.permissions);
   return {
     ...userView(user),
     preferredLanguage: profile?.preferred_language || null,
@@ -1095,7 +1095,7 @@ async function getRoleCatalog() {
   return roles.map((role) =>
     role.roleKey === 'administrator'
       ? { ...role, permissions: [...rolePermissionsDefault], isSystem: true }
-      : role,
+      : { ...role, permissions: roleGrants(role.roleKey, role.permissions) },
   );
 }
 const languageKeys = async () => {
@@ -1368,10 +1368,10 @@ function safeJobErrorCode(error) {
   const code = String(error?.code || 'JOB_FAILED');
   return /^[A-Z][A-Z0-9_]{1,99}$/.test(code) ? code : 'JOB_FAILED';
 }
-async function updateJobHistory(id, status, errorCode = null) {
+async function updateJobHistory(id, status, attempts, errorCode = null) {
   await pool.execute(
-    'UPDATE background_job_history SET status=?,error_code=?,updated_at=UTC_TIMESTAMP() WHERE id=?',
-    [status, status === 'error' ? safeJobErrorCode({ code: errorCode }) : null, id],
+    'UPDATE background_job_history SET status=?,attempts=?,error_code=?,updated_at=UTC_TIMESTAMP() WHERE id=? AND attempts<=?',
+    [status, attempts, status === 'error' ? safeJobErrorCode({ code: errorCode }) : null, id, attempts],
   );
 }
 async function enqueueJob(type, payload = null, dedupeKey = null, executor = pool) {
@@ -1391,7 +1391,15 @@ async function enqueueJob(type, payload = null, dedupeKey = null, executor = poo
 }
 async function enqueueMail(to, subject, body, executor = pool) {
   if (!mailer) throw new Error('SMTP no está configurado.');
-  const content = typeof body === 'string' ? { text: body } : body;
+  let content = typeof body === 'string' ? { text: body } : body;
+  if (content?.template) {
+    const { key, renderMessage } = require('./scripts/email-message-settings');
+    const [rows] = await executor.execute('SELECT setting_value FROM settings WHERE setting_key=?', [key(content.template)]);
+    if (rows[0]) {
+      content = renderMessage(JSON.parse(rows[0].setting_value), content.values, htmlToPlainText);
+      subject = content.subject;
+    }
+  }
   if (
     !content ||
     typeof content.text !== 'string' ||
@@ -1431,8 +1439,8 @@ const emailTemplate = (name, values) => {
       : value;
   });
   return containsHtml
-    ? { html: rendered, text: htmlToPlainText(rendered) }
-    : { text: rendered };
+    ? { html: rendered, text: htmlToPlainText(rendered), template: name.slice(0, -5), values }
+    : { text: rendered, template: name.slice(0, -5), values };
 };
 async function notifySecurityChange(user, template, subject, req, extraValues = {}) {
   if (!mailer) {
@@ -1905,7 +1913,10 @@ async function pumpBackgroundJobs() {
     }
     job = claimedJob;
     if (!job) throw new Error('CLAIMED_JOB_NOT_FOUND');
-    await updateJobHistory(job.id, 'running').catch((error) =>
+    if (Number(job.attempts) > 3) {
+      throw Object.assign(new Error('Job lease expired after the final attempt.'), { code: 'JOB_LEASE_EXPIRED' });
+    }
+    await updateJobHistory(job.id, 'running', Number(job.attempts)).catch((error) =>
       console.error('Could not record job start:', error.code || error.name || 'Error'),
     );
     leaseTimer = setInterval(
@@ -1935,34 +1946,35 @@ async function pumpBackgroundJobs() {
       const result = await createBackup();
       console.log(`Backup creado exitosamente: ${result.name}`);
     } else throw new Error('JOB_TYPE_UNSUPPORTED');
-    await pool.execute(
+    const [completion] = await pool.execute(
       "UPDATE background_jobs SET status='done',payload=NULL,locked_until=NULL,lock_token=NULL,last_error=NULL,completed_at=UTC_TIMESTAMP() WHERE id=? AND lock_token=?",
       [job.id, lockToken],
     );
-    await updateJobHistory(job.id, 'success').catch((error) =>
+    if (completion.affectedRows) await updateJobHistory(job.id, 'success', Number(job.attempts)).catch((error) =>
       console.error('Could not record job completion:', error.code || error.name || 'Error'),
     );
   } catch (error) {
     if (job) {
       const attempts = Number(job.attempts) || 1,
-        terminal = attempts >= 5,
+        terminal = attempts >= 3,
         delaySeconds = Math.min(3600, 30 * 2 ** Math.max(0, attempts - 1));
-      await pool
+      const [reschedule = {}] = await pool
         .execute(
-          'UPDATE background_jobs SET status=?,payload=IF(?,NULL,payload),available_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND),locked_until=NULL,lock_token=NULL,last_error=? WHERE id=? AND lock_token=?',
+          'UPDATE background_jobs SET status=?,attempts=?,available_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND),locked_until=NULL,lock_token=NULL,last_error=? WHERE id=? AND lock_token=?',
           [
             terminal ? 'failed' : 'queued',
-            terminal,
+            Math.min(attempts, 3),
             delaySeconds,
             String(error.code || error.name || 'JOB_FAILED').slice(0, 120),
             job.id,
             lockToken,
           ],
         )
-        .catch((updateError) =>
-          console.error('Could not reschedule a job:', updateError.code || updateError.name || 'Error'),
-        );
-      await updateJobHistory(job.id, terminal ? 'error' : 'queued', terminal ? error.code : null).catch((updateError) =>
+        .catch((updateError) => {
+          console.error('Could not reschedule a job:', updateError.code || updateError.name || 'Error');
+          return [];
+        });
+      if (reschedule.affectedRows) await updateJobHistory(job.id, terminal ? 'error' : 'queued', Math.min(attempts, 3), terminal ? error.code : null).catch((updateError) =>
         console.error('Could not record job failure:', updateError.code || updateError.name || 'Error'),
       );
       console.error(
@@ -2672,16 +2684,16 @@ require('./scripts/auth/account-routes').registerAccountRoutes(app, {
   query, restoreExpiredTemporaryPassword, session, token, twoFactorBinding, userView, validEmailAddress, verifyCaptcha,
 });
 registerTwoFactorRoutes(app, {
-  pool, query, auth, limiter: twoFactorLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
+  pool, query, auth, canUser, limiter: twoFactorLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
   token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange,
 });
 require('./scripts/auth/passkeys').registerPasskeyRoutes(app, {
-  pool, query, auth, limiter: twoFactorLimiter, authLimiter: loginLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
+  pool, query, auth, canUser, limiter: twoFactorLimiter, authLimiter: loginLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
   token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange, verifyCaptcha,
 });
-require('./scripts/public-profiles').registerPublicProfileRoutes(app, { pool, query, auth, limiter: loginLimiter });
+require('./scripts/public-profiles').registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter: loginLimiter });
 require('./scripts/profile-routes').registerProfileRoutes(app, {
-  pool, query, auth, limiter: loginLimiter, requirePermission,
+  pool, query, auth, canUser, limiter: loginLimiter, requirePermission,
   sessionSecret: process.env.SESSION_SECRET, baseUrl, bcrypt, token, userView, publicUserView,
   invalidateUserSessions, notifySuccessfulLogin, enqueueMail, emailTemplate, verifyCaptcha,
   mediaRoot: path.join(__dirname, 'uploads', 'avatars'), activeLanguages: activeHeaderLanguages,
@@ -3447,6 +3459,7 @@ app.post(
   },
 );
 const rolePermissionKeys = [
+  ...accountPermissionKeys,
   'connections.manage',
   'captcha.configure',
   'admin.view',
@@ -3723,8 +3736,15 @@ app.get('/api/admin/jobs', auth, requirePermission('logs.view'), async (req, res
       totalPages = Math.max(1, Math.ceil(total / 10)),
       page = Math.min(pageNumber, totalPages),
       offset = (page - 1) * 10,
+      retryKey = activeDatabaseType === 'sqlite' ? "'retry-job:' || background_job_history.id" : "CONCAT('retry-job:', background_job_history.id)",
       jobs = await query(
-        `SELECT id,status,category,action,CASE WHEN status='error' THEN error_code ELSE NULL END AS errorCode,DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%sZ') AS createdAt FROM background_job_history WHERE ${where} ORDER BY created_at DESC,id DESC LIMIT 10 OFFSET ?`,
+        `SELECT id,status,category,action,CASE WHEN status='error' THEN error_code ELSE NULL END AS errorCode,attempts,
+          CASE WHEN status='error'
+            AND EXISTS (SELECT 1 FROM background_jobs WHERE id=background_job_history.id AND status='failed' AND (job_type='backup' OR payload IS NOT NULL))
+            AND NOT EXISTS (SELECT 1 FROM background_jobs AS retry WHERE retry.dedupe_key=${retryKey})
+          THEN 1 ELSE 0 END AS retryable,
+          DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%sZ') AS createdAt
+          FROM background_job_history WHERE ${where} ORDER BY created_at DESC,id DESC LIMIT 10 OFFSET ?`,
         [...params, offset],
       );
     res.set('Cache-Control', 'private, no-store').json({ jobs, page, total, totalPages, timeZone: backupTimeZone });
@@ -3732,6 +3752,33 @@ app.get('/api/admin/jobs', auth, requirePermission('logs.view'), async (req, res
     next(error);
   }
 });
+app.post('/api/admin/jobs/:id/retry', auth, loginLimiter, requirePermission('logs.view'), requirePermission(['smtp.configure', 'backups.schedule']), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) return res.sendStatus(400);
+    const allowed = new Set();
+    for (const [type, permission] of [['mail', 'smtp.configure'], ['backup', 'backups.schedule']])
+      if (await canUser(req.session.user.id, permission)) allowed.add(type);
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [rows] = await conn.execute("SELECT job_type,payload FROM background_jobs WHERE id=? AND status='failed' FOR UPDATE", [id]);
+      const original = rows[0];
+      if (!original) { await conn.rollback(); return res.sendStatus(409); }
+      if (!allowed.has(original.job_type)) { await conn.rollback(); return res.sendStatus(403); }
+      if (original.job_type === 'mail' && !original.payload) { await conn.rollback(); return res.sendStatus(409); }
+      const payload = original.payload ? decryptJobPayload(original.payload) : null;
+      const queued = await enqueueJob(original.job_type, payload, 'retry-job:' + id, conn);
+      await conn.commit();
+      return res.status(queued ? 202 : 409).json({ ok: queued });
+    } catch (error) { await conn.rollback().catch(() => {}); throw error; }
+    finally { conn.release(); }
+  } catch (error) { next(error); }
+});
+require('./scripts/email-message-settings').registerEmailMessageSettings(app, {
+  auth, authorize: primaryAdminOnly, limiter: loginLimiter, query, directory: path.join(__dirname, 'emails'),
+});
+
 app.put('/api/admin/roles', auth, requirePermission('roles.manage'), async (req, res, next) => {
   let conn;
   try {
@@ -3753,9 +3800,10 @@ app.put('/api/admin/roles', auth, requirePermission('roles.manage'), async (req,
         !role.name.trim() ||
         role.name.trim().length > 80 ||
         !/^#[0-9a-fA-F]{6}$/.test(role.color) ||
-        !['administrator', 'user'].includes(role.roleKey) && (!Array.isArray(role.permissions) ||
-        role.permissions.some((permission) => !rolePermissionKeys.includes(permission)) ||
-        new Set(role.permissions).size !== role.permissions.length)
+        (role.roleKey !== 'administrator' && (role.roleKey !== 'user' || role.permissions !== undefined) &&
+          (!Array.isArray(role.permissions) ||
+            role.permissions.some(permission => !(role.roleKey === 'user' ? accountPermissionKeys : rolePermissionKeys).includes(permission)) ||
+            new Set(role.permissions).size !== role.permissions.length))
       )
         return res.status(400).json({ error: 'Revisa el nombre, color y permisos de cada rol.' });
     }
@@ -3769,11 +3817,9 @@ app.put('/api/admin/roles', auth, requirePermission('roles.manage'), async (req,
     const actorPermissions =
       actor?.is_primary_admin || actor?.role === 'administrator'
         ? rolePermissionsDefault
-        : actor?.permissions
-          ? json(actor.permissions)
-          : [];
+        : actor ? roleGrants(actor.role, actor.permissions) : [];
     if (
-      submitted.some((role) => role.permissions.some((permission) => !actorPermissions.includes(permission)))
+      roles.some(role => role.roleKey !== 'administrator' && role.permissions?.some(permission => !actorPermissions.includes(permission)))
     )
       return res.status(403).json({ error: 'No puedes conceder permisos que no tienes.' });
     conn = await pool.getConnection();
@@ -3782,7 +3828,13 @@ app.put('/api/admin/roles', auth, requirePermission('roles.manage'), async (req,
     const known = new Map(existingRows.map((row) => [row.role_key, row]));
     const activeKeys = new Set(['administrator', 'user']);
     for (const base of roles.filter(role => activeKeys.has(role.roleKey))) {
-      await conn.execute('UPDATE roles SET name=?,color=? WHERE role_key=? AND is_system=TRUE', [base.name.trim(), base.color, base.roleKey]);
+      if (base.roleKey === 'user' && base.permissions !== undefined) {
+        await conn.execute('UPDATE roles SET name=?,color=?,permissions=? WHERE role_key=? AND is_system=TRUE',
+          [base.name.trim(), base.color, storeRoleGrants(base.permissions), base.roleKey]);
+      } else {
+        await conn.execute('UPDATE roles SET name=?,color=? WHERE role_key=? AND is_system=TRUE',
+          [base.name.trim(), base.color, base.roleKey]);
+      }
     }
     for (const item of submitted) {
       let roleKey = String(item.roleKey || '').trim();
@@ -3798,7 +3850,7 @@ app.put('/api/admin/roles', auth, requirePermission('roles.manage'), async (req,
       activeKeys.add(roleKey);
       await conn.execute(
         'INSERT INTO roles (role_key,name,color,permissions,is_system) VALUES (?,?,?,?,FALSE) ON DUPLICATE KEY UPDATE name=VALUES(name),color=VALUES(color),permissions=VALUES(permissions)',
-        [roleKey, item.name.trim(), item.color, JSON.stringify(item.permissions)],
+        [roleKey, item.name.trim(), item.color, storeRoleGrants(item.permissions)],
       );
     }
     for (const [roleKey, meta] of known) {
@@ -3819,6 +3871,7 @@ app.put('/api/admin/roles', auth, requirePermission('roles.manage'), async (req,
     conn?.release();
   }
 });
+
 app.get('/api/admin/smtp', auth, primaryAdminOnly, async (req, res, next) => {
   try {
     res.json({
@@ -3875,12 +3928,12 @@ app.post('/api/admin/smtp/test', auth, primaryAdminOnly, async (req, res, next) 
       transport = buildMailer(nextConfig);
     if (!transport) return res.status(400).json({ error: 'Los datos SMTP están incompletos.' });
     await transport.verify();
-    await transport.sendMail({
-      from,
-      to: testEmail,
-      subject: 'Teralth Wiki SMTP test',
-      text: 'This is a test message confirming that Teralth Wiki can send email with this SMTP configuration.',
-    });
+    const { storedMessage, renderMessage, smtpTestText } = require('./scripts/email-message-settings');
+    const template = await storedMessage(query, 'smtp_test');
+    const content = template
+      ? renderMessage(template, { test_email: testEmail }, htmlToPlainText)
+      : { subject: 'Teralth Wiki SMTP test', text: smtpTestText };
+    await transport.sendMail({ from, to: testEmail, ...content });
     const proof = crypto.randomBytes(32).toString('base64url'),
       proofData = {
         signature: smtpSignature({ ...nextConfig, testEmail }),
@@ -4136,10 +4189,8 @@ app.patch('/api/admin/users/:id/role', auth, requirePermission('users.role'), as
     const actorPermissions =
         actor?.is_primary_admin || actor?.role === 'administrator'
           ? rolePermissionsDefault
-          : actor?.permissions
-            ? json(actor.permissions)
-            : [],
-      targetPermissions = json(role.permissions);
+          : actor ? roleGrants(actor.role, actor.permissions) : [],
+      targetPermissions = role.role_key === 'administrator' ? rolePermissionsDefault : roleGrants(role.role_key, role.permissions);
     if (targetPermissions.some((permission) => !actorPermissions.includes(permission)))
       return res.status(403).json({ error: 'No puedes asignar un rol con permisos superiores a los tuyos.' });
     const [result] = await pool.execute('UPDATE users SET role=? WHERE id=? AND verified_at IS NOT NULL', [

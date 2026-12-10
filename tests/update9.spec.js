@@ -293,12 +293,37 @@ test('space dialogs keep localized names and validate shared slugs', async ({pag
   })).toBeLessThan(12);
 });
 
+test('SMTP message editor saves inline and returns to the list', async ({ page }) => {
+  let message = { id: 'register', subject: 'Confirm your account', html: '<p>Hello {{username}}</p>' };
+  await page.route('**/api/admin/smtp', route => route.fulfill({ json: { smtp: { enabled: false } } }));
+  await page.route('**/api/admin/smtp/messages', route => route.fulfill({ json: { messages: [message] } }));
+  await page.route('**/api/admin/smtp/messages/register', async route => {
+    if (route.request().method() === 'PUT') {
+      message = { ...message, ...route.request().postDataJSON() };
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ json: { ...message, variables: [{ name: 'username', description: 'Username' }] } });
+  });
+  await page.goto(origin + '/admin/smtp');
+  const edit = page.getByRole('button', { name: 'Edit', exact: true });
+  await edit.click();
+  await expect(page.getByRole('heading', { name: 'Edit email message' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(edit).toBeVisible();
+  await edit.click();
+  await page.getByLabel('Email subject').fill('Confirm your email');
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(page.getByText('Confirm your email', { exact: true })).toBeVisible();
+  expect(message.subject).toBe('Confirm your email');
+});
+
 test('SMTP can be disabled without configuration and backup retention accepts zero',async({page})=>{
   let smtpSaved, backupSaved;
   await page.route('**/api/admin/smtp',route=>{
     if(route.request().method()==='PUT')smtpSaved=route.request().postDataJSON();
     return route.fulfill({json:{smtp:{enabled:smtpSaved?.enabled!==false,host:'smtp.example.test',port:587,user:'sender',from:'wiki@example.test',secure:false}}});
   });
+  await page.route('**/api/admin/smtp/messages', route => route.fulfill({ json: { messages: [] } }));
   await page.route('**/api/admin/backups',route=>route.fulfill({json:{backups:[],permissions:{schedule:true},retention:5,cron:'0 2 * * *',timeZone:'UTC'}}));
   await page.route('**/api/admin/backups/schedule',route=>{
     backupSaved=route.request().postDataJSON();return route.fulfill({json:{ok:true}});

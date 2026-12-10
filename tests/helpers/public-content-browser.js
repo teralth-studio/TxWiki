@@ -24,7 +24,11 @@ async function open(page,width,theme){
  const body = page.locator('[data-published]');
  await expect(body.getByRole('tab', { name: 'Windows' })).toBeVisible();
  await expect(body.locator('.katex')).toBeVisible();
- await expect(body.locator('[data-diagram=mermaid] svg')).toBeVisible();
+ const mermaid = body.locator('[data-diagram=mermaid] svg');
+ await expect(mermaid).toBeVisible();
+ await expect(mermaid.locator('text').first()).toBeVisible();
+ await expect(mermaid.locator('.node rect').first()).not.toHaveCSS('stroke', 'none');
+ await expect(mermaid.locator('.flowchart-link').first()).not.toHaveCSS('stroke', 'none');
  await expect(body.locator('.wiki-page-embed')).toContainText('Public excerpt only.');
  await body.locator('iframe').evaluate(frame => frame.loading = 'eager');
  await expect(body.frameLocator('iframe').getByRole('heading', { name: 'Video', exact: true })).toBeVisible();

@@ -38,7 +38,9 @@ function createTwoFactor(secretKey) {
   return { encrypt, decrypt, totp, verify };
 }
 
-function registerTwoFactorRoutes(app, { pool, query, auth, limiter, bcrypt, sessionSecret, token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange }) {
+const { requireAccountPermission } = require('../account-permissions');
+
+function registerTwoFactorRoutes(app, { pool, query, auth, canUser, limiter, bcrypt, sessionSecret, token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange }) {
   const security = createTwoFactor(sessionSecret);
   const requirePending = (req, res, next) => {
     if (!req.session.pendingTwoFactor) return res.status(401).json({ error: 'Inicia sesión para continuar.' });
@@ -49,6 +51,7 @@ function registerTwoFactorRoutes(app, { pool, query, auth, limiter, bcrypt, sess
 
   app.post('/api/auth/two-factor/setup', auth, limiter, noCache, async (req, res, next) => {
     try {
+      await requireAccountPermission(canUser, req.session.user.id, 'two_factor');
       const [user] = await query('SELECT email,verified_at,two_factor_secret FROM users WHERE id=?', [req.session.user.id]);
       if (!user || !user.verified_at) return res.status(403).json({ error: 'Primero debes verificar tu cuenta.' });
       if (user.two_factor_secret) return res.status(400).json({ error: '2FA ya está activado.' });
@@ -63,6 +66,7 @@ function registerTwoFactorRoutes(app, { pool, query, auth, limiter, bcrypt, sess
   app.post('/api/auth/two-factor/activate', auth, limiter, noCache, async (req, res, next) => {
     let conn, transaction = false;
     try {
+      await requireAccountPermission(canUser, req.session.user.id, 'two_factor');
       const setup = req.session.twoFactorSetup;
       if (!setup || !Number.isSafeInteger(setup.expires) || setup.expires <= Date.now()) {
         delete req.session.twoFactorSetup;

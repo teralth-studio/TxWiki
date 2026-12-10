@@ -58,7 +58,7 @@ const source = fs.readFileSync(require.resolve('../../server.js'), 'utf8').repla
 test('checking any permission uses one database read and sees later role revocations', async () => {
   let count = 0, granted = ['pages.delete'];
   const start = source.indexOf('async function canUser('), end = source.indexOf('\nconst requirePermission', start);
-  const context = { json: JSON.parse, query: async () => { count++; return [{ role: 'editor', is_primary_admin: false, permissions: JSON.stringify(granted) }]; } };
+  const context = { roleGrants: require('../../scripts/account-permissions').roleGrants, query: async () => { count++; return [{ role: 'editor', is_primary_admin: false, permissions: JSON.stringify(granted) }]; } };
   vm.runInNewContext(source.slice(start, end), context);
   assert.equal(await context.canUser(1, ['pages.create_edit', 'pages.delete']), true);
   assert.equal(count, 1);
