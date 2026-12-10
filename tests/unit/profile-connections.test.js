@@ -55,17 +55,19 @@ for (const decodedSettings of [false, true]) test(
   await pool.query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
   await pool.query('UPDATE users SET is_primary_admin=1 WHERE id=1');
   await ensureProfileSchema(pool); await ensureProfileSchema(pool);
-  const decodeSettings = (sql, rows) => decodedSettings && /^SELECT .+ FROM settings WHERE setting_key/.test(sql)
-    ? rows.map(row => ({ ...row, setting_value: JSON.parse(row.setting_value) }))
+  const decodeSettings = rows => decodedSettings && Array.isArray(rows)
+    ? rows.map(row => typeof row.setting_value === 'string'
+      ? { ...row, setting_value: JSON.parse(row.setting_value) }
+      : row)
     : rows;
-  const query = async (sql, params = []) => decodeSettings(sql, (await pool.execute(sql, params))[0]);
+  const query = async (sql, params = []) => decodeSettings((await pool.execute(sql, params))[0]);
   const getConnection = pool.getConnection.bind(pool);
   pool.getConnection = async () => {
     const conn = await getConnection();
     const execute = conn.execute.bind(conn);
     conn.execute = async (sql, params) => {
       const [rows, fields] = await execute(sql, params);
-      return [decodeSettings(sql, rows), fields];
+      return [decodeSettings(rows), fields];
     };
     return conn;
   };
