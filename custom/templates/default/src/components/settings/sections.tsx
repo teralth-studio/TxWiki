@@ -396,6 +396,45 @@ export function ConnectionsSection() {
   );
 }
 
+export function PasswordSection() {
+  const { t, refreshSession } = usePrefs();
+  const client = useQueryClient();
+  const saver = useSaver();
+  const [pw, setPw] = useState({ cur: "", next: "", again: "" });
+  const [pwErr, setPwErr] = useState<Record<string, string>>({});
+  const captcha = useCaptcha();
+  const [attempt, setAttempt] = useState(0);
+  const savePw = () => {
+    const n: Record<string, string> = {};
+    if (!pw.cur) n["cur"] = t("Escribe tu contraseña actual.");
+    if (!passwordValid(pw.next)) n["next"] = t("La contraseña no cumple los requisitos.");
+    if (pw.next !== pw.again || !pw.again) n["again"] = t("Las contraseñas no coinciden.");
+    setPwErr(n);
+    if (Object.keys(n).length) return;
+    void saver.save(async () => {
+      try {
+        await api("/api/auth/password", { method: "POST", body: { password: pw.next, currentPassword: pw.cur, captchaToken: await captcha.getToken("change") } });
+        setPw({ cur: "", next: "", again: "" });
+        await refreshSession();
+        await client.invalidateQueries({ queryKey: ["profile-account"] });
+      } finally { setAttempt(count => count + 1); }
+    }, t("Contraseña actualizada."));
+  };
+  const pwDirty = !!(pw.cur || pw.next || pw.again);
+
+  return (
+    <Block title={t("Contraseña")} desc={t("Usa una contraseña larga que no repitas en otros sitios.")} footer={<SaveBar dirty={pwDirty} busy={saver.busy} label={t("Cambiar contraseña")} onCancel={() => { setPw({ cur: "", next: "", again: "" }); setPwErr({}); }} onSave={savePw} />}>
+      <div className="max-w-sm space-y-4">
+        <PasswordField label={t("Contraseña actual")} value={pw.cur} onChange={(e) => setPw({ ...pw, cur: e.target.value })} error={pwErr["cur"]} autoComplete="current-password" />
+        <PasswordField label={t("Nueva contraseña")} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} error={pwErr["next"]} autoComplete="new-password" />
+        <PasswordRules value={pw.next} />
+        <PasswordField label={t("Confirmar contraseña")} value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} error={pwErr["again"]} autoComplete="new-password" />
+        <CaptchaWidget captcha={captcha} attempt={attempt} />
+      </div>
+    </Block>
+  );
+}
+
 /* ---------- /settings/security ---------- */
 type Passkey = { id: string; name: string; created_at: string; last_used_at?: string };
 
@@ -406,11 +445,6 @@ export function SecuritySection() {
   const account = useAccount();
   const client = useQueryClient();
   const saver = useSaver();
-  // password
-  const [pw, setPw] = useState({ cur: "", next: "", again: "" });
-  const [pwErr, setPwErr] = useState<Record<string, string>>({});
-  const captcha = useCaptcha();
-  const [attempt, setAttempt] = useState(0);
   const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
   const tfa = account.data?.user["twoFactorEnabled"] ? "on" : setup ? "setup" : "off";
   const [code, setCode] = useState("");
@@ -432,35 +466,8 @@ export function SecuritySection() {
     setSetup(await api("/api/auth/two-factor/setup", { method: "POST" }));
     setCode("");
   }, t("Escanea el código con tu aplicación de autenticación o introduce la clave manualmente."));
-  const savePw = () => {
-    const n: Record<string, string> = {};
-    if (!pw.cur) n["cur"] = t("Escribe tu contraseña actual.");
-    if (!passwordValid(pw.next)) n["next"] = t("La contraseña no cumple los requisitos.");
-    if (pw.next !== pw.again || !pw.again) n["again"] = t("Las contraseñas no coinciden.");
-    setPwErr(n);
-    if (Object.keys(n).length) return;
-    void saver.save(async () => {
-      try {
-        await api("/api/auth/password", { method: "POST", body: { password: pw.next, currentPassword: pw.cur, captchaToken: await captcha.getToken("change") } });
-        setPw({ cur: "", next: "", again: "" });
-        await refresh();
-      } finally { setAttempt(count => count + 1); }
-    }, t("Contraseña actualizada."));
-  };
-  const pwDirty = !!(pw.cur || pw.next || pw.again);
-
   return (
     <>
-      <Block title={t("Contraseña")} desc={t("Usa una contraseña larga que no repitas en otros sitios.")} footer={<SaveBar dirty={pwDirty} busy={saver.busy} label={t("Cambiar contraseña")} onCancel={() => { setPw({ cur: "", next: "", again: "" }); setPwErr({}); }} onSave={savePw} />}>
-        <div className="max-w-sm space-y-4">
-          <PasswordField label={t("Contraseña actual")} value={pw.cur} onChange={(e) => setPw({ ...pw, cur: e.target.value })} error={pwErr["cur"]} autoComplete="current-password" />
-          <PasswordField label={t("Nueva contraseña")} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} error={pwErr["next"]} autoComplete="new-password" />
-          <PasswordRules value={pw.next} />
-          <PasswordField label={t("Confirmar contraseña")} value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} error={pwErr["again"]} autoComplete="new-password" />
-          <CaptchaWidget captcha={captcha} attempt={attempt} />
-        </div>
-      </Block>
-
       <Block title={t("Verificación en dos pasos (2FA)")} desc={t("Añade un código de tu aplicación de autenticación al iniciar sesión.")}>
         <p className="flex flex-wrap items-center gap-2 text-sm">{t("Estado")}: {tfa === "on" ? <Pill tone="success"><ShieldCheck className="size-3" aria-hidden />{t("Activa")}</Pill> : tfa === "setup" ? <Pill tone="warning">{t("Configuración pendiente")}</Pill> : <Pill>{t("Desactivada")}</Pill>}</p>
         {tfa === "off" ? <Button type="button" size="sm" disabled={saver.busy || !canEnableTwoFactor} onClick={start}><ShieldCheck aria-hidden />{t("Activar 2FA")}</Button> : null}

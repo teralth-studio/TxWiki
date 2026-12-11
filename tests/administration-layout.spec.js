@@ -134,8 +134,24 @@ for (const width of [390, 768, 1440]) {
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       expect((await changed).postDataJSON().fullName).toBe('Updated Name');
       await page.goto(origin + '/settings/security');
-      await expect(page.getByRole('region', { name: 'Password', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Password', exact: true })).toHaveCount(0);
       await expect(page.getByRole('region', { name: 'Passkeys', exact: true })).toBeVisible();
+      const passwordTab = page.getByRole('link', { name: 'Password', exact: true });
+      await expect(passwordTab.locator('i.fa-solid.fa-key')).toHaveCount(1);
+      await passwordTab.click();
+      await expect(page).toHaveURL(/\/settings\/password$/);
+      await expect(passwordTab).toHaveAttribute('aria-current', 'page');
+      const passwordSection = page.getByRole('region', { name: 'Password', exact: true });
+      await expect(passwordSection).toContainText("Use a long password that you don't reuse on other sites.");
+      await expect(page.getByRole('region', { name: 'Passkeys', exact: true })).toHaveCount(0);
+      await passwordSection.getByLabel('Current password', { exact: true }).fill('Old-password123!');
+      await passwordSection.getByLabel('New password', { exact: true }).fill('Updated-password123!');
+      await passwordSection.getByLabel('Confirm password', { exact: true }).fill('Updated-password123!');
+      await page.route('**/api/auth/password', route => route.fulfill({ json: { ok: true } }));
+      const submission = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/auth/password'));
+      await passwordSection.getByRole('button', { name: 'Change password' }).click();
+      expect((await submission).postDataJSON()).toMatchObject({ currentPassword: 'Old-password123!', password: 'Updated-password123!' });
+      await expect(passwordSection.getByLabel('Current password', { exact: true })).toHaveValue('');
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 });
   }

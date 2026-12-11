@@ -1,1 +1,0 @@
-import{nn as e}from"./ui-Ou82wowS.js";import{u as t}from"./index-CGP8UH-d.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`404`});export{r as notFoundComponent};

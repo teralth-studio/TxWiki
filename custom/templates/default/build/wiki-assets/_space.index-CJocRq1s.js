@@ -1,0 +1,1 @@
+import{nn as e}from"./ui-Ou82wowS.js";import{t}from"./page-CkDPE0ez.js";import{l as n}from"./index-CHFmU80L.js";var r=e(),i=()=>(0,r.jsx)(t,{segment:n.useParams().space});export{i as component};

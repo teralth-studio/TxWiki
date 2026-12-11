@@ -27,7 +27,12 @@ const NAV = [
   { section: "notifications", label: "Notificaciones", icon: Bell },
   { section: "connections", label: "Conexiones", icon: Link2 },
   { section: "security", label: "Seguridad", icon: Lock },
+  { section: "password", label: "Contraseña", icon: PasswordIcon },
 ];
+
+function PasswordIcon({ className }: { className?: string }) {
+  return <i className={`fa-solid fa-key ${className ?? ""}`} aria-hidden="true" />;
+}
 
 function SettingsLayout() {
   const { t, me } = usePrefs();
@@ -40,6 +45,7 @@ function SignedSettings() {
   return (
     <AppFrame>
       <PlainMain>
+        <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css" precedence="default" />
         <p className="tx-label">{t("Cuenta")}</p>
         <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">{t("Ajustes de la cuenta")}</h1>
         <div className="mt-6 grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">

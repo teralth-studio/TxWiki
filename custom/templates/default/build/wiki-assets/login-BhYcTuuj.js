@@ -1,0 +1,1 @@
+import{i as e}from"./screens-C_FPAPMg.js";var t=e;export{t as component};
