@@ -23,7 +23,10 @@ test('profile avatars are gated at direct media delivery', async () => {
   assert.deepEqual(await profileAvatarAccess({ filename: '/media/branding.webp', viewerId: undefined, query: async () => [] }), { managed: false, allowed: true, public: true });
 });
 test('public profiles enforce privacy, feed rules, ownership, pagination, replies, uploads and activity',async t=>{
-  const fixture=await startPublicProfileServer();t.after(fixture.close);
+  const notifications = [];
+  const fixture=await startPublicProfileServer({
+    notifyFeedActivity: async ({ owner, actor, isReply, message }) => notifications.push([owner.user_id, actor.id, isReply, message]),
+  });t.after(fixture.close);
   let cookie='',csrf='';
   const request=async(url,method='GET',body,headers={})=>{
     const multipart=body instanceof FormData;
@@ -55,9 +58,18 @@ test('public profiles enforce privacy, feed rules, ownership, pagination, replie
   const [baseUser]=await fixture.query('SELECT password_hash FROM users WHERE id=1');await fixture.query('INSERT INTO users (id,email,username,password_hash,verified_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)',[3,'user3@example.test',fixture.usernames[2]+'third',baseUser.password_hash]);
   await login(3);assert.equal((await request('/api/users/1/feed/'+post,'DELETE')).status,403);
   await login(1);await request('/api/users/2/follow','DELETE',{});await login(2);assert.equal((await request('/api/users/1/feed','POST',{body:'Permission revoked'})).status,403);await login(1);await request('/api/users/2/follow','POST',{});
+  await login(2);
+  assert.equal((await request('/api/users/1/feed','POST',{body:'Invalid reply',parentId:0})).status,404);
+  const readerReply = await request('/api/users/1/feed','POST',{body:'  Reader reply  ',parentId:post});
+  assert.equal(readerReply.status,201);
+  const threads = await (await request('/api/users/1/feed')).json();
+  assert.equal(threads.total,1);
+  assert.equal(threads.posts[0].replies[0].body,'Reader reply');
+  assert.deepEqual(notifications, [[1,2,false,'<script>untrusted text</script>'],[1,2,true,'Reader reply']]);
   await login(1);res=await request('/api/users/1/feed','POST',{body:'Owner reply',parentId:post});assert.equal(res.status,201);const reply=(await res.json()).id;
   assert.equal((await request('/api/users/2/feed','POST',{body:'cross-profile',parentId:post})).status,404);
   assert.equal((await request('/api/users/1/feed','POST',{body:'deep reply',parentId:reply})).status,404);
+  assert.equal(notifications.length,2);
   for(let i=0;i<11;i++)assert.equal((await request('/api/users/1/feed','POST',{body:'Post '+i})).status,201);
   assert.equal((await(await request('/api/users/1/feed?page=2')).json()).posts.length,2);
   assert.equal((await request('/api/users/1/feed?page=1%20UNION')).status,400);

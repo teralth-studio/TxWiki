@@ -47,7 +47,12 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   app.post('/fixture/session/:id', async (req, res) => { const [user] = await query('SELECT * FROM users WHERE id=?', [req.params.id]); req.session.user = userView(user); req.session.csrfToken = token(); res.json({ csrfToken: req.session.csrfToken }); });
   app.get('/fixture/state', (req, res) => res.json({ user: req.session.user || null, pendingTwoFactor: !!req.session.pendingTwoFactor, credentialBinding: req.session.credentialBinding, twoFactorBinding: req.session.twoFactorBinding, passkeyId: req.session.passkeyId, sessionID: req.sessionID }));
   app.post('/fixture/logout', (req, res) => req.session.destroy(() => res.json({ ok: true })));
-  app.get('/api/auth/me', (req, res) => { req.session.csrfToken ||= token(); res.json({ user: req.session.user || null, csrfToken: req.session.csrfToken }); });
+  app.get('/api/auth/me', async (req, res) => {
+    req.session.csrfToken ||= token();
+    const user = req.session.user;
+    const [preferences] = user ? await query('SELECT time_zone FROM user_profiles WHERE user_id=?', [user.id]) : [];
+    res.json({ user: user ? { ...user, timeZone: preferences?.time_zone ?? null } : null, csrfToken: req.session.csrfToken });
+  });
   const noop = (req, res, next) => next();
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);
   const deps = { canUser: async () => true, pool, query, auth, limiter: noop, bcrypt, uploadsRoot: path.join(directory, 'uploads'), sessionSecret: 'fixture secret for passkey handles', token, userView, invalidateUserSessions: async () => {}, notifySuccessfulLogin: () => {}, notifySecurityChange: async (...args) => { securityNotifications.push(args); }, origin: () => origin, ...(verification ? { verification } : {}) };

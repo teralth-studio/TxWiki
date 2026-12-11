@@ -47,7 +47,8 @@ function useSaver() {
 }
 type Profile = {
   user: Record<string, unknown>;
-  profile: { fullName?: string; avatar?: string; preferredLanguage?: string; loginNotifications?: boolean; usernameChangeAvailableAt?: number };
+  profile: { fullName?: string; avatar?: string; preferredLanguage?: string; timeZone?: string | null; loginNotifications?: boolean; usernameChangeAvailableAt?: number };
+  timeZones?: string[];
   connections: { provider: Provider; name: string; linked: { displayName: string } | null }[];
 };
 export function useAccount() {
@@ -80,7 +81,7 @@ function useMe() {
 
 /* ---------- /settings/summary ---------- */
 export function SummarySection() {
-  const { t, lang } = usePrefs();
+  const { t, lang, timeZone } = usePrefs();
   const me = useMe();
   const { enabledLanguages } = useSite(lang);
   const { data } = useAccount();
@@ -88,7 +89,7 @@ export function SummarySection() {
     [t("Usuario"), <span key="u" className="font-mono text-[0.9em]">@{me.username}</span>],
     [t("Nombre"), me.name],
     [t("Correo electrónico"), me.email],
-    [t("Miembro desde"), formatDate(me.joined, lang)],
+    [t("Miembro desde"), formatDate(me.joined, lang, false, timeZone)],
     [t("Idioma"), enabledLanguages.find(l => l.code === lang)?.name],
     [t("Autenticación"), <span key="a" className="flex flex-wrap gap-1.5"><Pill tone="success"><ShieldCheck className="size-3" aria-hidden />{t(data?.user["twoFactorEnabled"] ? "2FA activa" : "Desactivada")}</Pill><Pill>{t("Contraseña")}</Pill>{data?.connections.filter(entry => entry.linked).map(entry => <Pill key={entry.provider}>{entry.name}</Pill>)}</span>],
   ];
@@ -117,10 +118,10 @@ function useAccountPermission(key: string) {
 }
 
 export function AccountSection() {
-  const { t, lang, setLang, refreshSession } = usePrefs();
+  const { t, lang, setLang, refreshSession, timeZone } = usePrefs();
   const me = useMe();
   const client = useQueryClient();
-  const { enabledLanguages } = useSite(lang);
+  const { enabledLanguages, timezone: siteTimeZone } = useSite(lang);
   const account = useAccount().data!;
   const preferred = enabledLanguages.find(item => item.code === account.profile.preferredLanguage)?.code || lang;
   const canUploadAvatar = useAccountPermission("avatar");
@@ -131,10 +132,12 @@ export function AccountSection() {
   const locked = cooldown > Date.now();
   const saver = useSaver();
   const [photo, setPhoto] = useState<File | null | undefined>();
-  const [f, setF] = useState({ username: me.username, name: account.profile.fullName || "", lang: preferred });
+  const [f, setF] = useState({ username: me.username, name: account.profile.fullName || "", lang: preferred, zone: account.profile.timeZone || "" });
   const [err, setErr] = useState<string | undefined>();
-  const dirty = photo !== undefined || f.username !== me.username || f.name !== (account.profile.fullName || "") || f.lang !== preferred;
-  const reset = () => { setPhoto(undefined); setF({ username: me.username, name: account.profile.fullName || "", lang: preferred }); setErr(undefined); };
+  const profileChanged = f.username !== me.username || f.name !== (account.profile.fullName || "") ||
+    f.lang !== preferred || f.zone !== (account.profile.timeZone || "");
+  const dirty = photo !== undefined || profileChanged;
+  const reset = () => { setPhoto(undefined); setF({ username: me.username, name: account.profile.fullName || "", lang: preferred, zone: account.profile.timeZone || "" }); setErr(undefined); };
 
   const [email, setEmail] = useState("");
   const [emailErr, setEmailErr] = useState<string | undefined>();
@@ -158,13 +161,13 @@ export function AccountSection() {
 
   return (
     <>
-      <Block title={t("Perfil de la cuenta")} desc={t("Foto, nombre de usuario, nombre e idioma.")}
+      <Block title={t("Perfil de la cuenta")} desc={t("Foto, nombre de usuario, nombre, idioma y zona horaria.")}
         footer={<SaveBar dirty={dirty} busy={saver.busy} onCancel={reset} onSave={() => {
-          if (f.username.trim().length < 3) return setErr(t("Usa al menos 3 caracteres."));
+          if (f.username !== me.username && f.username.trim().length < 3) return setErr(t("Usa al menos 3 caracteres."));
           setErr(undefined);
           void saver.save(async () => {
-            if (f.username !== me.username || f.name !== (account.profile.fullName || "") || f.lang !== preferred)
-              await api("/api/profile", { method: "PUT", body: { username: f.username, fullName: f.name, preferredLanguage: f.lang } });
+            if (profileChanged)
+              await api("/api/profile", { method: "PUT", body: { username: f.username, fullName: f.name, preferredLanguage: f.lang, timeZone: f.zone || null } });
             if (photo !== undefined) {
               const body = new FormData();
               if (photo) body.append("avatar", photo);
@@ -188,7 +191,7 @@ export function AccountSection() {
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label={t("Usuario")} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} disabled={locked || !canChangeUsername} error={err}
-            hint={locked ? `${t("Cambiaste tu usuario hace poco. Podrás cambiarlo de nuevo el")} ${formatDate(new Date(cooldown).toISOString(), lang)}.` : t("Solo puedes cambiarlo una vez cada 30 días.")} />
+            hint={locked ? `${t("Cambiaste tu usuario hace poco. Podrás cambiarlo de nuevo el")} ${formatDate(new Date(cooldown).toISOString(), lang, false, timeZone)}.` : t("Solo puedes cambiarlo una vez cada 30 días.")} />
           <TextField label={t("Nombre completo")} value={f.name} disabled={!canChangeName} onChange={(e) => setF({ ...f, name: e.target.value })} />
           <div className="space-y-1.5">
             <Label htmlFor="set-lang">{t("Idioma")}</Label>
@@ -196,6 +199,14 @@ export function AccountSection() {
               <SelectTrigger id="set-lang" className="bg-card"><SelectValue /></SelectTrigger>
               <SelectContent>{enabledLanguages.map((l) => <SelectItem key={l.code} value={l.code}>{l.name}</SelectItem>)}</SelectContent>
             </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="set-time-zone">{t("Zona horaria")}</Label>
+            <select id="set-time-zone" value={f.zone} onChange={e => setF({ ...f, zone: e.target.value })}
+              className="block h-9 w-full rounded-md border border-input bg-card px-3 text-sm">
+              <option value="">{t("Usar la zona horaria del sitio")} ({siteTimeZone})</option>
+              {account.timeZones?.map(zone => <option key={zone} value={zone}>{zone}</option>)}
+            </select>
           </div>
         </div>
       </Block>
@@ -391,7 +402,7 @@ type Passkey = { id: string; name: string; created_at: string; last_used_at?: st
 export function SecuritySection() {
   const canEnableTwoFactor = useAccountPermission("two_factor");
   const canAddPasskey = useAccountPermission("passkeys");
-  const { t, lang, refreshSession } = usePrefs();
+  const { t, lang, refreshSession, timeZone } = usePrefs();
   const account = useAccount();
   const client = useQueryClient();
   const saver = useSaver();
@@ -507,7 +518,7 @@ export function SecuritySection() {
             {keys.map((k) => (
               <li key={k.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-3">
                 <Fingerprint className="size-5 text-muted-foreground" aria-hidden />
-                <div className="min-w-0"><p className="truncate text-sm font-medium">{k.name}</p><p className="text-xs text-muted-foreground">{t("Creada el")} {formatDate(k.created_at, lang)} · {t("Último uso")}: {formatDate(k.last_used_at || "", lang)}</p></div>
+                <div className="min-w-0"><p className="truncate text-sm font-medium">{k.name}</p><p className="text-xs text-muted-foreground">{t("Creada el")} {formatDate(k.created_at, lang, false, timeZone)} · {t("Último uso")}: {formatDate(k.last_used_at || "", lang, false, timeZone)}</p></div>
                 <Button type="button" size="icon" variant="ghost" className="size-8 text-danger hover:text-danger" aria-label={`${t("Eliminar")} ${k.name}`} onClick={() => setAsk({ del: k.id })}><Trash2 aria-hidden /></Button>
               </li>
             ))}

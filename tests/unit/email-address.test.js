@@ -9,6 +9,9 @@ test('email validation rejects oversized or structurally invalid input', () => {
   assert.equal(validEmailAddress('person+tag@example.test'), true);
   assert.equal(validEmailAddress('person@@example.test'), false);
   assert.equal(validEmailAddress('person @example.test'), false);
+  assert.equal(validEmailAddress('person..name@example.test'), false);
+  assert.equal(validEmailAddress('person@example-.test'), false);
+  assert.equal(validEmailAddress('person@example.test,'), false);
   assert.equal(validEmailAddress(`a@${'b'.repeat(250)}.test`), false);
 });
 

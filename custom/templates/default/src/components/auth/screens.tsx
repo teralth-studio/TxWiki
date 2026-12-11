@@ -287,12 +287,12 @@ export function VerifyScreen() {
       {expired ? (
         <Notice tone="danger" icon={<AlertCircle className="size-4" aria-hidden />}><p>{t("El enlace de verificación ha caducado o ya se ha usado. Pide uno nuevo.")}</p></Notice>
       ) : (
-        <Notice tone="info" icon={<MailCheck className="size-4" aria-hidden />}><p>{t("Hemos enviado un enlace de verificación a")} <strong className="break-all">{pendingVerification?.email || ""}</strong>.</p><p>{t("Ábrelo para activar tu cuenta. Caduca en 24 horas.")}</p></Notice>
+        <Notice tone="info" icon={<MailCheck className="size-4" aria-hidden />}><p>{t("Confirma esta dirección para activar tu cuenta:")} <strong className="break-all">{pendingVerification?.email || ""}</strong>.</p><p>{t("Abre el enlace de tu correo o solicita uno desde esta pantalla.")}</p></Notice>
       )}
       {phase === "resent" ? <Notice tone="success" icon={<CheckCircle2 className="size-4" aria-hidden />}><p>{t("Correo reenviado. Revisa también la carpeta de spam.")}</p></Notice> : null}
       {error ? <p role="alert" className="text-sm text-danger">{t(error)}</p> : null}
       {pendingVerification ? <><CaptchaWidget captcha={captcha} attempt={attempt} /><Button type="button" variant={expired ? "default" : "outline"} className="w-full" onClick={resend} disabled={phase === "sending"}>
-        {phase === "sending" ? <><Spinner />{t("Enviando…")}</> : expired ? t("Enviar un enlace nuevo") : t("Reenviar correo")}
+        {phase === "sending" ? <><Spinner />{t("Enviando…")}</> : expired ? t("Enviar un enlace nuevo") : t("Enviar correo de verificación")}
       </Button></> : null}
     </AuthCard>
   );

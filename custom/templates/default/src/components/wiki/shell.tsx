@@ -239,24 +239,13 @@ function CookieNotice() {
 
 /* ---------- Footer ---------- */
 export function SiteFooter() {
-  const { t, lang } = usePrefs();
+  const { lang } = usePrefs();
   const site = useSite(lang);
-  const [secs, setSecs] = useState(() => (performance.now() / 1000).toFixed(2));
-  useEffect(() => {
-    const update = () => setSecs((performance.now() / 1000).toFixed(2));
-    if (document.readyState === "complete") update();
-    else window.addEventListener("load", update, { once: true });
-    return () => window.removeEventListener("load", update);
-  }, []);
   return (
     <footer className="mt-auto border-t px-5 py-6 text-sm text-muted-foreground sm:px-8">
-      <div className="mx-auto flex max-w-[46rem] flex-col gap-4">
-        <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
-          <div className="min-w-0"><p className="font-medium text-foreground">© {new Date().getFullYear()} {site.name}</p>{site.sidebarLabel ? <p>{site.sidebarLabel}</p> : null}</div>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 font-mono text-xs">
-          <span>{t("Sitio cargado en {n}s", { n: secs })}</span>
-        </div>
+      <div className="mx-auto max-w-[46rem]">
+        <p className="font-medium text-foreground">© {new Date().getFullYear()} {site.name}</p>
+        {site.sidebarLabel ? <p>{site.sidebarLabel}</p> : null}
       </div>
     </footer>
   );
@@ -401,7 +390,7 @@ export function AppFrame({ children, spaceSlug = "main", space: selectedSpace, a
   }, []);
   return (
     <SearchCtx.Provider value={search}>
-      <div data-app-frame className="flex h-dvh flex-col">
+      <div data-app-frame className="fixed inset-x-0 top-0 flex h-dvh flex-col overflow-clip">
         <a href="#contenido" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:shadow-md">{t("Saltar al contenido")}</a>
         <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-4">
           <Sheet open={sheet} onOpenChange={setSheet}>

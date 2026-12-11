@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { translate, type Lang, LANGS, validLang } from "./i18n";
 import { api, getSession } from "./api";
+import { configQuery } from "@/data/site";
 import { toUser, type User } from "@/data/users";
 
 type Theme = "light" | "dark";
@@ -13,6 +14,7 @@ type Prefs = {
   lang: Lang;
   setLang: (lang: Lang) => void;
   me: User | null;
+  timeZone: string;
   admin: boolean;
   pendingVerification: { email: string } | null;
   pendingTwoFactor: boolean;
@@ -33,6 +35,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => document.documentElement.classList.contains("dark") ? "dark" : "light");
   const [lang, setLangState] = useState<Lang>(initialLang);
   const query = useQuery(sessionQuery);
+  const { data: config } = useQuery(configQuery);
   const customLanguage = useQuery({
     queryKey: ["language", lang],
     queryFn: async ({ signal }) => {
@@ -61,11 +64,15 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const user = query.data?.user;
   const perms = user?.["permissions"];
+  const personalZone = user?.["timeZone"];
+  const siteZone = config?.site?.["timeZone"];
+  const timeZone = typeof personalZone === "string" && personalZone
+    ? personalZone : typeof siteZone === "string" && siteZone ? siteZone : "UTC";
   const refreshSession = async () => { await client.fetchQuery({ ...sessionQuery, staleTime: 0 }); };
   return (
     <Ctx.Provider value={{
       ready: !query.isPending, failed: query.isError, theme, setTheme, lang, setLang,
-      me: user ? toUser(user) : null,
+      me: user ? toUser(user) : null, timeZone,
       admin: user?.["isPrimaryAdmin"] === true || user?.["role"] === "administrator" || (Array.isArray(perms) && perms.includes("admin.view")),
       pendingVerification: query.data?.pendingVerification || null, pendingTwoFactor: Boolean(query.data?.pendingTwoFactor),
       mustChangePassword: user?.["mustChangePassword"] === true, refreshSession,
@@ -87,12 +94,11 @@ export function useViewState() {
   const { ready, failed } = usePrefs();
   return !ready ? "loading" : failed ? "error" : "default";
 }
-export function formatDate(iso: string, lang: Lang, withTime = false) {
+export function formatDate(iso: string, lang: Lang, withTime = false, timeZone = "UTC") {
   const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(iso) ? iso.replace(" ", "T") + "Z" : iso;
   const date = new Date(normalized);
   if (!Number.isFinite(date.getTime())) return "";
-  const options: Intl.DateTimeFormatOptions = withTime ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "long" };
+  const options: Intl.DateTimeFormatOptions = withTime ? { dateStyle: "medium", timeStyle: "short", timeZone } : { dateStyle: "long", timeZone };
   try { return new Intl.DateTimeFormat(lang, options).format(date); }
   catch { return new Intl.DateTimeFormat("en", options).format(date); }
 }
-export function timeZoneName() { return Intl.DateTimeFormat().resolvedOptions().timeZone; }

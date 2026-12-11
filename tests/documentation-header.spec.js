@@ -59,9 +59,11 @@ test.afterAll(async () => {
 
 // The Lovable migration replaces the retired shell; these checks exercise the
 // new composition with the same public APIs and publication/privacy boundaries.
-async function publicFixture(page, {long=false, empty=false, widgets=false, table=false, anonymous=false}={}) {
+async function publicFixture(page, {long=false, empty=false, widgets=false, table=false, anonymous=false, anchors=false}={}) {
   const content = '<h1>Home</h1><p>Documentation.</p>' +
+    (anchors ? '<p><a href="#help">Jump to help</a></p>' : '') +
     (long ? Array.from({length:70},(_,i)=>`<h2>Section ${i+1}</h2><p>${'Documentation text. '.repeat(20)}</p>`).join('') : '<h2>Getting started</h2><h3>Configure</h3>') +
+    (anchors ? '<div id="help"><p>Help anchor.</p><a href="/#section-40">Back to section 40</a></div>' : '') +
     (widgets ? '<details><summary>Details</summary><h2>Hidden heading</h2><p>Nested content.</p></details><pre><code>const safe = true;</code></pre><section class="wiki-tabs"><section class="wiki-tab"><h3>Windows</h3><div>Windows text</div></section><section class="wiki-tab"><h3>Linux</h3><div>Linux text</div></section></section>' : '') +
     (table ? '<table><tr><th>A</th><th>B</th></tr><tr><td>One</td><td>Two</td></tr></table><table><tr>'+Array.from({length:25},(_,i)=>`<td>Column ${i}</td>`).join('')+'</tr></table>' : '');
   const doc = {...documentPage, content:{en:content,es:content},tags:['Guide','Reference'],updated_at:'2026-12-04T12:00:00Z',updated_by:1,updated_by_name:'Editor'};
@@ -115,6 +117,57 @@ for (const width of [320, 390, 768, 1024, 1440]) for (const theme of ['light', '
       await expect(right.getByRole('link', { name: 'Editor' })).toBeInViewport();
     }
     await page.screenshot({ path: test.info().outputPath('public-layout.png') });
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`fragment navigation scrolls only the article at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => { document.cookie = 'teralth_cookie_consent=accepted;path=/'; });
+    await publicFixture(page, { long: true, anchors: true });
+    await page.goto(origin);
+    await expect(article(page)).toBeVisible();
+    const header = page.getByRole('banner');
+    const initialHeader = await header.boundingBox();
+    const initialReader = await reading(page).boundingBox();
+    const expectStableFrame = async () => {
+      expect(await header.boundingBox()).toEqual(initialHeader);
+      expect(await reading(page).boundingBox()).toEqual(initialReader);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    };
+
+    await page.getByRole('link', { name: 'Jump to help' }).click();
+    await expect(page).toHaveURL(/#help$/);
+    await expect(page.locator('#help')).toBeInViewport();
+    await expect(page.locator('#help')).toBeFocused();
+    await expectStableFrame();
+
+    await page.getByRole('link', { name: 'Back to section 40' }).click();
+    await expect(page).toHaveURL(/#section-40$/);
+    await expect(page.locator('#section-40')).toBeInViewport();
+    await expectStableFrame();
+
+    await page.goBack();
+    await expect(page).toHaveURL(/#help$/);
+    await expect(page.locator('#help')).toBeInViewport();
+    await expectStableFrame();
+    await page.goForward();
+    await expect(page.locator('#section-40')).toBeInViewport();
+
+    await page.goto(origin + '/#section-20');
+    await expect(page.locator('#section-20')).toBeInViewport();
+    await expectStableFrame();
+    await page.reload();
+    await expect(page.locator('#section-20')).toBeInViewport();
+    await expectStableFrame();
+
+    await reading(page).evaluate(node => { node.scrollTop = 0; });
+    const outline = await openOutline(page, width);
+    await outline.getByRole('link', { name: 'Section 45', exact: true }).click();
+    await expect(page).toHaveURL(/#section-45$/);
+    await expect(page.locator('#section-45')).toBeInViewport();
+    await expectStableFrame();
   });
 }
 

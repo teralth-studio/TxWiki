@@ -27,6 +27,7 @@ export type Page = {
   space: string;
   kind: "article" | "cover" | "flat";
   title: string;
+  categoryTrail?: { id: number; title: string }[];
   summary: string;
   tags: string[];
   updatedBy: string;
@@ -124,7 +125,20 @@ export function useWiki(space: string, slug: string | undefined, lang: string, n
     }));
   }
   const page = data?.page && data.page.publication_status !== "draft" ? buildPage(data.page) : null;
-  if (page && !navigation) {
+  if (page && data?.page && !navigation) {
+    const byId = new Map(cats.map(category => [Number(category.id), category]));
+    const seen = new Set<number>();
+    const trail: NonNullable<Page["categoryTrail"]> = [];
+    let categoryId = Number(data.page.category_id);
+    while (categoryId && !seen.has(categoryId)) {
+      const category = byId.get(categoryId);
+      if (!category) break;
+      seen.add(categoryId);
+      const title = translated(category.names, lang);
+      if (title) trail.push({ id: categoryId, title });
+      categoryId = Number(category.parent_id);
+    }
+    page.categoryTrail = trail.reverse();
     const i = pages.findIndex(row => row.id === page.id);
     const prev = pages[i-1], next = i >= 0 ? pages[i+1] : undefined;
     page.neighbours = { ...(prev ? { prev: buildPage(prev) } : {}), ...(next ? { next: buildPage(next) } : {}) };

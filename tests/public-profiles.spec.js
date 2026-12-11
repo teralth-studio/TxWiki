@@ -171,3 +171,52 @@ test('personal account forms stay readable in both themes', async ({ page }) => 
     }
   }
 });
+
+
+test('a feed reply stays under the original post after reloading', async ({ page }) => {
+  const post = await request(page, '/api/users/1/feed', 'POST', { body: 'Original feed post' });
+  expect(post.status).toBe(201);
+  await page.goto(fixture.origin + publicUrl + '/posts');
+  const thread = page.locator('main li').filter({ hasText: 'Original feed post' });
+  await thread.getByRole('button', { name: 'Reply' }).click();
+  await thread.getByRole('textbox', { name: 'Reply' }).fill('Reply on the thread');
+  const sent = page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/users/1/feed');
+  await thread.getByRole('button', { name: 'Post', exact: true }).click();
+  expect((await sent).postDataJSON().parentId).toBe(post.data.id);
+  await expect(thread.getByText('Reply on the thread')).toBeVisible();
+  await page.reload();
+  await expect(thread.getByText('Reply on the thread')).toBeVisible();
+  const { data } = await request(page, '/api/users/1/feed');
+  expect(data.total).toBe(1);
+  expect(data.posts[0].replies).toHaveLength(1);
+});
+
+test('personal time zone overrides the site and can be reset to inherit it', async ({ page }) => {
+  await page.route('**/api/config', async route => {
+    const response = await route.fetch();
+    const config = await response.json();
+    await route.fulfill({ response, json: { ...config, site: { ...config.site, timeZone: 'America/Guayaquil' } } });
+  });
+  const post = await request(page, '/api/users/1/feed', 'POST', { body: 'Time zone example' });
+  await fixture.query('UPDATE profile_feed SET created_at=? WHERE id=?', ['2026-12-10 12:00:00', post.data.id]);
+  await page.goto(fixture.origin + publicUrl + '/posts');
+  await expect(main(page).locator('time')).toContainText('7:00 AM');
+
+  await page.goto(fixture.origin + '/settings/settings');
+  const zone = page.getByLabel('Time zone', { exact: true });
+  await expect(zone).toHaveValue('');
+  await zone.selectOption('Asia/Tokyo');
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  await page.reload();
+  await expect(zone).toHaveValue('Asia/Tokyo');
+  await page.goto(fixture.origin + publicUrl + '/posts');
+  await expect(main(page).locator('time')).toContainText('9:00 PM');
+
+  await page.goto(fixture.origin + '/settings/settings');
+  await zone.selectOption('');
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  await page.goto(fixture.origin + publicUrl + '/posts');
+  await expect(main(page).locator('time')).toContainText('7:00 AM');
+});

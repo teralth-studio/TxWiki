@@ -13,6 +13,8 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 
 const { requireAccountPermission } = require('./account-permissions');
 
+const { TIME_ZONES } = require('./backup/backup-cron');
+
 const readProviderConfig = value => typeof value === 'string' ? JSON.parse(value) : value ?? null;
 
 function registerProfileRoutes(app, deps) {
@@ -115,16 +117,18 @@ function registerProfileRoutes(app, deps) {
   app.get('/api/profile', auth, wrap(async (req, res) => {
     const account = await user(req);
     await ensureProfile(account.id);
-    const [profile] = await query('SELECT full_name AS fullName,avatar,preferred_language AS preferredLanguage,login_notifications AS loginNotifications FROM user_profiles WHERE user_id=?', [account.id]);
+    const [profile] = await query('SELECT full_name AS fullName,avatar,preferred_language AS preferredLanguage,time_zone AS timeZone,login_notifications AS loginNotifications FROM user_profiles WHERE user_id=?', [account.id]);
     const [usernameChange]=await query('SELECT changed_at FROM profile_username_changes WHERE user_id=?',[account.id]);
     profile.usernameChangeAvailableAt=usernameChange?Number(usernameChange.changed_at)+30*86400000:null;
     const linked = await query('SELECT provider,display_name AS displayName FROM oauth_identities WHERE user_id=?', [account.id]);
     const configured = await catalog();
-    res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile: { ...profile, loginNotifications: Boolean(profile.loginNotifications) }, connections: configured.map(row => ({ provider: row.provider, name: row.name, linked: linked.find(item => item.provider === row.provider) || null })) });
+    res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile: { ...profile, loginNotifications: Boolean(profile.loginNotifications) }, timeZones: TIME_ZONES, connections: configured.map(row => ({ provider: row.provider, name: row.name, linked: linked.find(item => item.provider === row.provider) || null })) });
   }));
   app.put('/api/profile', auth, limiter, wrap(async (req, res) => {
     const username = String(req.body.username || '').trim(), fullName = String(req.body.fullName || '').trim(), language = String(req.body.preferredLanguage || '');
     if (!/^[\p{L}\p{N}_-]{2,60}$/u.test(username) || !/^[\p{L}\p{M} ]{0,120}$/u.test(fullName) || !(await activeLanguages()).includes(language)) throw fail('Check your username, full name and preferred language.');
+    const timeZone = req.body.timeZone;
+    if (timeZone !== undefined && timeZone !== null && !TIME_ZONES.includes(timeZone)) throw fail('Invalid time zone.');
     const [mayChangeUsername, mayChangeFullName] = await Promise.all([
       canUser(req.session.user.id, 'account.username'), canUser(req.session.user.id, 'account.full_name'),
     ]);
@@ -148,6 +152,9 @@ function registerProfileRoutes(app, deps) {
       await conn.execute('UPDATE users SET username=? WHERE id=?', [username, req.session.user.id]);
       if(usernameChanged)await conn.execute('INSERT INTO profile_username_changes (user_id,changed_at) VALUES (?,?) ON DUPLICATE KEY UPDATE changed_at=VALUES(changed_at)',[req.session.user.id,Date.now()]);
       await conn.execute('INSERT INTO user_profiles (user_id,full_name,preferred_language) VALUES (?,?,?) ON DUPLICATE KEY UPDATE full_name=VALUES(full_name),preferred_language=VALUES(preferred_language)', [req.session.user.id, fullName, language]);
+      if (timeZone !== undefined) {
+        await conn.execute('UPDATE user_profiles SET time_zone=? WHERE user_id=?', [timeZone, req.session.user.id]);
+      }
       await conn.commit();
     } catch (error) { await conn.rollback(); throw error; }
     finally { conn.release(); }
@@ -230,6 +237,10 @@ function registerProfileRoutes(app, deps) {
       const entry = rows[0];
       if (!entry || entry.expires_at <= Date.now() || entry.token_hash !== digest(raw)) throw fail('The confirmation link has expired or is invalid.');
       await conn.execute('UPDATE users SET email=?,verified_at=CURRENT_TIMESTAMP WHERE id=?', [entry.email, req.session.user.id]);
+      await conn.execute(
+        "UPDATE account_tokens SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND purpose='reset' AND used_at IS NULL",
+        [req.session.user.id],
+      );
       await conn.execute('DELETE FROM profile_email_changes WHERE user_id=?', [req.session.user.id]);
       await conn.commit();
     } catch (error) { await conn.rollback(); throw error; }

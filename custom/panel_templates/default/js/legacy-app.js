@@ -1,4 +1,3 @@
-const pageLoadStartedAt = performance.now();
 function localAssetUrl(url) {
   const revision = document.documentElement?.dataset?.assetRevision;
   return /^[a-f0-9]{16}$/.test(revision || '') && url.startsWith('/') && !url.startsWith('//')
@@ -43,8 +42,7 @@ let loadingDepth = 0,
   searchDebounceTimer = 0,
   searchMatches = [],
   searchSelection = -1;
-let prismLoadPromise = null,
-  initialLoadSeconds = null;
+let prismLoadPromise = null;
 function showLoading() {
   if (loadingDepth === 0 && document.title !== 'Loading...') browserTitle = document.title;
   loadingDepth++;
@@ -324,6 +322,7 @@ const rolePermissionKeys = [
   'spaces.edit',
   'spaces.delete',
   'users.registration',
+  'users.create',
   'users.edit',
   'users.delete',
   'users.role',
@@ -532,6 +531,7 @@ const adminTabKeys = ['dashboard', 'pages', 'categories', 'header-links', 'setti
 function adminUrl(tab = 'dashboard', space = state.space, editor = null) {
   const section = adminTabKeys.includes(tab) ? tab : 'pages';
   const path = section === 'dashboard' ? '/admin' : `/admin/${section}`;
+  if (section === 'users') return editor?.action === 'new' ? path + '/new' : path;
   const detail = section === 'pages' && editor ? editor.action === 'new' ? '/new' : `/edit/${encodeURIComponent(editor.id)}` : '';
   if ((space || 'main') === 'main')
     return `${path}${detail}${['pages', 'categories'].includes(section) ? '?space=main' : ''}`;
@@ -570,7 +570,7 @@ function route() {
         history.replaceState(history.state, '', `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
       }
     }
-    const editorAction = p[1] === 'pages' && p[2] === 'new' && p.length === 3 ? 'new'
+    const editorAction = ['pages', 'users'].includes(p[1]) && p[2] === 'new' && p.length === 3 ? 'new'
       : p[1] === 'pages' && p[2] === 'edit' && p.length === 4 && /^[1-9]\d{0,14}$/.test(p[3]) ? 'edit' : null;
     return {
       page: 'admin',
@@ -626,6 +626,10 @@ async function api(path, options = {}) {
 }
 function localizedMessage(message) {
   const translations = {
+    'Revisa los datos de la cuenta y los requisitos de contraseña.': 'Check the account details and password requirements.',
+    'No puedes asignar este rol.': 'You cannot assign this role.',
+    'Solo un administrador puede habilitar la cuenta sin verificar el correo.': 'Only an administrator can enable an account without email verification.',
+    'Ese correo o nombre de usuario ya está registrado.': 'That email or username is already registered.',
     'Revisa el contacto de soporte.': 'Check the support contact.',
     'Revisa el bloque de soporte.': 'Check the support card.',
     'Revisa las traducciones del bloque de soporte.': 'Check the support card translations.',
@@ -2167,7 +2171,7 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
       [
         'users',
         t('Usuarios', 'Users'),
-        ['users.registration', 'users.edit', 'users.delete', 'users.role', 'users.reset_password'],
+        ['users.registration', 'users.create', 'users.edit', 'users.delete', 'users.role', 'users.reset_password'],
       ],
       ['roles', t('Roles', 'Roles'), ['roles.manage']],
       ['proxy', t('Proxy inverso', 'Reverse Proxy'), ['reverse_proxy.configure']],
@@ -2184,9 +2188,12 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
       ['updates', t('Update', 'Update'), ['updates.install']],
     ],
     visible = tabDefs.filter(([, label, permissions]) => canAny(permissions));
-  if (!visible.some(([key]) => key === tab)) tab = visible[0]?.[0] || 'pages';
+  if (!visible.some(([key]) => key === tab)) {
+    tab = visible[0]?.[0] || 'pages';
+    editor = null;
+  }
   let targetUrl = adminUrl(tab, state.space, editor);
-  const editorTab=new URLSearchParams(location.search).get('tab');if(editor&&['view','settings'].includes(editorTab))targetUrl+='&tab='+editorTab;
+  const editorTab=new URLSearchParams(location.search).get('tab');if(tab==='pages'&&editor&&['view','settings'].includes(editorTab))targetUrl+='&tab='+editorTab;
   if (location.pathname + location.search !== targetUrl) {
     if (replaceUrl) history.replaceState({}, '', targetUrl);
     else history.pushState({}, '', targetUrl);
@@ -2247,7 +2254,12 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
     if (tab === 'wip') await wipTab(content);
     if (tab === 'spaces') await spacesTab(content);
     if (tab === 'languages') await languagesTab(content);
-    if (tab === 'users') await usersTab(content);
+    if (tab === 'users') {
+      if (editor?.action === 'new') {
+        if (!can('users.create')) throw Object.assign(new Error('Access denied.'), { status: 403 });
+        await createUserTab(content);
+      } else await usersTab(content);
+    }
     if (tab === 'roles') await rolesTab(content);
     if (tab === 'proxy') await reverseProxyTab(content);
     if (tab === 'smtp') await smtpTab(content);
@@ -3231,9 +3243,107 @@ function registeredUserRow(user, roles) {
     verified = Boolean(user.verified_at);
   return `<div class="user-row"><div class="user-identity"><div class="user-avatar-cell">${userAvatarMarkup(user.avatar,user.username)}</div><div class="user-heading"><strong>${esc(user.username)}</strong><span class="role-badge" style="--role-color:${esc(role?.color || '#64748b')}">${esc(role?.name || user.role)}</span></div><div class="sidebar-version">${esc(user.email)}</div></div><span class="user-verification-badge ${verified ? 'is-verified' : 'is-pending'}">${verified ? t('Verificado', 'Verified') : t('Pendiente', 'Pending')}</span>${can('users.role') ? `<select class="settings-input role-select" data-id="${user.id}" ${primary || !verified ? 'disabled' : ''}>${roles.map((item) => `<option value="${esc(item.roleKey)}" ${item.roleKey === user.role ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select>` : ''}${can('users.reset_password') ? `<button type="button" class="secondary-button reset-user-password" data-id="${user.id}" title="${t('Restablecer contraseña', 'Reset password')}" ${primary ? 'disabled' : ''}><i class="fa-solid fa-key"></i></button>` : ''}${can('users.delete') ? `<button type="button" class="danger-button delete-user" data-id="${user.id}" title="${t('Eliminar cuenta', 'Delete account')}" ${primary ? 'disabled' : ''}><i class="fa-solid fa-trash"></i></button>` : ''}</div>`;
 }
+async function createUserTab(root) {
+  const { roles, canEnableUser } = await api('/api/admin/users/creation-options');
+  if (!root.isConnected) return;
+  $('#adminPanel h1').textContent = t('Agregar usuario', 'Add user');
+  root.innerHTML = `<form id="createUserForm" class="create-user-form" method="post">
+    <section class="admin-section" aria-labelledby="createUserIdentity">
+      <h2 id="createUserIdentity">${t('Datos de la cuenta', 'Account details')}</h2>
+      <div class="proxy-fields">
+        <label><span class="admin-label">${t('Nombre de usuario', 'Username')}</span><input class="settings-input" name="username" autocomplete="off" minlength="2" maxlength="60" required></label>
+        <label><span class="admin-label">${t('Nombre completo (opcional)', 'Full name (optional)')}</span><input class="settings-input" name="fullName" autocomplete="off" maxlength="120"></label>
+        <label><span class="admin-label">${t('Correo electrónico', 'Email address')}</span><input class="settings-input" type="email" name="email" autocomplete="off" maxlength="254" required></label>
+      </div>
+    </section>
+    <section class="admin-section" aria-labelledby="createUserCredentials">
+      <h2 id="createUserCredentials">${t('Contraseña', 'Password')}</h2>
+      <label class="admin-label" for="createUserPassword">${t('Contraseña inicial', 'Initial password')}</label>
+      <div class="create-user-password">
+        <input class="settings-input" id="createUserPassword" name="password" type="password" autocomplete="new-password" aria-describedby="createUserPasswordHelp" minlength="8" maxlength="72" required>
+        <button type="button" class="secondary-button" id="generateUserPassword">${t('Generar contraseña', 'Generate password')}</button>
+      </div>
+      <p id="createUserPasswordHelp">${t('Usa al menos 8 caracteres e incluye mayúsculas, minúsculas, un número y un símbolo.', 'Use at least 8 characters, including uppercase and lowercase letters, a number, and a symbol.')}</p>
+      <label class="category-open-default"><input name="mustChangePassword" type="checkbox" role="switch" checked> ${t('Exigir cambio de contraseña al iniciar sesión', 'Require password change at sign-in')}</label>
+    </section>
+    <section class="admin-section" aria-labelledby="createUserRole">
+      <h2 id="createUserRole">${t('Rol', 'Role')}</h2>
+      <label><span class="admin-label">${t('Selecciona un rol', 'Select a role')}</span>
+        <select class="settings-input" name="roleKey" required>
+          <option value="" selected disabled>${t('Selecciona un rol', 'Select a role')}</option>
+          ${roles.map(role => `<option value="${esc(role.roleKey)}">${esc(role.name)}</option>`).join('')}
+        </select>
+      </label>
+      <label class="category-open-default"><input name="enableUser" type="checkbox" role="switch" aria-describedby="createUserActivationHelp" ${canEnableUser ? '' : 'disabled'}> ${t('Usuario habilitado', 'User enabled')}</label>
+      <p id="createUserActivationHelp">${t('Requiere verificación por correo (SMTP).', 'Requires email verification (SMTP).')}</p>
+    </section>
+    <div class="create-user-actions">
+      <button type="button" class="secondary-button" id="cancelCreateUser">${t('Cancelar', 'Cancel')}</button>
+      <button type="submit" class="primary-button" ${roles.length ? '' : 'disabled'}>${t('Crear usuario', 'Create user')}</button>
+    </div>
+  </form>`;
+  const form = $('#createUserForm', root);
+  const password = form.elements.password;
+  const activation = form.elements.enableUser;
+  activation.onchange = () => {
+    $('#createUserActivationHelp', form).textContent = activation.checked
+      ? t('Puede iniciar sesión sin verificar el correo.', 'Can sign in without email verification.')
+      : t('Requiere verificación por correo (SMTP).', 'Requires email verification (SMTP).');
+  };
+  const submit = $('button[type="submit"]', form);
+  const cancel = $('#cancelCreateUser', form);
+  $('#generateUserPassword', form).onclick = () => {
+    const sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!@#$%&*'];
+    const random = crypto.getRandomValues(new Uint32Array(24));
+    password.value = Array.from(random, (value, index) => {
+      const chars = sets[index % sets.length];
+      return chars[Math.floor(value * chars.length / 2 ** 32)];
+    }).join('');
+    password.type = 'text';
+    password.focus();
+    password.select();
+  };
+  cancel.onclick = () => adminView('users');
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const fields = form.elements;
+    submit.disabled = true;
+    cancel.disabled = true;
+    try {
+      const created = await api('/api/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: fields.username.value,
+          fullName: fields.fullName.value,
+          email: fields.email.value,
+          password: password.value,
+          mustChangePassword: fields.mustChangePassword.checked,
+          enableUser: activation.checked,
+          roleKey: fields.roleKey.value,
+        }),
+      });
+      if (!root.isConnected) return;
+      state.userPage = 1;
+      await adminView('users', { replaceUrl: true });
+      notify({
+        icon: 'success',
+        title: created.enabled
+          ? t('Usuario creado y habilitado', 'User created and enabled')
+          : t('Usuario creado. Deberá verificar su correo al iniciar sesión.', 'User created. Email verification is required at sign-in.'),
+      });
+    } catch (error) {
+      if (root.isConnected) showError(root, error);
+    } finally {
+      submit.disabled = false;
+      cancel.disabled = false;
+    }
+  };
+}
+
 async function usersTab(root) {
   const enabled = Boolean(state.config.registrationEnabled),
-    canList = canAny(['users.edit', 'users.delete', 'users.reset_password', 'users.role']);
+    canList = canAny(['users.create', 'users.edit', 'users.delete', 'users.reset_password', 'users.role']);
   let users = [],
     roles = [];
   if (canList) {
@@ -3245,13 +3355,15 @@ async function usersTab(root) {
     ? `<section class="admin-section"><h2>${t('Registro de usuarios', 'User registration')}</h2><p>${t('Permite que las personas creen una cuenta desde la página de registro.', 'Allow people to create an account from the registration page.')}</p><label class="category-open-default"><input id="registrationEnabled" type="checkbox" role="switch" ${enabled ? 'checked' : ''}> ${t('Permitir registros públicos', 'Allow public registration')}</label><button class="primary-button" id="saveRegistration">${t('Guardar configuración', 'Save setting')}</button></section>`
     : '';
   const userRows = canList
-    ? `<section class="admin-section"><h2>${t('Usuarios registrados', 'Registered users')}</h2><p>${t('Administra roles y cuentas de usuarios.', 'Manage user roles and accounts.')}</p>${
+    ? `<section class="admin-section"><div class="section-heading"><div><h2>${t('Usuarios registrados', 'Registered users')}</h2><p>${t('Administra roles y cuentas de usuarios.', 'Manage user roles and accounts.')}</p></div>${can('users.create') ? `<button type="button" class="primary-button" id="addRegisteredUser"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('Agregar usuario', 'Add user')}</button>` : ''}</div>${
         users.length
           ? users.map((user) => registeredUserRow(user, roles)).join('')
           : '<div class="empty-state">' + t('No hay usuarios.', 'No users yet.') + '</div>'
       }<nav class="user-pagination" aria-label="${t('Páginas de usuarios', 'User pages')}"></nav></section>`
     : '';
   root.innerHTML = registrationSection + userRows;
+  if (can('users.create'))
+    $('#addRegisteredUser', root).onclick = () => adminView('users', { editor: { action: 'new' } });
   if (canList && users.length) {
     const rows = $$('.user-row', root), pager = $('.user-pagination', root),
       total = Math.ceil(rows.length / 15);
@@ -3328,6 +3440,7 @@ async function usersTab(root) {
               'spaces.edit',
               'spaces.delete',
               'users.registration',
+              'users.create',
               'users.edit',
               'users.delete',
               'users.role',
@@ -3450,6 +3563,7 @@ async function logsTab(root) {
     'registration.updated': ['Se actualizaron los ajustes de registro', 'Updated registration settings'],
     'languages.updated': ['Se actualizaron los idiomas', 'Updated languages'],
     'roles.updated': ['Se actualizaron los roles', 'Updated roles'],
+    'user.created': ['Creó un usuario', 'Created a user'],
     'user.updated': ['Se actualizó el usuario', 'Updated user'],
     'user.role.updated': ['Se cambió el rol del usuario', 'Changed user role'],
     'user.password.reset': ['Se solicitó un restablecimiento de contraseña', 'Requested a password reset'],
@@ -3687,6 +3801,7 @@ const ROLE_PERMISSION_GROUPS = [
     'Usuarios',
     'Users',
     [
+      ['users.create', 'Crear usuarios', 'Create users'],
       ['users.registration', 'Cambiar el registro de usuarios', 'Change user registration'],
       ['users.edit', 'Ver usuarios registrados', 'View registered users'],
       ['users.delete', 'Eliminar cuentas', 'Delete accounts'],
@@ -6016,10 +6131,7 @@ function updateBrowserTitle(context) {
 }
 function renderFooterCopyright() {
   if (!state.config) return;
-  const copyright = `© ${new Date().getFullYear()} ${state.config.site.name}`;
-  $('#footerCopyright').textContent = initialLoadSeconds === null
-    ? copyright
-    : `${copyright} · Site loaded in ${initialLoadSeconds.toFixed(2)}s`;
+  $('#footerCopyright').textContent = `© ${new Date().getFullYear()} ${state.config.site.name}`;
 }
 function syncThemeControlLabels() {
   const label = t('Cambiar tema', 'Change theme');
@@ -6357,8 +6469,6 @@ renderCookieNotice();
 showLoading();
 boot().finally(() => {
   document.getElementById('bootSkeleton')?.remove();
-  initialLoadSeconds = Math.max(0, (performance.now() - pageLoadStartedAt) / 1000);
-  renderFooterCopyright();
   loadingDepth = 0;
   hideLoading();
 });

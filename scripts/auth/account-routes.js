@@ -130,7 +130,7 @@ function registerAccountRoutes(app, {
         return res.status(401).json({ error: 'Inicia sesión para continuar.' });
       if (!(await verifyCaptcha(req, 'verify')))
         return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-      if (!mailer) throw new Error('SMTP no está configurado.');
+      if (!mailer) return res.status(503).json({ error: 'La verificación requiere que SMTP esté configurado.' });
       conn = await pool.getConnection();
       await conn.beginTransaction();
       const [rows] = await conn.execute('SELECT id,email,username,verified_at FROM users WHERE id=? FOR UPDATE', [req.session.pendingVerification]);
@@ -138,6 +138,10 @@ function registerAccountRoutes(app, {
       if (!user || user.verified_at) {
         await conn.rollback();
         return res.status(400).json({ error: 'La cuenta ya está verificada o no existe.' });
+      }
+      if (!validEmailAddress(user.email)) {
+        await conn.rollback();
+        return res.status(400).json({ error: 'El correo de la cuenta no es válido.' });
       }
       const raw = token(), now = new Date();
       await conn.execute("UPDATE account_tokens SET used_at=NOW() WHERE user_id=? AND purpose='verify' AND used_at IS NULL", [user.id]);
@@ -264,11 +268,15 @@ function registerAccountRoutes(app, {
         return res
           .status(400)
           .json({ error: 'Usa 8 caracteres o más con mayúscula, minúscula, número y símbolo.' });
+      if (u.must_change_password && password === current)
+        return res.status(400).json({ error: 'La contraseña nueva debe ser distinta de la inicial.' });
       const nextPasswordHash = await bcrypt.hash(password, 12);
-      await query(
-        'UPDATE users SET password_hash=?,must_change_password=FALSE,previous_password_hash=NULL,temporary_password_expires_at=NULL WHERE id=?',
-        [nextPasswordHash, u.id],
+      const [updated] = await pool.execute(
+        'UPDATE users SET password_hash=?,must_change_password=FALSE,previous_password_hash=NULL,temporary_password_expires_at=NULL WHERE id=? AND password_hash=? AND (temporary_password_expires_at IS NULL OR temporary_password_expires_at>UTC_TIMESTAMP())',
+        [nextPasswordHash, u.id, u.password_hash],
       );
+      if (!updated.affectedRows)
+        return res.status(409).json({ error: 'La contraseña cambió o venció. Vuelve a iniciar sesión.' });
       const notificationQueued = await notifySecurityChange(
         u, 'password_changed.html', 'Password updated',
       );
@@ -309,12 +317,19 @@ function registerAccountRoutes(app, {
               [email],
             )
           : [null];
-      if (u && mailer) {
+      if (u && mailer && validEmailAddress(u.email)) {
         const raw = token(),
           conn = await pool.getConnection();
         try {
           await conn.beginTransaction();
-          await conn.execute('SELECT id FROM users WHERE id=? FOR UPDATE', [u.id]);
+          const [[current]] = await conn.execute(
+            'SELECT email,verified_at FROM users WHERE id=? FOR UPDATE',
+            [u.id],
+          );
+          if (!current?.verified_at || current.email !== u.email) {
+            await conn.rollback();
+            return res.json(generic);
+          }
           await conn.execute(
             "UPDATE account_tokens SET used_at=NOW() WHERE user_id=? AND purpose='reset' AND used_at IS NULL",
             [u.id],

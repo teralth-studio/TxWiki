@@ -1,0 +1,1 @@
+import{n as e}from"./screens-DG14yARX.js";var t=e;export{t as component};

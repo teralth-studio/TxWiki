@@ -1018,6 +1018,7 @@ const rolePermissionsDefault = [
   'spaces.edit',
   'spaces.delete',
   'users.registration',
+  'users.create',
   'users.edit',
   'users.delete',
   'users.role',
@@ -1071,7 +1072,7 @@ async function publicUserView(user) {
   if (!user) return null;
   const [roles, profiles] = await Promise.all([
     query('SELECT name,color,permissions FROM roles WHERE role_key=?', [user.role]),
-    query('SELECT preferred_language,avatar FROM user_profiles WHERE user_id=?', [user.id]),
+    query('SELECT preferred_language,avatar,time_zone FROM user_profiles WHERE user_id=?', [user.id]),
   ]);
   const role = roles[0], profile = profiles[0];
   const permissions =
@@ -1081,6 +1082,7 @@ async function publicUserView(user) {
   return {
     ...userView(user),
     preferredLanguage: profile?.preferred_language || null,
+    timeZone: profile?.time_zone || null,
     avatar: profile?.avatar || '',
     roleName: role?.name || user.role,
     roleColor: role?.color || '#64748b',
@@ -1393,10 +1395,10 @@ async function enqueueMail(to, subject, body, executor = pool) {
   if (!mailer) throw new Error('SMTP no está configurado.');
   let content = typeof body === 'string' ? { text: body } : body;
   if (content?.template) {
-    const { key, renderMessage } = require('./scripts/email-message-settings');
-    const [rows] = await executor.execute('SELECT setting_value FROM settings WHERE setting_key=?', [key(content.template)]);
-    if (rows[0]) {
-      content = renderMessage(JSON.parse(rows[0].setting_value), content.values, htmlToPlainText);
+    const { storedMessage, renderMessage } = require('./scripts/email-message-settings');
+    const template = await storedMessage(async (sql, params) => (await executor.execute(sql, params))[0], content.template);
+    if (template) {
+      content = renderMessage(template, content.values, htmlToPlainText);
       subject = content.subject;
     }
   }
@@ -1513,7 +1515,7 @@ const mustRotate = async (req, res, next) => {
     }
     if (
       u?.must_change_password &&
-      !['/api/auth/password', '/api/auth/me', '/api/config'].includes(req.originalUrl.split('?')[0])
+      !['/api/auth/password', '/api/auth/me', '/api/auth/logout', '/api/config'].includes(req.originalUrl.split('?')[0])
     )
       return res.status(428).json({ error: 'Cambia tu contraseña para continuar.' });
     next();
@@ -2691,7 +2693,18 @@ require('./scripts/auth/passkeys').registerPasskeyRoutes(app, {
   pool, query, auth, canUser, limiter: twoFactorLimiter, authLimiter: loginLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
   token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange, verifyCaptcha,
 });
-require('./scripts/public-profiles').registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter: loginLimiter });
+async function notifyFeedActivity({ owner, actor, isReply, message }) {
+  if (!mailer || !validEmailAddress(owner.email)) return;
+  try {
+    await enqueueMail(owner.email, isReply ? 'New reply on your feed' : 'New post on your feed', emailTemplate(
+      isReply ? 'feed_reply.html' : 'feed_post.html',
+      { username: owner.username, actor_name: actor.username, message, feed_link: new URL('/profile/' + Number(owner.user_id) + '/posts', process.env.BASE_URL).href },
+    ));
+  } catch (error) {
+    console.error('[Teralth Wiki] Feed notification could not be queued:', error.code || error.name || 'Error');
+  }
+}
+require('./scripts/public-profiles').registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter: loginLimiter, notifyFeedActivity });
 require('./scripts/profile-routes').registerProfileRoutes(app, {
   pool, query, auth, canUser, limiter: loginLimiter, requirePermission,
   sessionSecret: process.env.SESSION_SECRET, baseUrl, bcrypt, token, userView, publicUserView,
@@ -3478,6 +3491,7 @@ const rolePermissionKeys = [
   'spaces.edit',
   'spaces.delete',
   'users.registration',
+  'users.create',
   'users.edit',
   'users.delete',
   'users.role',
@@ -4157,7 +4171,7 @@ app.post(
 app.get(
   '/api/admin/users',
   auth,
-  requireAnyPermission(['users.edit', 'users.delete', 'users.role', 'users.reset_password']),
+  requireAnyPermission(['users.create', 'users.edit', 'users.delete', 'users.role', 'users.reset_password']),
   async (req, res, next) => {
     try {
       res.json({
@@ -4171,6 +4185,7 @@ app.get(
     }
   },
 );
+require('./scripts/auth/admin-users').registerAdminUserCreation({ app, auth, requirePermission, pool, limiter: loginLimiter });
 app.patch('/api/admin/users/:id/role', auth, requirePermission('users.role'), async (req, res, next) => {
   try {
     const roleKey = String(req.body.roleKey || '');

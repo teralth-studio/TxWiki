@@ -10,6 +10,8 @@ const messages = {
   password_reset: ['Reset your password', [...account, 'reset_link']],
   password_changed: ['Password updated', account],
   temporary_password: ['Temporary password', [...account, 'temporary_password', 'expires_at']],
+  feed_post: ['New post on your feed', ['username', 'actor_name', 'feed_link', 'message']],
+  feed_reply: ['New reply on your feed', ['username', 'actor_name', 'feed_link', 'message']],
   login_success: ['New sign-in', event],
   two_factor_enabled: ['2FA enabled', event],
   two_factor_disabled: ['2FA disabled', event],
@@ -24,17 +26,17 @@ const descriptions = {
   verify_link: 'Account verification link', reset_link: 'Password reset link', temporary_password: 'Temporary password',
   expires_at: 'Expiration date', passkey_name: 'Passkey name', new_email: 'New email address',
   current_email: 'Current email address', confirmation_link: 'Email change confirmation link',
-  test_email: 'Test email address',
+  test_email: 'Test email address', actor_name: 'Author username', feed_link: 'Link to the profile feed', message: 'Text of the post or reply',
 };
 const descriptionsEs = {
   username: 'Nombre de usuario', email: 'Correo de la cuenta', date: 'Fecha del evento', hour: 'Hora del evento',
   login_ip: 'Dirección IP', login_platform: 'Plataforma del dispositivo', login_device: 'Dispositivo o navegador',
   verify_link: 'Enlace de verificación de cuenta', reset_link: 'Enlace de restablecimiento', temporary_password: 'Contraseña temporal',
   expires_at: 'Fecha de vencimiento', passkey_name: 'Nombre de la llave de acceso', new_email: 'Nuevo correo',
-  current_email: 'Correo actual', confirmation_link: 'Enlace de confirmación del nuevo correo', test_email: 'Correo de prueba',
+  current_email: 'Correo actual', confirmation_link: 'Enlace de confirmación del nuevo correo', test_email: 'Correo de prueba', actor_name: 'Nombre de usuario del autor', feed_link: 'Enlace a las publicaciones del perfil', message: 'Texto de la publicación o respuesta',
 };
 const variables = /\{\{\s*([a-z_]+)\s*\}\}/g;
-const bodyOnly = new Set(['verify_link', 'reset_link', 'temporary_password', 'confirmation_link']);
+const bodyOnly = new Set(['verify_link', 'reset_link', 'temporary_password', 'confirmation_link', 'message']);
 const smtpTestText = 'This is a test message confirming that Teralth Wiki can send email with this SMTP configuration.';
 const key = id => 'smtp_message_' + id;
 function validateMessage(id, input) {
@@ -63,9 +65,11 @@ function renderMessage(template, values, htmlToText) {
   });
   return { subject, html, text: htmlToText(html) };
 }
+const readTemplate = value => typeof value === 'string' ? JSON.parse(value) : value;
+
 async function storedMessage(query, id) {
   const [row] = await query('SELECT setting_value FROM settings WHERE setting_key=?', [key(id)]);
-  return row ? JSON.parse(row.setting_value) : null;
+  return row ? readTemplate(row.setting_value) : null;
 }
 
 function registerEmailMessageSettings(app, { auth, authorize, limiter, query, directory }) {
@@ -75,7 +79,7 @@ function registerEmailMessageSettings(app, { auth, authorize, limiter, query, di
       const rows = await query("SELECT setting_key,setting_value FROM settings WHERE setting_key LIKE 'smtp_message_%'");
       const stored = new Map(rows.map(row => [row.setting_key, row.setting_value]));
       res.set('Cache-Control', 'no-store').json({ messages: Object.entries(messages).map(([id, [subject]]) => ({
-        id, subject: stored.has(key(id)) ? JSON.parse(stored.get(key(id))).subject : subject,
+        id, subject: stored.has(key(id)) ? readTemplate(stored.get(key(id))).subject : subject,
       })) });
     } catch (error) { next(error); }
   });

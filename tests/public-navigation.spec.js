@@ -49,6 +49,12 @@ for (const width of [320, 390, 768, 1024, 1440]) for (const theme of ['light', '
 test('categories support keyboard collapse and open the active deep page', async ({ page }) => {
   await open(page, { slug: 'deep', closed: true });
   await expect(page.getByRole('article')).toContainText('Deep page');
+  const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+  await expect(trail.getByRole('listitem')).toHaveText(['Docs', 'Documentation', 'Pages & navigation',
+    'Advanced configuration and deployment', 'VeryLongCategoryNameWithoutBreaksThatMustStayReadable',
+    'VeryLongPageTitleWithoutAnyWhitespaceThatMustNotOverflow']);
+  await expect(trail.getByRole('link', { name: 'Docs' })).toHaveAttribute('href', '/');
+  await expect(trail.locator('[aria-current="page"]')).toHaveText(pages[2].titles.en);
   const category = navigation(page).getByRole('button', { name: 'Pages & navigation', exact: true });
   await expect(category).toHaveAttribute('aria-expanded', 'true');
   await category.focus(); await page.keyboard.press('Enter');
@@ -57,6 +63,8 @@ test('categories support keyboard collapse and open the active deep page', async
   await expect(category).toHaveAttribute('aria-expanded', 'false');
   await category.focus(); await page.keyboard.press('Enter');
   await expect(navigation(page).getByRole('link', { name: 'VeryLongPageTitleWithoutAnyWhitespaceThatMustNotOverflow' })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect.poll(() => trail.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 });
 test('space picker stays anchored, closes with Escape and uses actual space links', async ({ page }) => {
   await open(page);
@@ -83,5 +91,26 @@ test('category labels remain translated text', async ({ page }) => {
     pages, page: pages[0], homePageSlug: 'intro', reactions: [],
   } }));
   await page.reload();
-  await expect(page.getByText(label, { exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Páginas del espacio' }).getByText(label, { exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Ruta de navegación' }).getByText(label, { exact: true })).toBeVisible();
+});
+
+
+test('a homepage outside categories shows its workspace and title, with a copyright-only footer', async ({ page }) => {
+  const home = { id: 1, slug: 'home', category_id: null, titles: { en: 'Home' }, content: { en: '<p>Welcome.</p>' } };
+  await page.route('**/api/config', route => route.fulfill({ json: {
+    site: { name: 'Wiki' }, spaces: [{ slug: 'main', name: 'Docs' }, { slug: 'handbook', name: 'Handbook' }],
+    languages: ['en'],
+  } }));
+  await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: {
+    categories, pages: [home], page: home, homePageSlug: 'home', reactions: [],
+  } }));
+  await page.goto(fixture.origin + '/handbook');
+  const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
+  await expect(trail.getByRole('listitem')).toHaveText(['Handbook', 'Home']);
+  await expect(trail.getByRole('link', { name: 'Handbook' })).toHaveAttribute('href', '/handbook');
+  await expect(trail.locator('[aria-current="page"]')).toHaveText('Home');
+  const footer = page.getByRole('contentinfo');
+  await expect(footer).toContainText(/© \d{4} Wiki/);
+  await expect(footer).not.toContainText('Site loaded in');
 });

@@ -14510,3 +14510,26 @@ body:is(.profile-mode, .public-profile-mode) #app :is(a, button, input, select, 
   body.public-profile-mode #app .public-personal-info dl { grid-template-columns: minmax(0, 1fr); }
   body.profile-mode #app #profileContent .admin-section { padding: 20px 16px; }
 }
+
+.create-user-form {
+  display: grid;
+  gap: 16px;
+}
+.create-user-form > .admin-section {
+  margin-bottom: 0;
+}
+.create-user-password,
+.create-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.create-user-password input {
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 0;
+}
+.create-user-actions {
+  justify-content: flex-end;
+}

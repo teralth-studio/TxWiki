@@ -4,13 +4,11 @@ function validEmailAddress(value) {
   if (typeof value !== 'string' || value.length > 254) return false;
   const at = value.indexOf('@');
   if (at < 1 || at !== value.lastIndexOf('@') || at > 64) return false;
-  const domain = value.slice(at + 1);
-  const dot = domain.lastIndexOf('.');
-  if (dot < 1 || dot === domain.length - 1) return false;
-  for (const character of value) {
-    if (character.trim() === '') return false;
-  }
-  return true;
+  const localParts = value.slice(0, at).split('.');
+  const domainLabels = value.slice(at + 1).split('.');
+  return localParts.every(part => /^[a-z0-9!#$%&'*+\/=?^_`{|}~-]+$/i.test(part)) &&
+    domainLabels.length > 1 &&
+    domainLabels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
 }
 
 function senderEmailAddress(value) {

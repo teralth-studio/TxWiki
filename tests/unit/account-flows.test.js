@@ -38,9 +38,13 @@ function response() {
 test('password recovery uses only the submitted email and queues a single-use link', async () => {
   const sql = [], mails = [], invalidations = [];
   let matched = true, committed = false, lookup;
+  let lockedEmail = 'account@example.test';
   const conn = {
     async beginTransaction() {},
-    async execute(statement, params) { sql.push({ statement, params }); return [[]]; },
+    async execute(statement, params) {
+      sql.push({ statement, params });
+      return statement.startsWith('SELECT email') ? [[{ email: lockedEmail, verified_at: 'date' }]] : [[]];
+    },
     async commit() { committed = true; },
     async rollback() {},
     release() {},
@@ -74,6 +78,11 @@ test('password recovery uses only the submitted email and queues a single-use li
   assert.equal(mails[0][1], 'Reset your password');
   assert.equal(mails[0][2].values.reset_link, 'https://wiki.example.test/reset?token=reset-token');
   assert.equal(invalidations.length, 0);
+  lockedEmail = 'changed@example.test';
+  const changed = response();
+  await handler(req, changed, error => { failure = error; });
+  assert.equal(changed.body.message, res.body.message);
+  assert.equal(mails.length, 1);
   matched = false;
   const missing = response();
   await handler(req, missing, error => { failure = error; });
@@ -271,12 +280,14 @@ test('password change requires a verified account and correct current password e
 });
 
 test('successful password change queues the account notification and keeps its result', async () => {
-  const notifications = [], invalidations = [];
-  const user = { id: 8, username: 'Alice', email: 'person@example.test', password_hash: 'hash', verified_at: 'date' };
+  const notifications = [], invalidations = [], writes = [];
+  let affectedRows = 0;
+  const user = { id: 8, username: 'Alice', email: 'person@example.test', password_hash: 'hash', verified_at: 'date', must_change_password: true };
   const handler = route('/api/auth/password', '/api/auth/forgot', {
     auth() {},
     verifyCaptcha: async () => true,
-    query: async statement => statement.startsWith('SELECT') ? [user] : [],
+    query: async () => [user],
+    pool: { execute: async (_sql, params) => { writes.push(params); return [{ affectedRows }]; } },
     bcrypt: { compare: async () => true, hash: async () => 'new-hash' },
     notifySecurityChange: async (...args) => { notifications.push(args); return true; },
     invalidateUserSessions: async id => { invalidations.push(id); },
@@ -286,8 +297,21 @@ test('successful password change queues the account notification and keeps its r
   });
   const req = { body: { currentPassword: 'old', password: 'Valid123!' }, session: { user: { id: 8 }, rememberMe: true } };
   req.session.regenerate = done => { req.session = { cookie: {}, save: callback => callback() }; done(); };
-  const res = response();
   let failure;
+  const unchanged = response();
+  await handler({ ...req, body: { currentPassword: 'Valid123!', password: 'Valid123!' } }, unchanged, error => { failure = error; });
+  assert.equal(unchanged.code, 400);
+  assert.deepEqual(writes, []);
+
+  const stale = response();
+  await handler(req, stale, error => { failure = error; });
+  assert.equal(stale.code, 409);
+  assert.deepEqual(notifications, []);
+  assert.deepEqual(invalidations, []);
+  assert.deepEqual(Array.from(writes[0]), ['new-hash', 8, 'hash']);
+
+  affectedRows = 1;
+  const res = response();
   await handler(req, res, error => { failure = error; });
   assert.equal(failure, undefined);
   assert.equal(res.body.notificationQueued, true);

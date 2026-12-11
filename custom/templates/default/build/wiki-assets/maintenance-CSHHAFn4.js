@@ -1,1 +1,0 @@
-import{nn as e}from"./ui-CCamrxOe.js";import{u as t}from"./index-DkRscJZw.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`maintenance`});export{r as component};

@@ -88,7 +88,7 @@ export function ProfileSkeleton() {
 }
 
 export function ProfileHeader({ user, own, ownerPreview }: { user: User; own: boolean; ownerPreview: boolean }) {
-  const { t, lang } = usePrefs();
+  const { t, lang, timeZone } = usePrefs();
   const v = own ? { ...user.visibility, name: true, avatar: true } : user.visibility;
   return (
     <>
@@ -105,8 +105,8 @@ export function ProfileHeader({ user, own, ownerPreview }: { user: User; own: bo
           <h1 className="mt-3 text-xl font-semibold tracking-tight break-words">{v.name ? user.name : `@${user.username}`}</h1>
           <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground"><span className="break-all">@{user.username}</span>{v.role ? <RoleBadge role={user.role} /> : null}</p>
           <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            {v.lastActive ? <div className="flex gap-1.5"><dt className="text-muted-foreground">{t("Última actividad")}:</dt><dd>{formatDate(user.lastActive, lang, true)}</dd></div> : null}
-            {v.joined ? <div className="flex gap-1.5"><dt className="text-muted-foreground">{t("Se unió el")}</dt><dd>{formatDate(user.joined, lang)}</dd></div> : null}
+            {v.lastActive ? <div className="flex gap-1.5"><dt className="text-muted-foreground">{t("Última actividad")}:</dt><dd>{formatDate(user.lastActive, lang, true, timeZone)}</dd></div> : null}
+            {v.joined ? <div className="flex gap-1.5"><dt className="text-muted-foreground">{t("Se unió el")}</dt><dd>{formatDate(user.joined, lang, false, timeZone)}</dd></div> : null}
             {v.followers ? <div className="flex gap-1.5"><dd className="font-semibold">{user.followers}</dd><dt className="text-muted-foreground">{t("seguidores")}</dt></div> : null}
           </dl>
         </div>
@@ -141,15 +141,15 @@ function useProfileList<T>(id: string, section: string, enabled = true) {
 
 /* ---------- Perfil ---------- */
 export function ProfileAbout({ user, own }: { user: User; own: boolean }) {
-  const { t, lang } = usePrefs();
+  const { t, lang, timeZone } = usePrefs();
   const v = user.visibility;
   const rows: [string, ReactNode][] = [];
   if (v.name) rows.push([t("Nombre"), user.name]);
   rows.push([t("Usuario"), `@${user.username}`]);
   if (v.email) rows.push([t("Correo electrónico"), user.email]);
   if (v.role) rows.push([t("Rol"), t(user.role)]);
-  if (v.joined) rows.push([t("Fecha de registro"), formatDate(user.joined, lang)]);
-  if (v.lastActive) rows.push([t("Última actividad"), formatDate(user.lastActive, lang, true)]);
+  if (v.joined) rows.push([t("Fecha de registro"), formatDate(user.joined, lang, false, timeZone)]);
+  if (v.lastActive) rows.push([t("Última actividad"), formatDate(user.lastActive, lang, true, timeZone)]);
   return (
     <>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -169,13 +169,13 @@ export function ProfileAbout({ user, own }: { user: User; own: boolean }) {
 }
 
 /* ---------- Publicaciones ---------- */
-type FeedPost = { id: number; author_id: number; username: string; created_at: string; body: string; replies?: FeedPost[] };
+type FeedPost = { id: string; author_id: number; username: string; created_at: string; body: string; replies?: FeedPost[] };
 function toPost(item: FeedPost): Post {
   return { id: String(item.id), author: toUser({ id: item.author_id, username: item.username }), date: item.created_at, text: item.body, replies: (item.replies || []).map(toPost) };
 }
 
 export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
-  const { t, lang, me } = usePrefs();
+  const { t, lang, me, timeZone } = usePrefs();
   const query = useProfileList<{ posts: FeedPost[] }>(user.id, "feed");
   const client = useQueryClient();
   const posts = (query.data?.posts || []).map(toPost);
@@ -189,7 +189,7 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
     if (busy || !body.trim()) return;
     setBusy(true);
     try {
-      await api(endpoint, { method: "POST", body: { body: body.trim(), ...(parentId ? { parentId: Number(parentId) } : {}) } });
+      await api(endpoint, { method: "POST", body: { body: body.trim(), ...(parentId ? { parentId } : {}) } });
       if (parentId) setReply(null); else { setText(""); query.setPage(0); }
       await client.invalidateQueries({ queryKey: ["public-profile", user.id, "feed"] });
       toast.success(t("Publicación enviada."));
@@ -234,7 +234,7 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-3">
                   <UserAvatar user={a} size={40} />
                   <div className="min-w-0">
-                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Link to="/profile/$id" params={{ id: a.id }} className="font-semibold hover:underline">{a.name}</Link><time dateTime={p.date} className="text-xs text-muted-foreground">{formatDate(p.date, lang, true)}</time></p>
+                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Link to="/profile/$id" params={{ id: a.id }} className="font-semibold hover:underline">{a.name}</Link><time dateTime={p.date} className="text-xs text-muted-foreground">{formatDate(p.date, lang, true, timeZone)}</time></p>
                     <p className="mt-1 text-[0.94rem] break-words">{p.text}</p>
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><MessageSquare className="size-3.5" aria-hidden />{p.replies.length} {t("respuestas")}</p>
                     {canPost ? <Button type="button" variant="ghost" size="sm" onClick={() => setReply({ id: p.id, text: "" })}>{t("Responder")}</Button> : null}
@@ -246,7 +246,7 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
                     {p.replies.map(r => { const ra = r.author; return (
                       <li key={r.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2.5">
                         <UserAvatar user={ra} size={28} />
-                        <div className="min-w-0"><p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Reply className="size-3 text-muted-foreground" aria-hidden /><Link to="/profile/$id" params={{ id: ra.id }} className="font-semibold hover:underline">{ra.name}</Link><time dateTime={r.date} className="text-xs text-muted-foreground">{formatDate(r.date, lang, true)}</time></p><p className="text-sm break-words">{r.text}</p></div>{me && (own || ra.id === me.id) ? <Button type="button" size="icon" variant="ghost" aria-label={t("Eliminar")} onClick={() => setDel(r.id)}><Trash2 aria-hidden /></Button> : null}
+                        <div className="min-w-0"><p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Reply className="size-3 text-muted-foreground" aria-hidden /><Link to="/profile/$id" params={{ id: ra.id }} className="font-semibold hover:underline">{ra.name}</Link><time dateTime={r.date} className="text-xs text-muted-foreground">{formatDate(r.date, lang, true, timeZone)}</time></p><p className="text-sm break-words">{r.text}</p></div>{me && (own || ra.id === me.id) ? <Button type="button" size="icon" variant="ghost" aria-label={t("Eliminar")} onClick={() => setDel(r.id)}><Trash2 aria-hidden /></Button> : null}
                       </li>
                     ); })}
                   </ul>
@@ -279,7 +279,7 @@ const activityLabels: Record<string, string> = {
   managing_site: "Administró el sitio",
 };
 export function ProfileActivity({ user }: { user: User; own: boolean }) {
-  const { t, lang } = usePrefs();
+  const { t, lang, timeZone } = usePrefs();
   const visible = user.visibility.activity;
   const pg = useProfileList<{ activity: { id: number; action: string; created_at: string }[] }>(user.id, "activity", visible);
   if (!visible) return <EmptyState title={t("Actividad no visible")} text={t("Esta persona ha decidido no mostrar su actividad.")} />;
@@ -290,7 +290,7 @@ export function ProfileActivity({ user }: { user: User; own: boolean }) {
     <ol className="divide-y rounded-md border bg-card">
       {pg.data.activity.map(item => <li key={item.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 px-3.5 py-3">
         <span className="mt-0.5 flex size-7 items-center justify-center rounded-full border bg-background text-muted-foreground"><FilePen className="size-3.5" aria-hidden /></span>
-        <div className="min-w-0"><p className="text-sm break-words">{t(activityLabels[item.action] || "Actividad")}</p><time className="text-xs text-muted-foreground" dateTime={item.created_at}>{formatDate(item.created_at, lang, true)}</time></div>
+        <div className="min-w-0"><p className="text-sm break-words">{t(activityLabels[item.action] || "Actividad")}</p><time className="text-xs text-muted-foreground" dateTime={item.created_at}>{formatDate(item.created_at, lang, true, timeZone)}</time></div>
       </li>)}
     </ol>
     <Pager page={pg.page} pages={pg.pages} onPage={pg.setPage} />

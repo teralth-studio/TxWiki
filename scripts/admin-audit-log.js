@@ -97,6 +97,7 @@ function describeAdminAction(method, path, body = {}) {
   if (pathname === '/api/admin/roles') return action('roles.updated');
   if (pathname === '/api/admin/header-links') return action('header-links.updated');
   if (pathname.startsWith('/api/admin/languages')) return action('languages.updated');
+  if (pathname === '/api/admin/users' && normalizedMethod === 'POST') return action('user.created');
   if (pathname.startsWith('/api/admin/users')) {
     if (segments.at(-1) === 'reset-password') return action('user.password.reset', segments.at(-2));
     if (segments.at(-1) === 'role') return action('user.role.updated', segments.at(-2));

@@ -197,3 +197,46 @@ test('editable SMTP templates render available variables and keep security token
   assert.throws(() => validateMessage('password_reset', { ...template, html: '<p>{{unknown}}</p>' }), { status: 400 });
   assert.ok(Object.hasOwn(messages, 'smtp_test'));
 });
+
+
+test('feed notifications have editable templates', () => {
+  const { messages, validateMessage, renderMessage } = require('../../scripts/email-message-settings');
+  for (const id of ['feed_post', 'feed_reply']) {
+    const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../scripts/default-emails', id + '.html'), 'utf8');
+    const template = validateMessage(id, { subject: messages[id][0], html });
+    const result = renderMessage(template, {
+      username: 'reader', actor_name: 'writer', feed_link: 'https://wiki.test/profile/1/posts',
+    }, value => value);
+    assert.match(result.text, /writer (wrote|replied)/);
+    assert.match(result.text, /https:\/\/wiki\.test\/profile\/1\/posts/);
+    assert.doesNotMatch(result.text, /\{\{/);
+    const withMessage = validateMessage(id, { subject: template.subject, html: '<pre>{{message}}</pre>' });
+    const rendered = renderMessage(withMessage, { message: '<b>plain text</b> &\nSecond line' }, value => value);
+    assert.equal(rendered.html, '<pre>&lt;b&gt;plain text&lt;/b&gt; &amp;\nSecond line</pre>');
+    assert.throws(() => validateMessage(id, { ...template, subject: '{{message}}' }), { status: 400 });
+  }
+});
+
+
+test('the feed dispatcher queues posts and replies for the owner using the configured site link', async () => {
+  const source = require('node:fs').readFileSync('server.js', 'utf8');
+  const start = source.indexOf('async function notifyFeedActivity(');
+  const end = source.indexOf("\nrequire('./scripts/public-profiles')", start);
+  assert.ok(start >= 0 && end > start);
+  const sent = [];
+  const context = {
+    mailer: {}, validEmailAddress: () => true, URL, process: { env: { BASE_URL: 'https://wiki.test' } },
+    emailTemplate: (name, values) => ({ name, values }),
+    enqueueMail: async (...args) => sent.push(args),
+  };
+  require('node:vm').runInNewContext(source.slice(start, end), context);
+  const owner = { user_id: 5, username: 'reader', email: 'reader@example.test' };
+  for (const isReply of [false, true]) await context.notifyFeedActivity({ owner, actor: { username: 'writer' }, isReply, message: isReply ? 'Reply body' : 'Post body' });
+  assert.deepEqual(sent.map(([to, subject, body]) => [to, subject, body.name, body.values.feed_link, body.values.message]), [
+    ['reader@example.test', 'New post on your feed', 'feed_post.html', 'https://wiki.test/profile/5/posts', 'Post body'],
+    ['reader@example.test', 'New reply on your feed', 'feed_reply.html', 'https://wiki.test/profile/5/posts', 'Reply body'],
+  ]);
+  context.mailer = null;
+  await context.notifyFeedActivity({ owner, actor: { username: 'writer' }, isReply: false });
+  assert.equal(sent.length, 2);
+});

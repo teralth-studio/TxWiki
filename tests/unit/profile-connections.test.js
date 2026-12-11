@@ -53,6 +53,7 @@ for (const decodedSettings of [false, true]) test(
   await pool.execute('INSERT INTO users (id,username,email,password_hash,role,verified_at) VALUES (1,?,?,?,?,CURRENT_TIMESTAMP)', ['alice', 'alice@example.test', 'hash', 'administrator']);
   await pool.execute('INSERT INTO users (id,username,email,password_hash,role,verified_at) VALUES (2,?,?,?,?,CURRENT_TIMESTAMP)', ['bob', 'bob@example.test', 'hash', 'user']);
   await pool.query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
+  await pool.query('CREATE TABLE account_tokens (user_id INTEGER NOT NULL, purpose TEXT NOT NULL, used_at TEXT)');
   await pool.query('UPDATE users SET is_primary_admin=1 WHERE id=1');
   await ensureProfileSchema(pool); await ensureProfileSchema(pool);
   const decodeSettings = rows => decodedSettings && Array.isArray(rows)
@@ -112,6 +113,16 @@ for (const decodedSettings of [false, true]) test(
   assert.equal(profileResponse.status, 200, await profileResponse.text());
   assert.equal((await query('SELECT username FROM users WHERE id=1'))[0].username, 'alice-new');
   assert.equal((await query('SELECT username FROM users WHERE id=2'))[0].username, 'bob');
+  assert.equal((await (await request('/api/profile')).json()).profile.timeZone, null);
+  const accountOptions = { username: 'alice-new', fullName: 'Alice Person', preferredLanguage: 'es' };
+  assert.equal((await request('/api/profile','PUT',{ ...accountOptions, timeZone: 'Bad/Zone' })).status, 400);
+  assert.equal((await request('/api/profile','PUT',{ ...accountOptions, timeZone: 'Asia/Tokyo' })).status, 200);
+  assert.equal((await (await request('/api/profile')).json()).profile.timeZone, 'Asia/Tokyo');
+  await request('/api/profile','PUT', accountOptions);
+  assert.equal((await (await request('/api/profile')).json()).profile.timeZone, 'Asia/Tokyo');
+  await request('/api/profile','PUT',{ ...accountOptions, timeZone: null });
+  assert.equal((await (await request('/api/profile')).json()).profile.timeZone, null);
+
   assert.equal((await request('/api/profile/notifications', 'PUT', { loginNotifications: false })).status, 200);
   assert.equal((await query('SELECT login_notifications FROM user_profiles WHERE user_id=1'))[0].login_notifications, 0);
   const invalidAvatar = new FormData();
@@ -186,10 +197,12 @@ for (const decodedSettings of [false, true]) test(
   assert.equal(queuedMails[1][2].template, 'email_change_requested.html');
   assert.ok(queuedMails.every(([, , content]) => !content.html));
   const emailToken = lastToken;
+  await query("INSERT INTO account_tokens (user_id,purpose) VALUES (2,'reset')");
   assert.equal((await query('SELECT email FROM users WHERE id=2'))[0].email, 'bob@example.test');
   assert.equal((await request('/api/profile/email/confirm', 'POST', { token: 'wrong-token' })).status, 400);
   assert.equal((await request('/api/profile/email/confirm', 'POST', { token: emailToken })).status, 200);
   assert.equal((await query('SELECT email FROM users WHERE id=2'))[0].email, 'new-bob@example.test');
+  assert.ok((await query("SELECT used_at FROM account_tokens WHERE user_id=2 AND purpose='reset'"))[0].used_at);
   await request('/test/session/2', 'POST');
   assert.equal((await request('/api/profile/email/confirm', 'POST', { token: emailToken })).status, 400);
   revoked.add('account.connections');
@@ -232,4 +245,19 @@ for (const decodedSettings of [false, true]) test(
   assert.deepEqual(await query('SELECT setting_value FROM settings WHERE setting_key=?', ['oauth_custom-example']), []);
 
 
+});
+
+
+test('profile schema upgrades a legacy profile and preserves inherited time zone', async () => {
+  const pool = new SqlitePool(':memory:');
+  try {
+    await pool.query("CREATE TABLE user_profiles (user_id INTEGER PRIMARY KEY, full_name TEXT NOT NULL)");
+    await pool.query("INSERT INTO user_profiles (user_id,full_name) VALUES (1,'Reader')");
+    await ensureProfileSchema(pool);
+    await ensureProfileSchema(pool);
+    const [[account]] = await pool.query('SELECT full_name,time_zone FROM user_profiles WHERE user_id=1');
+    assert.deepEqual(account, { full_name: 'Reader', time_zone: null });
+  } finally {
+    await pool.end();
+  }
 });

@@ -1,5 +1,8 @@
 // Generated from the Spanish source strings. Keys are the Spanish text.
 export const EN: Record<string, string> = {
+  "Foto, nombre de usuario, nombre, idioma y zona horaria.": "Account photo, username, name, language and time zone.",
+  "Zona horaria": "Time zone",
+  "Usar la zona horaria del sitio": "Use the site time zone",
   "La sesión expiró. Actualiza la página e inténtalo de nuevo.": "Your session expired. Refresh the page and try again.",
   "Tareas": "Tasks",
   "Visor de imágenes": "Image viewer",
@@ -285,6 +288,13 @@ export const EN: Record<string, string> = {
   "Has dejado de seguir a {n}.": "You no longer follow {n}.",
   "Hay un borrador sin publicar de hace 12 minutos.": "There is an unpublished draft from 12 minutes ago.",
   "Hemos enviado un enlace de confirmación a": "We sent a confirmation link to",
+  "Confirma esta dirección para activar tu cuenta:": "Confirm this email address to activate your account:",
+  "Abre el enlace de tu correo o solicita uno desde esta pantalla.": "Open the link in your email or request one here.",
+  "Enviar correo de verificación": "Send verification email",
+  "La contraseña nueva debe ser distinta de la inicial.": "The new password must differ from the initial password.",
+  "La contraseña cambió o venció. Vuelve a iniciar sesión.": "The password changed or expired. Sign in again.",
+  "La verificación requiere que SMTP esté configurado.": "Email verification requires an SMTP configuration.",
+  "El correo de la cuenta no es válido.": "The account email address is invalid.",
   "Hemos enviado un enlace de verificación a": "We sent a verification link to",
   "Idioma": "Language",
   "Imagen": "Image",
@@ -446,7 +456,7 @@ export const EN: Record<string, string> = {
   "Sin resultados para esta búsqueda.": "No results for this search.",
   "Sin vincular": "Not linked",
   "Sin árbol ni reacciones": "No tree or reactions",
-  "Sitio cargado en {n}s": "Site loaded in {n}s",
+  "Ruta de navegación": "Breadcrumb",
   "Solicitar un enlace nuevo": "Request a new link",
   "Solicitud": "Request",
   "Solo los seguidores de este perfil pueden publicar aquí.": "Only this profile's followers can post here.",
@@ -692,6 +702,9 @@ export const EN: Record<string, string> = {
 };
 
 export const DE: Record<string, string> = {
+  "Foto, nombre de usuario, nombre, idioma y zona horaria.": "Foto, Benutzername, Name, Sprache und Zeitzone.",
+  "Zona horaria": "Zeitzone",
+  "Usar la zona horaria del sitio": "Zeitzone der Website verwenden",
   "Buscar…": "Suchen…",
   "Iniciar sesión": "Anmelden",
   "Cerrar sesión": "Abmelden",
@@ -708,7 +721,7 @@ export const DE: Record<string, string> = {
   "Gracias, hemos registrado tu opinión.": "Danke, wir haben Ihre Rückmeldung gespeichert.",
   "Explorar espacios": "Bereiche erkunden",
   "Espacios": "Bereiche",
-  "Sitio cargado en {n}s": "Seite geladen in {n}s",
+  "Ruta de navegación": "Brotkrumennavigation",
   "Esta página aún no está traducida a {lang}. Se muestra la versión en español.": "Diese Seite wurde noch nicht ins {lang} übersetzt. Es wird die spanische Fassung angezeigt.",
   "Idioma": "Sprache",
   "Cambiar a tema claro": "Zum hellen Design wechseln",
@@ -761,6 +774,9 @@ export const DE: Record<string, string> = {
 };
 
 export const FR: Record<string, string> = {
+  "Foto, nombre de usuario, nombre, idioma y zona horaria.": "Photo, identifiant, nom, langue et fuseau horaire.",
+  "Zona horaria": "Fuseau horaire",
+  "Usar la zona horaria del sitio": "Utiliser le fuseau horaire du site",
   "Buscar…": "Rechercher…",
   "Iniciar sesión": "Se connecter",
   "Cerrar sesión": "Se déconnecter",
@@ -777,7 +793,7 @@ export const FR: Record<string, string> = {
   "Gracias, hemos registrado tu opinión.": "Merci, votre avis a été enregistré.",
   "Explorar espacios": "Explorer les espaces",
   "Espacios": "Espaces",
-  "Sitio cargado en {n}s": "Site chargé en {n}s",
+  "Ruta de navegación": "Fil d’Ariane",
   "Esta página aún no está traducida a {lang}. Se muestra la versión en español.": "Cette page n'est pas encore traduite en {lang}. La version espagnole est affichée.",
   "Idioma": "Langue",
   "Cambiar a tema claro": "Passer au thème clair",
@@ -830,6 +846,9 @@ export const FR: Record<string, string> = {
 };
 
 export const PT: Record<string, string> = {
+  "Foto, nombre de usuario, nombre, idioma y zona horaria.": "Foto, nome de usuário, nome, idioma e fuso horário.",
+  "Zona horaria": "Fuso horário",
+  "Usar la zona horaria del sitio": "Usar o fuso horário do site",
   "Buscar…": "Buscar…",
   "Iniciar sesión": "Entrar",
   "Cerrar sesión": "Sair",
@@ -846,7 +865,7 @@ export const PT: Record<string, string> = {
   "Gracias, hemos registrado tu opinión.": "Obrigado, registramos sua opinião.",
   "Explorar espacios": "Explorar espaços",
   "Espacios": "Espaços",
-  "Sitio cargado en {n}s": "Site carregado em {n}s",
+  "Ruta de navegación": "Caminho de navegação",
   "Esta página aún no está traducida a {lang}. Se muestra la versión en español.": "Esta página ainda não foi traduzida para {lang}. A versão em espanhol é exibida.",
   "Idioma": "Idioma",
   "Cambiar a tema claro": "Mudar para o tema claro",

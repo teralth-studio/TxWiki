@@ -16,6 +16,6 @@ describe("translations", () => {
     expect(translate("en", "Texto sin traducir")).toBe("Texto sin traducir");
   });
   it("keeps the load-time wording with its number", () => {
-    expect(translate("en", "Sitio cargado en {n}s", { n: "0.18" })).toBe("Site loaded in 0.18s");
+    expect(translate("en", "Ruta de navegación")).toBe("Breadcrumb");
   });
 });

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Construction, Languages, ListTree, Meh, ThumbsDown, ThumbsUp } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDate, timeZoneName, usePrefs, useT, useViewState } from "@/lib/prefs";
+import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
 import { useSite } from "@/data/site";
 import { ApiError, api } from "@/lib/api";
 import { ErrorScreen } from "@/components/common/error-page";
@@ -9,6 +10,7 @@ import { PublishedHtml } from "@/content/published";
 import { toast } from "sonner";
 import { moods, reactionCounts, slugify, useWiki, type Reaction, type Space, type Page } from "@/data/wiki";
 import { AuthorPill, EmptyState, ErrorState, PageLink, RestrictedState, ScrollRegion } from "@/components/common/ui";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Heading, Prose } from "@/components/blocks/basic";
 import { Attachments } from "@/components/blocks/media";
 import { Blocks } from "@/content/render";
@@ -42,19 +44,42 @@ function useToc(bodyRef: RefObject<HTMLElement | null>, scrollRef: RefObject<HTM
   return { items, active };
 }
 
-function jump(e: MouseEvent, id: string) {
-  e.preventDefault();
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  document.getElementById(id)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
-  window.history.replaceState(window.history.state, "", `#${id}`);
+function scrollToSection(scroller: HTMLElement, target: HTMLElement, focus: boolean) {
+  let collapsed = target.parentElement?.closest<HTMLDetailsElement>("details:not([open])");
+  while (collapsed) {
+    collapsed.open = true;
+    collapsed = collapsed.parentElement?.closest<HTMLDetailsElement>("details:not([open])");
+  }
+  if (focus) {
+    if (target.tabIndex < 0 && !target.hasAttribute("tabindex")) {
+      target.tabIndex = -1;
+      target.addEventListener("blur", () => target.removeAttribute("tabindex"), { once: true });
+    }
+    target.focus({ preventScroll: true });
+  }
+  const offset = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop;
+  const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 24;
+  const smooth = focus && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  scroller.scrollTo({ top: scroller.scrollTop + offset - margin, behavior: smooth ? "smooth" : "instant" });
 }
 
-function TocList({ items, active, onPick, follow }: { items: TocItem[]; active: string; onPick?: () => void; follow?: boolean }) {
+function fragmentId(hash: string) {
+  try { return decodeURIComponent(hash.replace(/^#/, "")); }
+  catch { return ""; }
+}
+
+function TocList({ items, active, onPick, follow }: { items: TocItem[]; active: string; onPick: (id: string) => void; follow?: boolean }) {
   const t = useT();
   const navRef = useRef<HTMLElement>(null);
-  // Keep the active entry visible inside the side column (never used inside the article itself).
   useEffect(() => {
-    if (follow) navRef.current?.querySelector('[aria-current="location"]')?.scrollIntoView({ block: "nearest" });
+    if (!follow) return;
+    const scroller = navRef.current?.closest<HTMLElement>(".tx-scroll");
+    const entry = navRef.current?.querySelector('[aria-current="location"]');
+    if (!scroller || !entry) return;
+    const panel = scroller.getBoundingClientRect();
+    const bounds = entry.getBoundingClientRect();
+    if (bounds.top < panel.top) scroller.scrollTop += bounds.top - panel.top;
+    else if (bounds.bottom > panel.bottom) scroller.scrollTop += bounds.bottom - panel.bottom;
   }, [active, follow]);
   const min = Math.min(...items.map((i) => i.level), 6);
   return (
@@ -64,7 +89,11 @@ function TocList({ items, active, onPick, follow }: { items: TocItem[]; active: 
           const on = it.id === active;
           return (
             <li key={it.id} style={{ paddingLeft: `${(it.level - min) * 0.75}rem` }}>
-              <a href={`#${it.id}`} onClick={(e) => { jump(e, it.id); onPick?.(); }} aria-current={on ? "location" : undefined}
+              <a href={"#" + encodeURIComponent(it.id)} onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                onPick(it.id);
+              }} aria-current={on ? "location" : undefined}
                 className={cn("flex items-baseline gap-2 rounded-sm py-1 text-[0.82rem] leading-snug", on ? "font-bold text-foreground" : "text-muted-foreground hover:text-foreground")}>
                 <span aria-hidden className={cn("size-1.5 shrink-0 -translate-y-px rounded-full", on ? "bg-primary" : "bg-transparent")} />
                 <span className="min-w-0">{it.text}</span>
@@ -78,7 +107,7 @@ function TocList({ items, active, onPick, follow }: { items: TocItem[]; active: 
 }
 
 function Meta({ page }: { page: Page }) {
-  const { t, lang } = usePrefs();
+  const { t, lang, timeZone } = usePrefs();
   const { openSearch } = useSearchDialog();
   const author = page.author;
   return (
@@ -86,7 +115,7 @@ function Meta({ page }: { page: Page }) {
       <div>
         <p className="tx-label mb-2">{t("Última edición por")}</p>
         {author?.id ? <AuthorPill user={author} /> : author ? <span>{author.name}</span> : null}
-        <p className="mt-2 text-xs text-muted-foreground"><time dateTime={page.updatedAt}>{formatDate(page.updatedAt, lang, true)}</time><span className="block font-mono text-[0.68rem]">{timeZoneName()}</span></p>
+        <p className="mt-2 text-xs text-muted-foreground"><time dateTime={page.updatedAt}>{formatDate(page.updatedAt, lang, true, timeZone)}</time><span className="block font-mono text-[0.68rem]">{timeZone}</span></p>
       </div>
       {page.tags.length ? (
         <div>
@@ -198,6 +227,29 @@ export function WikiShell({ spaceSlug, space, activePath, aside, children, scrol
   );
 }
 
+function ArticleBreadcrumb({ page, space }: { page: Page; space: Space }) {
+  const t = useT();
+  return (
+    <Breadcrumb aria-label={t("Ruta de navegación")} className="mb-2">
+      <BreadcrumbList className="gap-x-1.5 gap-y-1 text-xs sm:gap-x-2">
+        <BreadcrumbItem className="min-w-0">
+          <BreadcrumbLink href={"/" + encodeURIComponent(space.home)} className="min-w-0 font-medium wrap-anywhere hover:underline">{space.name}</BreadcrumbLink>
+        </BreadcrumbItem>
+        {page.categoryTrail?.map(({ id, title }) => (
+          <Fragment key={id}>
+            <BreadcrumbSeparator className="shrink-0" />
+            <BreadcrumbItem className="min-w-0"><span className="min-w-0 wrap-anywhere">{title}</span></BreadcrumbItem>
+          </Fragment>
+        ))}
+        <BreadcrumbSeparator className="shrink-0" />
+        <BreadcrumbItem className="min-w-0">
+          <span aria-current="page" className="min-w-0 font-medium text-foreground wrap-anywhere">{page.title}</span>
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
+
 export function WikiPage({ page, space }: { page: Page; space?: Space | undefined }) {
   const { t, lang, ready } = usePrefs();
   const state = useViewState();
@@ -208,14 +260,49 @@ export function WikiPage({ page, space }: { page: Page; space?: Space | undefine
   const { items, active } = useToc(bodyRef, scrollRef, [page.path, state, lang, ready]);
   const [tocOpen, setTocOpen] = useState(false);
 
-  useEffect(() => {
-    let hash = window.location.hash.slice(1);
-    try { hash = decodeURIComponent(hash); } catch {}
-    const target = hash ? document.getElementById(hash) : null;
-    if (target) target.scrollIntoView({ block: "start" });
-    else scrollRef.current?.scrollTo({ top: 0 });
+  const hash = useLocation({ select: location => location.hash });
+  const navigate = useNavigate();
+  const anchorFocus = useRef(false);
+
+  const jumpTo = (id: string) => {
+    const scroller = scrollRef.current;
+    const target = document.getElementById(id);
+    if (!scroller || !target || !scroller.contains(target)) return;
     setTocOpen(false);
-  }, [page.path, ready]);
+    if (fragmentId(hash) === id) {
+      requestAnimationFrame(() => scrollToSection(scroller, target, true));
+    } else {
+      anchorFocus.current = true;
+      void navigate({ hash: encodeURIComponent(id), search: true, resetScroll: false, hashScrollIntoView: false });
+    }
+  };
+
+  const handleArticleLink = (event: MouseEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+    if (!link?.hash || link.hasAttribute("download") || (link.target && link.target !== "_self") ||
+        link.origin !== location.origin || link.pathname !== location.pathname || link.search !== location.search) return;
+    event.preventDefault();
+    const id = fragmentId(link.hash);
+    if (id) jumpTo(id);
+  };
+
+  useEffect(() => { setTocOpen(false); }, [page.path]);
+
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || state === "loading") return;
+    const focus = anchorFocus.current;
+    anchorFocus.current = false;
+    if (!hash) {
+      scroller.scrollTo({ top: 0, behavior: "instant" });
+      return;
+    }
+    const target = document.getElementById(fragmentId(hash));
+    if (!target || !scroller.contains(target)) return;
+    const frame = requestAnimationFrame(() => scrollToSection(scroller, target, focus));
+    return () => cancelAnimationFrame(frame);
+  }, [hash, page.path, page.html, state, ready]);
 
   const loading = state === "loading";
   const showContent = !loading && state !== "error";
@@ -225,7 +312,7 @@ export function WikiPage({ page, space }: { page: Page; space?: Space | undefine
     <div className="space-y-3" aria-hidden><div className="tx-skel h-2.5 w-24" />{[80, 60, 70, 50, 65].map((w) => <div key={w} className="tx-skel h-3.5" style={{ width: `${w}%` }} />)}<div className="tx-skel mt-6 h-8 w-36 rounded-full!" /></div>
   ) : showContent ? (
     <div className="space-y-6">
-      {items.length > 1 ? (<div><p className="tx-label mb-2">{t("En esta página")}</p><TocList items={items} active={active} follow /></div>) : null}
+      {items.length > 1 ? (<div><p className="tx-label mb-2">{t("En esta página")}</p><TocList items={items} active={active} onPick={jumpTo} follow /></div>) : null}
       <Meta page={page} />
     </div>
   ) : null;
@@ -233,13 +320,13 @@ export function WikiPage({ page, space }: { page: Page; space?: Space | undefine
   return (
     <WikiShell space={space} spaceSlug={page.space} activePath={flat ? undefined : page.path} aside={aside} scrollRef={scrollRef} bare={flat}>
       {loading ? <ArticleSkeleton /> : state === "error" ? <ErrorState /> : (
-        <article aria-label={page.title}>
+        <article aria-label={page.title} onClick={handleArticleLink}>
           {page.wip ? (
             <p role="note" className="mb-5 flex items-start gap-2 rounded-md border border-warning/35 bg-warning-soft px-3 py-2 text-sm text-warning"><Construction className="mt-0.5 size-4 shrink-0" aria-hidden /><span><strong>{t("Trabajo en curso.")}</strong> {t("Esta página se está redactando y puede cambiar.")}</span></p>
           ) : null}
+          {!flat && space ? <ArticleBreadcrumb page={page} space={space} /> : null}
           <div ref={bodyRef} lang={page.language || lang}>
             <Prose>
-              {!flat && space ? <p className="tx-label">{space.name}{page.kind === "cover" ? ` · ${t("Portada")}` : ""}</p> : null}
               <div className="mt-2!"><Heading level={1} id={slugify(page.title) || "article-title"}>{page.title}</Heading></div>
               {page.summary ? <p className="mt-3! text-lg leading-relaxed text-muted-foreground">{page.summary}</p> : null}
 
@@ -247,7 +334,7 @@ export function WikiPage({ page, space }: { page: Page; space?: Space | undefine
                 <details open={tocOpen} onToggle={(e) => setTocOpen(e.currentTarget.open)} className="group rounded-md border bg-card xl:hidden">
                   <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-3.5 py-2.5 text-sm font-medium [&::-webkit-details-marker]:hidden"><ListTree className="size-4 text-muted-foreground" aria-hidden />{t("En esta página")}<span className="ml-auto text-xs font-normal text-muted-foreground">{t("índice, autor y etiquetas")}</span></summary>
                   <div className="space-y-5 border-t px-3.5 py-3.5">
-                    {items.length > 1 ? <TocList items={items} active={active} onPick={() => setTocOpen(false)} /> : null}
+                    {items.length > 1 ? <TocList items={items} active={active} onPick={jumpTo} /> : null}
                     <Meta page={page} />
                   </div>
                 </details>

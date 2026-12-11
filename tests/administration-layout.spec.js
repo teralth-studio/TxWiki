@@ -524,6 +524,7 @@ test('admin home opens the Dashboard with grouped navigation and site overview',
   await page.goto(`${origin}/admin`);
   await expect(page.locator('link[href*="/authentication"]')).toHaveCount(0);
   await expect(page.locator('#adminPanel h1')).toHaveText('Dashboard');
+  await expect(page.locator('#footerCopyright')).toHaveText(/^© \d{4} Teralth Wiki$/);
   await expect(page.locator('.admin-brand')).toContainText('Teralth Wiki');
   await expect(page.locator('.admin-brand')).toBeVisible();
   expect((await page.locator('.admin-brand').boundingBox()).y).toBeLessThan(45);
@@ -1072,4 +1073,49 @@ await page.goto(origin+'/admin/pages');await expect(page.locator('#sidebar')).to
 
 test('editor back confirms unsaved changes and creation keeps its fields',async({page})=>{
 await page.goto(origin+'/admin/pages');await page.locator('#newPage').click();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editorHeading')).toHaveText('Create new page');await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();for(const selector of ['#editIconMode','#editLanguage','#editPageType'])await expect(page.locator(selector)).toBeVisible();await page.locator('#editTitle').fill('Draft');await page.locator('#cancelEditor').click();await page.locator('dialog.tx-dialog .dialog-cancel').click();await expect(page.locator('#pageEditor')).toBeVisible();await page.locator('#cancelEditor').click();await page.locator('dialog.tx-dialog .dialog-confirm').click();await expect(page.locator('#pageRows')).toBeVisible();
+});
+
+test('administrators can create a local user from its own page and cancel without saving', async ({ page }) => {
+  const roles = [{ roleKey: 'user', name: 'User' }, { roleKey: 'editor', name: 'Editor' }];
+  const users = [];
+  const requests = [];
+  await page.route('**/api/admin/users/creation-options', route => route.fulfill({ json: { roles, canEnableUser: true } }));
+  await page.route('**/api/admin/users', async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      requests.push(body);
+      users.push({ id: 2, username: body.username, email: body.email, role: body.roleKey, verified_at: '2026-12-10' });
+      await route.fulfill({ status: 201, json: { id: 2, enabled: body.enableUser } });
+    } else await route.fulfill({ json: { roles, users } });
+  });
+  await page.goto(origin + '/admin/users');
+  await page.getByRole('button', { name: 'Add user' }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/new$/);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Add user' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/users$/);
+  expect(requests).toHaveLength(0);
+  await page.getByRole('button', { name: 'Add user' }).click();
+  const form = page.locator('#createUserForm');
+  await form.getByRole('button', { name: 'Create user' }).click();
+  expect(requests).toHaveLength(0);
+  await form.getByLabel('Username').fill('wiki-editor');
+  await form.getByLabel('Email address').fill('editor@example.test');
+  await form.getByRole('button', { name: 'Generate password' }).click();
+  await expect(form.getByLabel('Initial password')).toHaveValue(/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[!@#$%&*]).{24}$/);
+  const change = form.getByRole('switch', { name: 'Require password change at sign-in' });
+  await expect(change).toBeChecked();
+  await change.uncheck();
+  await form.getByRole('combobox', { name: 'Select a role' }).selectOption('editor');
+  const activation = form.getByRole('switch', { name: 'User enabled' });
+  await expect(activation).not.toBeChecked();
+  await expect(form.getByText('Requires email verification (SMTP).')).toBeVisible();
+  await activation.check();
+  await expect(form.getByText('Can sign in without email verification.')).toBeVisible();
+  await form.getByRole('button', { name: 'Create user' }).click();
+  await expect(page).toHaveURL(/\/admin\/users$/);
+  await expect(page.getByText('wiki-editor', { exact: true })).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ username: 'wiki-editor', fullName: '', roleKey: 'editor', mustChangePassword: false, enableUser: true });
 });

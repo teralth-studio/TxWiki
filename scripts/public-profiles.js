@@ -148,7 +148,7 @@ function sanitizeBiography(value, userId) {
 }
 const { requireAccountPermission } = require('./account-permissions');
 
-function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter, uploadsRoot = path.resolve(__dirname, '../uploads') }) {
+function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter, notifyFeedActivity = async () => {}, uploadsRoot = path.resolve(__dirname, '../uploads') }) {
   let imageJobs=0;
   const ensure = (id) => query("INSERT IGNORE INTO public_profiles (user_id,biography) VALUES (?,'')", [id]);
   const wrap = (callback) => async (req, res, next) => {
@@ -173,7 +173,7 @@ function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter,
     return row;
   };
   const verified = async (req) => {
-    const [user] = await query('SELECT id,verified_at,must_change_password FROM users WHERE id=?', [
+    const [user] = await query('SELECT id,username,verified_at,must_change_password FROM users WHERE id=?', [
       req.session.user.id,
     ]);
     if (!user?.verified_at || user.must_change_password)
@@ -607,17 +607,21 @@ function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter,
     auth,
     limiter,
     wrap(async (req, res) => {
-      await verified(req);
+      const actor = await verified(req);
       const body = req.body?.body,
-        parent = req.body?.parentId || null;
+        parent = req.body?.parentId ?? null;
       if (
         typeof body !== 'string' ||
         !body.trim() ||
         body.length > 2000 ||
-        /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(body) ||
-        (parent && !/^[a-f0-9]{32}$/.test(parent))
+        /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(body)
       )
         throw fail('Write a message of up to 2,000 characters.');
+      if (parent !== null && (typeof parent !== 'string' || !/^[a-f0-9]{32}$/.test(parent)))
+        throw fail('Post not found.', 404);
+      const id = crypto.randomBytes(16).toString('hex');
+      const message = body.trim();
+      let owner;
       const conn = await pool.getConnection();
       try {
         await conn.beginTransaction();
@@ -637,19 +641,22 @@ function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter,
           );
           if (counts[0].total >= 50) throw fail('This post has reached its reply limit.');
         }
-        const id = crypto.randomBytes(16).toString('hex');
         await conn.execute(
           'INSERT INTO profile_feed (id,user_id,author_id,parent_id,body) VALUES (?,?,?,?,?)',
-          [id, row.user_id, req.session.user.id, parent, body.trim()],
+          [id, row.user_id, req.session.user.id, parent, message],
         );
         await conn.commit();
-        res.status(201).json({ id });
+        owner = row;
       } catch (error) {
         await conn.rollback();
         throw error;
       } finally {
         conn.release();
       }
+      if (Number(owner.user_id) !== Number(actor.id)) {
+        await notifyFeedActivity({ owner, actor, isReply: parent !== null, message });
+      }
+      res.status(201).json({ id });
     }),
   );
   app.delete(
