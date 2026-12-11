@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, createRootRouteWithContext, useRouter } from "@tanstack/react-router";
-import { PrefsProvider } from "@/lib/prefs";
+import { PrefsProvider, usePrefs, useT } from "@/lib/prefs";
 import { Toaster } from "@/components/ui/sonner";
+import { Slide, ToastContainer } from "react-toastify/unstyled";
+import "react-toastify/ReactToastify.css";
 import { useEffect, useState } from "react";
 import { readUpdateProgress } from "@wiki-client/endpoints";
-import { useT } from "@/lib/prefs";
 import { OperatorTheme } from "@/components/common/operator-theme";
 import { ErrorScreen } from "@/components/common/error-page";
 
@@ -27,12 +28,18 @@ function Root() {
       <PrefsProvider>
         {!code ? <OperatorTheme /> : null}
         {code === "maintenance" ? <UpdateMaintenance /> : code ? <ErrorScreen code={code} /> : <Outlet />}
+        <FeedbackToasts />
         <Toaster position="bottom-right" duration={2000} closeButton={false} offset={{ bottom: 60, right: 16 }} mobileOffset={{ bottom: 96 }} />
       </PrefsProvider>
     </QueryClientProvider>
   );
 }
 
+
+function FeedbackToasts() {
+  const { theme } = usePrefs();
+  return <ToastContainer position="bottom-right" theme={theme} transition={Slide} autoClose={2000} hideProgressBar closeButton={false} />;
+}
 
 function UpdateMaintenance() {
   const t = useT();

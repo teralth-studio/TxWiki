@@ -8,7 +8,7 @@ import { ApiError } from "@wiki-client/api";
 import { reactToPage } from "@wiki-client/endpoints";
 import { ErrorScreen } from "@/components/common/error-page";
 import { PublishedHtml } from "@/content/published";
-import { toast } from "sonner";
+import { toast } from "react-toastify/unstyled";
 import { moods, reactionCounts, slugify, useWiki, type Reaction, type Space, type Page } from "@/data/wiki";
 import { AuthorPill, EmptyState, ErrorState, PageLink, RestrictedState, ScrollRegion } from "@/components/common/ui";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -146,6 +146,7 @@ function Reactions({ page }: { page: Page }) {
       });
       setMine(result.myReaction);
       setCounts(reactionCounts(result.reactions));
+      if (result.myReaction) toast.success(t("Gracias, hemos registrado tu opinión."));
     } catch (error) { toast.error(t(error instanceof Error ? error.message : "No se pudo completar la solicitud.")); }
     finally { setBusy(false); }
   }
@@ -172,7 +173,6 @@ function Reactions({ page }: { page: Page }) {
           })}
         </div>
       </div>
-      <p role="status" className="mt-2 min-h-5 text-sm text-success">{mine ? t("Gracias, hemos registrado tu opinión.") : ""}</p>
     </section>
   );
 }

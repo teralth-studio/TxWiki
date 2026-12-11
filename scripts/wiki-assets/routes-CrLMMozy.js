@@ -1,1 +1,0 @@
-import{Vn as e}from"./ui-BQj2AQHK.js";import{t}from"./page-DUIncq9S.js";var n=e(),r=()=>(0,n.jsx)(t,{});export{r as component};

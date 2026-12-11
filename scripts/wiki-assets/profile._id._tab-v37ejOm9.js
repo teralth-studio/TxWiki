@@ -1,0 +1,1 @@
+import{Hn as e}from"./ui-CYhiIdpd.js";import{u as t}from"./index-CxEGorIY.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`500`});export{r as errorComponent};

@@ -48,6 +48,9 @@ test('the new wiki reads real response shapes and submits search and reactions',
   await expect(page.getByRole('heading', { name: 'Installation' })).toBeVisible();
   await page.getByRole('button', { name: 'It was helpful', exact: false }).or(page.getByRole('button', { name: 'It was useful', exact: false })).or(page.getByRole('group').getByRole('button').first()).first().click();
   await expect.poll(() => picked).toEqual(['happy']);
+  const feedback = page.getByRole('region', { name: 'Was this page helpful?' });
+  await expect(page.locator('.Toastify__toast--success')).toContainText("Thanks, we've recorded your feedback.");
+  await expect(feedback.getByText("Thanks, we've recorded your feedback.")).toHaveCount(0);
   await page.keyboard.press('Control+k');
   const search = page.getByRole('dialog').getByRole('combobox');
   await search.fill('guide');

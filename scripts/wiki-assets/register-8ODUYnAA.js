@@ -1,1 +1,0 @@
-import{o as e}from"./screens-D2PLgm7m.js";var t=e;export{t as component};
