@@ -38,7 +38,7 @@ jobs:
           python -m pip install --disable-pip-version-check --no-input 'njsscan==0.4.3' 'libsast==3.2.0'
           mapfile -d '' scan_files < <(
             git ls-files --cached --others --exclude-standard -z -- '*.js' '*.mjs' '*.cjs' '*.html' '*.ejs' '*.hbs' '*.pug' |
-              grep -zv '^custom/templates/default/build/'
+              grep -zvE '^(custom/templates/default/build|scripts/wiki-assets)/'
           )
           njsscan "${scan_files[@]}" --sarif -o results.sarif --config .njsscan || true
 

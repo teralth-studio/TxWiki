@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { translate, type Lang, LANGS, validLang } from "./i18n";
-import { api, getSession } from "./api";
+import { getSession } from "@wiki-client/api";
+import { readLanguage, signOut } from "@wiki-client/endpoints";
 import { configQuery } from "@/data/site";
 import { toUser, type User } from "@/data/users";
 
@@ -38,15 +39,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const { data: config } = useQuery(configQuery);
   const customLanguage = useQuery({
     queryKey: ["language", lang],
-    queryFn: async ({ signal }) => {
-      const response = await fetch("/languages/language_" + encodeURIComponent(lang) + ".json", {
-        signal, credentials: "same-origin", redirect: "error", headers: { Accept: "application/json" },
-      });
-      if (!response.ok) throw new Error("Could not load the language file.");
-      const dictionary: unknown = await response.json();
-      if (!dictionary || typeof dictionary !== "object" || Array.isArray(dictionary)) return {};
-      return dictionary as Record<string, unknown>;
-    },
+    queryFn: ({ signal }) => readLanguage(lang, signal),
     enabled: validLang(lang) && !LANGS.some(language => language.code === lang),
     staleTime: 60_000,
     retry: false,
@@ -77,7 +70,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       pendingVerification: query.data?.pendingVerification || null, pendingTwoFactor: Boolean(query.data?.pendingTwoFactor),
       mustChangePassword: user?.["mustChangePassword"] === true, refreshSession,
       signOut: async () => {
-        await api("/api/auth/logout", { method: "POST" });
+        await signOut();
         window.location.assign("/");
       },
       t: (key, vars) => translate(lang, key, vars, customLanguage.data),

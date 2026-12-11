@@ -7,7 +7,8 @@ import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
 import { toUser, type Post, type User } from "@/data/users";
 import { EmptyState, ErrorState, PageLink, RoleBadge, Spinner, UserAvatar } from "@/components/common/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@wiki-client/api";
+import { readPublicProfile, setFollowing, readProfilePage, publishFeedMessage, deleteFeedMessage } from "@wiki-client/endpoints";
 import { PublishedHtml } from "@/content/published";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -25,7 +26,7 @@ export function useProfile(id: string) {
   const query = useQuery({
     queryKey: ["public-profile", id],
     enabled: ready && /^\d+$/.test(id),
-    queryFn: () => api<{ profile: Record<string, unknown> }>("/api/users/" + encodeURIComponent(id)),
+    queryFn: () => readPublicProfile<{ profile: Record<string, unknown> }>(id),
     retry: false,
   });
   const user = query.data ? toUser(query.data.profile) : undefined;
@@ -47,7 +48,7 @@ function FollowButton({ user, small }: { user: User; small?: boolean }) {
     if (busy) return;
     setBusy(true);
     try {
-      await api(`/api/users/${encodeURIComponent(user.id)}/follow`, { method: on ? "DELETE" : "POST" });
+      await setFollowing(user.id, { method: on ? "DELETE" : "POST" });
       setOn(!on);
       await client.invalidateQueries({ queryKey: ["public-profile"] });
       toast.success(on ? t("Has dejado de seguir a {n}.", { n: user.name }) : t("Ahora sigues a {n}.", { n: user.name }));
@@ -133,7 +134,7 @@ function useProfileList<T>(id: string, section: string, enabled = true) {
   const [page, setPage] = useState(0);
   const query = useQuery({
     queryKey: ["public-profile", id, section, page], enabled,
-    queryFn: () => api<T & { total: number }>(`/api/users/${encodeURIComponent(id)}/${section}?page=${page + 1}`),
+    queryFn: () => readProfilePage<T & { total: number }>(id, section, page),
     retry: false,
   });
   return { ...query, page, setPage, pages: Math.ceil((query.data?.total || 0) / 10) };
@@ -184,12 +185,11 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState<string | null>(null);
   const canPost = Boolean(me && user.canPost);
-  const endpoint = `/api/users/${encodeURIComponent(user.id)}/feed`;
   async function publish(body: string, parentId?: string) {
     if (busy || !body.trim()) return;
     setBusy(true);
     try {
-      await api(endpoint, { method: "POST", body: { body: body.trim(), ...(parentId ? { parentId } : {}) } });
+      await publishFeedMessage(user.id, { body: { body: body.trim(), ...(parentId ? { parentId } : {}) } });
       if (parentId) setReply(null); else { setText(""); query.setPage(0); }
       await client.invalidateQueries({ queryKey: ["public-profile", user.id, "feed"] });
       toast.success(t("Publicación enviada."));
@@ -199,7 +199,7 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
   async function remove() {
     if (!del) return;
     try {
-      await api(endpoint + "/" + encodeURIComponent(del), { method: "DELETE" });
+      await deleteFeedMessage(user.id, del);
       await client.invalidateQueries({ queryKey: ["public-profile", user.id, "feed"] });
       toast.success(t("Publicación eliminada."));
     } catch { toast.error(t("No se pudo completar la solicitud.")); }

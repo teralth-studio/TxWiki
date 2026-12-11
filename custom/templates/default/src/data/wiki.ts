@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, safeLink, translated, localImage } from "@/lib/api";
+import { safeLink, translated, localImage } from "@/lib/presentation";
+import { readWiki } from "@wiki-client/endpoints";
 import { useSite } from "./site";
 import type { User } from "./users";
 
@@ -90,9 +91,7 @@ export function useSpaces(lang: string) {
 export function useWiki(space: string, slug: string | undefined, lang: string, navigation = false) {
   const query = useQuery({
     queryKey: ["wiki-article", space, slug, navigation],
-    queryFn: ({ signal }) => api<Collection>(navigation
-      ? "/api/navigation/" + encodeURIComponent(slug || "")
-      : "/api/pages" + (slug ? "?slug=" + encodeURIComponent(slug) : ""), { space, signal }),
+    queryFn: ({ signal }) => readWiki<Collection>(navigation, slug, { space, signal }),
     staleTime: 20_000,
     retry: false,
   });

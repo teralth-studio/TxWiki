@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig({
   root,
   base: "/",
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)), "@wiki-client": fileURLToPath(new URL("../../../scripts/wiki-client", import.meta.url)) } },
   plugins: [
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),

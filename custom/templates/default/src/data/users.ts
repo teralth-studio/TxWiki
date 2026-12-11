@@ -34,7 +34,7 @@ export type User = {
   visibility: Visibility;
 };
 
-import { localImage, text } from "@/lib/api";
+import { localImage, text } from "@/lib/presentation";
 
 export function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map(word => word.charAt(0).toLocaleUpperCase()).join("");

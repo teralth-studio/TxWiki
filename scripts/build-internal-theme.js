@@ -42,6 +42,12 @@ function buildInternalTheme(root = path.resolve(__dirname, '..')) {
     }
   }
   installerFiles(path.join(root, 'installer'));
+  const wikiAssets = 'scripts/wiki-assets';
+  for (const entry of fs.readdirSync(path.join(root, wikiAssets), { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) throw new Error('DEFAULT_THEME_SYMLINK_NOT_ALLOWED');
+    if (entry.isFile() && /^[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js$/.test(entry.name))
+      add(wikiAssets + '/' + entry.name, path.join(root, wikiAssets, entry.name));
+  }
   fs.writeFileSync(path.join(root, 'scripts/default-theme/bundle.js'), "'use strict';\n// Generated from the managed Default templates. Rebuild with npm run build:assets.\nmodule.exports=" + JSON.stringify(resources) + ';\n');
   for (const directory of ['schemas', 'migrations']) {
     const source = path.join(root, 'databases', directory);

@@ -2,7 +2,7 @@ import {
   Activity, AlertTriangle, Archive, Blocks, BookOpen, Braces, Download, FileText, Folder, Home, Info, KeyRound,
   Layers, MessageSquare, PenLine, RefreshCw, Search, Shield, SlidersHorizontal, type LucideIcon,
 } from "lucide-react";
-import { localImage } from "@/lib/api";
+import { localImage } from "@/lib/presentation";
 import type { SVGProps } from "react";
 
 const MAP: Record<string, LucideIcon> = {

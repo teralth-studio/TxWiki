@@ -14,7 +14,9 @@ function publicFile(file, { projectRoot = root, output = false } = {}) {
     throw new Error('PUBLIC_ASSET_PATH_INVALID');
   const normalized = file.split(path.sep).join('/');
   let relative;
-  if (normalized.startsWith('installer/')) relative = normalized;
+  if (/^wiki-build\/wiki-assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js$/.test(normalized))
+    relative = 'scripts/wiki-assets/' + path.posix.basename(normalized);
+  else if (normalized.startsWith('installer/')) relative = normalized;
   else if (normalized === 'installer.html' || normalized === 'installer.js' || normalized === 'already_installed.html') relative = 'installer/' + normalized;
   else if (normalized === 'installer.css') relative = 'installer/css/' + normalized;
   else {
@@ -37,6 +39,10 @@ function publicFile(file, { projectRoot = root, output = false } = {}) {
   const restored = require('./layout-fallback').materializeAsset(projectRoot, relative);
   if (restored) return restored;
   if (fs.existsSync(internal)) return internal;
+  if (relative.startsWith('scripts/wiki-assets/')) {
+    const legacy = path.join(projectRoot, 'custom/templates/default/build/wiki-assets', path.posix.basename(relative));
+    if (fs.existsSync(legacy)) return legacy;
+  }
   // Compatibility for old installation trees and isolated package fixtures.
   return path.join(projectRoot, 'public', file);
 }

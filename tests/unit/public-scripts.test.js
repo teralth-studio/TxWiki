@@ -465,9 +465,9 @@ test('verification and resend use the server-issued pending session', () => {
   const source = fs.readFileSync('custom/templates/default/src/components/auth/screens.tsx', 'utf8');
   const flow = source.slice(source.indexOf('export function VerifyScreen'), source.indexOf('export function ResetScreen'));
   assert.match(flow, /pendingVerification\?\.email/);
-  assert.match(flow, /api\("\/api\/auth\/resend-verification", \{ method: "POST"/);
+  assert.match(flow, /resendVerification\(\{ body:/);
   assert.match(flow, /captchaToken: await captcha\.getToken\("verify"\)/);
-  assert.match(flow, /\/api\/auth\/verify/);
+  assert.match(flow, /confirmEmail\(emailChange, \{ body:/);
   assert.doesNotMatch(flow, /dangerouslySetInnerHTML|\.example|setTimeout/);
 });
 
@@ -815,11 +815,11 @@ test('registered user rows show role by name and localized verification badges',
 
 test('password and registration forms validate fields before using authenticated APIs', () => {
   const source = fs.readFileSync('custom/templates/default/src/components/auth/screens.tsx', 'utf8');
-  assert.ok(source.indexOf('if (!pw)') < source.indexOf('"/api/auth/login"'));
+  assert.match(source, /if \(!pw\)[\s\S]*signInWithPassword<SessionResponse>/);
   assert.match(source, /if \(!passwordValid\(f\.pw\)\)/);
   assert.match(source, /if \(f\.pw !== f\.pw2/);
   assert.match(source, /if \(!terms\)/);
-  assert.match(source, /"\/api\/auth\/register"/);
+  assert.match(source, /await registerAccount\(\{ body:/);
   assert.doesNotMatch(source, /contraseña-demo|sessionState/);
 });
 
@@ -838,7 +838,7 @@ test('two-factor PIN and recovery inputs verify the real challenge', () => {
   const pin = source.slice(source.indexOf('export function CodeInput'));
   assert.match(pin, /onPaste=\{onPaste\}/);
   assert.match(pin, /inputMode="numeric"/);
-  assert.match(pin, /"\/api\/auth\/two-factor\/verify"/);
+  assert.match(pin, /verifySecondFactor<SessionResponse>\(\{ body:/);
   assert.match(pin, /recovery: mode === "backup"/);
   assert.doesNotMatch(pin, /"000000"|setTimeout/);
 });
@@ -846,7 +846,8 @@ test('two-factor PIN and recovery inputs verify the real challenge', () => {
 test('forgot and reset consume server-issued tokens and CAPTCHA', () => {
   const source = fs.readFileSync('custom/templates/default/src/components/auth/screens.tsx', 'utf8');
   const flow = source.slice(source.indexOf('export function ResetScreen'), source.indexOf('export function ChangePasswordScreen'));
-  for (const endpoint of ['/api/auth/forgot', '/api/auth/reset-account', '/api/auth/reset']) assert.ok(flow.includes(`"${endpoint}"`));
+  for (const operation of ['requestPasswordReset', 'readResetAccount', 'resetPassword'])
+    assert.ok(flow.includes(operation + '({ body:'));
   for (const state of ['checking', 'expired', 'new']) assert.ok(flow.includes(`"${state}"`));
   assert.match(flow, /captchaToken: await captcha\.getToken\("reset"\)/);
   assert.match(flow, /captchaToken: await captcha\.getToken\("forgot"\)/);

@@ -4,9 +4,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const expandedBundles = new Set();
+const resourcePath = /^(?:(?:custom\/(?:templates|panel_templates)\/default|installer)\/[A-Za-z0-9_./-]+|scripts\/wiki-assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js)$/;
 
 function materializeAsset(root, relative) {
-  if (!/^(?:custom\/(?:templates|panel_templates)\/default|installer)\/[A-Za-z0-9_./-]+$/.test(relative)
+  if (!resourcePath.test(relative)
       || relative.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('DEFAULT_RESOURCE_PATH_INVALID');
   const bundle = path.join(root, 'scripts/default-theme/bundle.js');
   if (!fs.existsSync(bundle)) return null;
@@ -15,7 +16,7 @@ function materializeAsset(root, relative) {
   if (!resource) return null;
   if (!expandedBundles.has(root)) {
     for (const name of Object.keys(resources)) {
-      if (!/^(?:custom\/(?:templates|panel_templates)\/default|installer)\/[A-Za-z0-9_./-]+$/.test(name)
+      if (!resourcePath.test(name)
           || name.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('DEFAULT_RESOURCE_PATH_INVALID');
     }
     expandedBundles.add(root);

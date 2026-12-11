@@ -3,7 +3,7 @@ import { Outlet, createRootRouteWithContext, useRouter } from "@tanstack/react-r
 import { PrefsProvider } from "@/lib/prefs";
 import { Toaster } from "@/components/ui/sonner";
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { readUpdateProgress } from "@wiki-client/endpoints";
 import { useT } from "@/lib/prefs";
 import { OperatorTheme } from "@/components/common/operator-theme";
 import { ErrorScreen } from "@/components/common/error-page";
@@ -42,7 +42,7 @@ function UpdateMaintenance() {
     let timer: number;
     async function poll() {
       try {
-        const result = await api<{ active: boolean; stage: string; progress: number }>("/api/updates/progress", { signal: controller.signal });
+        const result = await readUpdateProgress<{ active: boolean; stage: string; progress: number }>({ signal: controller.signal });
         if (!result.active) { location.reload(); return; }
         setStatus(result);
       } catch {}

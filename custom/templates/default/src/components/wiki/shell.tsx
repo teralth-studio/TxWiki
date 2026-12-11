@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { usePrefs, useT } from "@/lib/prefs";
 import { useSite } from "@/data/site";
-import { api } from "@/lib/api";
+import { searchWiki } from "@wiki-client/endpoints";
 import { pagePath, useSpaces, type Space, type TreeNode } from "@/data/wiki";
 import { Brand, LangMenu, PageLink, ScrollRegion, Spinner, ThemeToggle, UserAvatar } from "@/components/common/ui";
 import { NamedIcon } from "@/components/common/icons";
@@ -274,7 +274,7 @@ function SearchDialog({ space }: { space: string }) {
     setFailed(false);
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams({ q: query, tag: tag || "", lang });
-      void api<{ results: { slug: string; title: string; excerpt: string }[]; tags: string[] }>(`/api/search?${params}`, { space, signal: controller.signal })
+      void searchWiki<{ results: { slug: string; title: string; excerpt: string }[]; tags: string[] }>(params, { space, signal: controller.signal })
         .then(data => {
           if (controller.signal.aborted) return;
           setTags(Array.isArray(data.tags) ? data.tags : []);

@@ -41,3 +41,17 @@ test('wiki asset serving rejects traversal and nested paths before file access',
     assert.equal(status, 404, url);
   }
 });
+
+test('public JavaScript is served from scripts and included in the built-in fallback', () => {
+  const html = fs.readFileSync(publicFile('index.html'), 'utf8');
+  const entry = html.match(/src="\/wiki-assets\/([\w.-]+\.js)"/)?.[1];
+  assert.ok(entry);
+  const relative = 'scripts/wiki-assets/' + entry;
+  const path = require('node:path');
+  const { createHash } = require('node:crypto');
+  const file = publicFile('wiki-build/wiki-assets/' + entry);
+  assert.equal(file, path.resolve(__dirname, '../..', relative));
+  assert.equal(fs.existsSync(path.resolve(__dirname, '../../custom/templates/default/build/wiki-assets', entry)), false);
+  const bundle = require('../../scripts/default-theme/bundle');
+  assert.equal(bundle[relative].sha256, createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
+});

@@ -1,4 +1,5 @@
-import { api, safeLink } from "@/lib/api";
+import { safeLink } from "@/lib/presentation";
+import { readPageEmbed } from "@wiki-client/endpoints";
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 function button(label: string, action: () => void) {
@@ -154,9 +155,7 @@ export function attachReaderControls(root: HTMLElement, t: Translate, lang: stri
     const id = embed.dataset["pageId"] || "";
     if (!/^\d+$/.test(id)) continue;
     const original = [...embed.childNodes];
-    void api<{ page: { slug: string; title: string; excerpt: string; image?: string } }>(
-      "/api/page-embed/" + id + "?" + new URLSearchParams({ lang }), { space, signal: controller.signal },
-    ).then(({ page }) => {
+    void readPageEmbed<{ page: { slug: string; title: string; excerpt: string; image?: string } }>(id, lang, { space, signal: controller.signal }).then(({ page }) => {
       if (controller.signal.aborted || !page) return;
       const anchor = document.createElement("a");
       anchor.href = (space === "main" ? "/" : "/" + encodeURIComponent(space) + "/") + encodeURIComponent(page.slug);

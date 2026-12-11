@@ -128,7 +128,7 @@ async function collectInstallationFiles(projectRoot = root) {
     entries.sort((left, right) => left.name.localeCompare(right.name));
     for (const entry of entries) {
       const relativePath = `${relativeDirectory}/${entry.name}`;
-      if (relativePath === 'scripts/default-theme/runtime') continue;
+      if (relativePath === 'scripts/default-theme/runtime' || relativePath === 'scripts/wiki-client') continue;
       // React authoring files remain in GitHub. The production ZIP carries the
       // complete compiled frontend and the editable HTML/CSS theme archive.
       if (relativeDirectory === 'custom/templates/default' && entry.name !== 'build') continue;
@@ -187,7 +187,7 @@ async function createReleasePackage({
     file =>
       safeFilePath(file) &&
       !file.startsWith('custom/') && !file.startsWith('installer/') &&
-      !file.startsWith('databases/') && !file.startsWith('scripts/default-theme/runtime/') &&
+      !file.startsWith('databases/') && !file.startsWith('scripts/default-theme/runtime/') && !file.startsWith('scripts/wiki-assets/') &&
       (!file.startsWith('public/') || legacyPublic.test(file)) &&
       // 2.0.1 rejects schema.sql in update manifests. Fresh installations still
       // receive it; existing sites upgrade through signed migrations and the

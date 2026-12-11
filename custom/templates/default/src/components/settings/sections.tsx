@@ -7,8 +7,9 @@ import { formatDate, usePrefs, useT } from "@/lib/prefs";
 import { type Lang } from "@/lib/i18n";
 import { useSite, type Provider } from "@/data/site";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, localImage, safeLink, text } from "@/lib/api";
-import { registerPasskey } from "@/lib/webauthn";
+import { localImage, safeLink, text } from "@/lib/presentation";
+import { readAccount, confirmProfileEmail, saveAccount, updateAvatar, requestEmailChange, readPublicSettings, savePublicSettings, updateBanner, saveNotifications, linkProvider, unlinkProvider, changePassword, listPasskeys, setupSecondFactor, activateSecondFactor, disableSecondFactor, regenerateRecoveryCodes, deletePasskey } from "@wiki-client/endpoints";
+import { registerPasskey } from "@wiki-client/webauthn";
 import { CaptchaWidget, useCaptcha } from "@/components/auth/captcha";
 import { toUser } from "@/data/users";
 import { CopyButton, EmptyState, PasswordDialog, PasswordField, Pill, RoleBadge, Spinner, TextField, UserAvatar } from "@/components/common/ui";
@@ -52,7 +53,7 @@ type Profile = {
   connections: { provider: Provider; name: string; linked: { displayName: string } | null }[];
 };
 export function useAccount() {
-  return useQuery({ queryKey: ["profile-account"], queryFn: () => api<Profile>("/api/profile"), staleTime: 15_000 });
+  return useQuery({ queryKey: ["profile-account"], queryFn: () => readAccount<Profile>(), staleTime: 15_000 });
 }
 function SaveBar({ dirty, busy, onSave, onCancel, label }: { dirty: boolean; busy: boolean; onSave: () => void; onCancel: () => void; label?: string }) {
   const t = useT();
@@ -150,7 +151,7 @@ export function AccountSection() {
     if (!token) return;
     url.searchParams.delete("email-token");
     history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-    void api("/api/profile/email/confirm", { method: "POST", body: { token } })
+    void confirmProfileEmail({ body: { token } })
       .then(() => location.assign("/login"))
       .catch(error => setEmailErr(t(error instanceof Error ? error.message : "No se pudo completar la solicitud.")));
   }, []);
@@ -167,11 +168,11 @@ export function AccountSection() {
           setErr(undefined);
           void saver.save(async () => {
             if (profileChanged)
-              await api("/api/profile", { method: "PUT", body: { username: f.username, fullName: f.name, preferredLanguage: f.lang, timeZone: f.zone || null } });
+              await saveAccount({ body: { username: f.username, fullName: f.name, preferredLanguage: f.lang, timeZone: f.zone || null } });
             if (photo !== undefined) {
               const body = new FormData();
               if (photo) body.append("avatar", photo);
-              await api("/api/profile/avatar", photo ? { method: "POST", body } : { method: "DELETE" });
+              await updateAvatar(photo ? { method: "POST", body } : { method: "DELETE" });
             }
             await client.invalidateQueries({ queryKey: ["profile-account"] });
             await refreshSession();
@@ -224,7 +225,7 @@ export function AccountSection() {
             <Button type="submit" size="sm" className="mt-[1.65rem]" disabled={!email}>{t("Cambiar correo")}</Button>
           </form>
         )}
-        <PasswordDialog open={ask} onOpenChange={setAsk} title={t("Confirmar cambio de correo")} description={`${t("Nuevo correo")}: ${email}`} confirmLabel={t("Enviar confirmación")} onConfirm={async password => { await api("/api/profile/email", { method: "POST", body: { email, password } }); setPending(email); setEmail(""); toast.success(t("Te hemos enviado un correo de confirmación.")); }} />
+        <PasswordDialog open={ask} onOpenChange={setAsk} title={t("Confirmar cambio de correo")} description={`${t("Nuevo correo")}: ${email}`} confirmLabel={t("Enviar confirmación")} onConfirm={async password => { await requestEmailChange({ body: { email, password } }); setPending(email); setEmail(""); toast.success(t("Te hemos enviado un correo de confirmación.")); }} />
       </Block>
     </>
   );
@@ -239,7 +240,7 @@ const VIS = [
 type PublicSettings = Record<string, unknown>;
 export function PublicSection() {
   const t = useT();
-  const query = useQuery({ queryKey: ["profile-public-settings"], queryFn: () => api<{ settings: PublicSettings }>("/api/profile/public") });
+  const query = useQuery({ queryKey: ["profile-public-settings"], queryFn: () => readPublicSettings<{ settings: PublicSettings }>() });
   if (query.isPending) return <SettingsSkeleton />;
   if (query.error || !query.data) return <p role="alert">{t("No se pudo completar la solicitud.")}</p>;
   return <PublicForm settings={query.data.settings} />;
@@ -263,13 +264,13 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
   const hasSavedCover = Boolean(localImage(settings["banner"]));
   const hasCover = banner === null ? false : Boolean(banner || hasSavedCover);
   const save = () => void saver.save(async () => {
-    const result = await api<{ biography: string }>("/api/profile/public", { method: "PUT", body: {
+    const result = await savePublicSettings<{ biography: string }>({ body: {
       is_public: f.on, ...f.vis, feed_policy: f.feed, biography: f.bio,
     } });
     if (banner !== undefined) {
       const body = new FormData();
       if (banner) body.append("image", banner);
-      await api("/api/profile/public/banner", banner ? { method: "POST", body } : { method: "DELETE" });
+      await updateBanner(banner ? { method: "POST", body } : { method: "DELETE" });
     }
     await client.invalidateQueries({ queryKey: ["profile-public-settings"] });
     await client.invalidateQueries({ queryKey: ["public-profile", me.id] });
@@ -334,7 +335,7 @@ export function NotificationsSection() {
   const initial = Boolean(useAccount().data?.profile.loginNotifications);
   const [enabled, setEnabled] = useState(initial);
   const save = () => void saver.save(async () => {
-    await api("/api/profile/notifications", { method: "PUT", body: { loginNotifications: enabled } });
+    await saveNotifications({ body: { loginNotifications: enabled } });
     await client.invalidateQueries({ queryKey: ["profile-account"] });
   });
   return <Block title={t("Notificaciones por correo")} desc={t("Elige qué avisos quieres recibir en tu correo.")} footer={<SaveBar dirty={enabled !== initial} busy={saver.busy} onCancel={() => setEnabled(initial)} onSave={save} />}>
@@ -380,15 +381,14 @@ export function ConnectionsSection() {
         confirmLabel={ask?.link ? t("Vincular") : t("Desvincular")}
         onConfirm={async password => {
           if (!ask) return;
-          const endpoint = "/api/profile/connections/" + encodeURIComponent(ask.id);
           if (ask.link) {
-            const { url } = await api<{ url: string }>(endpoint + "/start", { method: "POST", body: { password } });
+            const { url } = await linkProvider<{ url: string }>(ask.id, { body: { password } });
             const target = safeLink(url, ["https:"]);
             if (!target.startsWith("https://")) throw new Error("No se pudo completar la solicitud.");
             location.assign(target);
             return;
           }
-          await api(endpoint, { method: "DELETE", body: { password } });
+          await unlinkProvider(ask.id, { body: { password } });
           await client.invalidateQueries({ queryKey: ["profile-account"] });
           toast.success(t("Cuenta desvinculada."));
         }} />
@@ -413,7 +413,7 @@ export function PasswordSection() {
     if (Object.keys(n).length) return;
     void saver.save(async () => {
       try {
-        await api("/api/auth/password", { method: "POST", body: { password: pw.next, currentPassword: pw.cur, captchaToken: await captcha.getToken("change") } });
+        await changePassword({ body: { password: pw.next, currentPassword: pw.cur, captchaToken: await captcha.getToken("change") } });
         setPw({ cur: "", next: "", again: "" });
         await refreshSession();
         await client.invalidateQueries({ queryKey: ["profile-account"] });
@@ -452,7 +452,7 @@ export function SecuritySection() {
   const [codes, setCodes] = useState<string[]>([]);
   const [showCodes, setShowCodes] = useState(false);
   const [ask, setAsk] = useState<null | "off" | "regen" | "addkey" | { del: string }>(null);
-  const keyQuery = useQuery({ queryKey: ["profile-passkeys"], queryFn: () => api<{ available: boolean; passkeys: Passkey[] }>("/api/profile/passkeys") });
+  const keyQuery = useQuery({ queryKey: ["profile-passkeys"], queryFn: () => listPasskeys<{ available: boolean; passkeys: Passkey[] }>() });
   const keys = keyQuery.data?.passkeys || [];
   const [naming, setNaming] = useState(false);
   const [keyName, setKeyName] = useState("");
@@ -463,7 +463,7 @@ export function SecuritySection() {
   };
   const secret = setup?.secret || "";
   const start = () => void saver.save(async () => {
-    setSetup(await api("/api/auth/two-factor/setup", { method: "POST" }));
+    setSetup(await setupSecondFactor());
     setCode("");
   }, t("Escanea el código con tu aplicación de autenticación o introduce la clave manualmente."));
   return (
@@ -480,7 +480,7 @@ export function SecuritySection() {
               e.preventDefault();
               if (code.length < 6) { setCodeErr(t("Escribe los seis dígitos.")); return; }
               try {
-                const result = await api<{ codes: string[] }>("/api/auth/two-factor/activate", { method: "POST", body: { code } });
+                const result = await activateSecondFactor<{ codes: string[] }>({ body: { code } });
                 setSetup(null); setCodes(result.codes); setShowCodes(true); setCodeErr(undefined);
                 await refresh();
                 toast.success(t("2FA activada. Guarda tus códigos de respaldo."));
@@ -550,17 +550,17 @@ export function SecuritySection() {
         confirmLabel={ask === "off" ? t("Desactivar") : ask === "regen" ? t("Regenerar") : ask === "addkey" ? t("Registrar llave") : t("Eliminar")}
         onConfirm={async password => {
           if (ask === "off") {
-            await api("/api/auth/two-factor/disable", { method: "POST", body: { password } });
+            await disableSecondFactor({ body: { password } });
             setCodes([]); setShowCodes(false); await refresh(); toast.success(t("2FA desactivada."));
           } else if (ask === "regen") {
-            const result = await api<{ codes: string[] }>("/api/auth/two-factor/recovery", { method: "POST", body: { password } });
+            const result = await regenerateRecoveryCodes<{ codes: string[] }>({ body: { password } });
             setCodes(result.codes); setShowCodes(true); toast.success(t("Códigos regenerados."));
           } else if (ask === "addkey") {
             await registerPasskey(password, keyName.trim());
             await client.invalidateQueries({ queryKey: ["profile-passkeys"] });
             toast.success(t("Llave de acceso añadida."));
           } else if (ask) {
-            await api("/api/profile/passkeys/" + encodeURIComponent(ask.del), { method: "DELETE", body: { password } });
+            await deletePasskey(ask.del, { body: { password } });
             await client.invalidateQueries({ queryKey: ["profile-passkeys"] });
             toast.success(t("Llave de acceso eliminada."));
           }

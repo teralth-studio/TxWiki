@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Baseline, Bold, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MoreHorizontal, Redo2, Table2, Underline, Undo2 } from "lucide-react";
 import DOMPurify from "dompurify";
-import { api, localImage, safeLink } from "@/lib/api";
+import { localImage, safeLink } from "@/lib/presentation";
+import { uploadBiographyImage } from "@wiki-client/endpoints";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/prefs";
 import { Spinner, TextField } from "@/components/common/ui";
@@ -87,7 +88,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
     try {
       const body = new FormData();
       body.append("image", file);
-      const image = await api<{ url: string }>("/api/profile/public/images", { method: "POST", body });
+      const image = await uploadBiographyImage<{ url: string }>({ body });
       const url = localImage(image.url);
       if (!url) throw new Error("No se pudo completar la solicitud.");
       setImg(url);

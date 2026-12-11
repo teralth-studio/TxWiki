@@ -1,4 +1,5 @@
-import { api, safeLink, text, translated, localImage } from "@/lib/api";
+import { safeLink, text, translated, localImage } from "@/lib/presentation";
+import { readConfig, listProviders } from "@wiki-client/endpoints";
 import { useQuery } from "@tanstack/react-query";
 import { LANGS, validLang } from "@/lib/i18n";
 import type { SpaceRecord } from "./wiki";
@@ -33,7 +34,7 @@ function supportColors(start: unknown, end: unknown, defaults: readonly [string,
   };
 }
 
-export const configQuery = { queryKey: ["config"], queryFn: () => api<Config>("/api/config"), staleTime: 60_000, retry: false, retryOnMount: false };
+export const configQuery = { queryKey: ["config"], queryFn: () => readConfig<Config>(), staleTime: 60_000, retry: false, retryOnMount: false };
 export function useSite(lang = document.documentElement.lang) {
   const { data, isPending, isError } = useQuery(configQuery);
   const site = data?.site || {};
@@ -71,7 +72,7 @@ export function useSite(lang = document.documentElement.lang) {
 export function useProviders() {
   return useQuery({
     queryKey: ["auth-providers"],
-    queryFn: () => api<{ connections: { provider: Provider; name: string }[] }>("/api/auth/connections"),
+    queryFn: () => listProviders<{ connections: { provider: Provider; name: string }[] }>(),
     staleTime: 60_000,
   }).data?.connections || [];
 }

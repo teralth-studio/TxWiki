@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { CodeBlock, tokenize, type CodeFile } from "@/components/blocks/code";
 import { attachReaderControls } from "./reader-controls";
 import { slugify } from "@/data/wiki";
-import { api } from "@/lib/api";
+import { renderPlantUml } from "@wiki-client/endpoints";
 import { usePrefs } from "@/lib/prefs";
 
 let nextElementId = 0;
@@ -196,7 +196,7 @@ export function PublishedHtml({ html, title, space = "main" }: { html: string; t
       node.dataset["diagramSource"] = source;
       const render = async () => {
         if (node.dataset["diagram"] === "plantuml") {
-          return (await api<{ svg: string }>("/api/diagram/plantuml", { method: "POST", body: { source }, signal: abort.signal })).svg;
+          return (await renderPlantUml<{ svg: string }>({ body: { source }, signal: abort.signal })).svg;
         }
         const { default: mermaid } = await import("mermaid");
         if (!mounted) return "";

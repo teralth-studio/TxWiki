@@ -5,8 +5,10 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { usePrefs, useT, useViewState } from "@/lib/prefs";
 import { useProviders, useSite } from "@/data/site";
-import { api, safeLink, type SessionResponse } from "@/lib/api";
-import { authenticatePasskey } from "@/lib/webauthn";
+import { safeLink } from "@/lib/presentation";
+import { type SessionResponse } from "@wiki-client/api";
+import { startOAuth, signInWithPassword, registerAccount, confirmEmail, resendVerification, readResetAccount, resetPassword, requestPasswordReset, changePassword, verifySecondFactor } from "@wiki-client/endpoints";
+import { authenticatePasskey } from "@wiki-client/webauthn";
 import { authReturnPath } from "@/components/auth/return-path";
 import { CaptchaWidget, useCaptcha } from "./captcha";
 import { Brand, LangMenu, PasswordField, Spinner, TextField, ThemeToggle } from "@/components/common/ui";
@@ -73,8 +75,8 @@ const tokenFromUrl = () => new URLSearchParams(window.location.search).get("toke
 const returnPath = () => authReturnPath(new URLSearchParams(window.location.search).get("next"), window.location.origin);
 function useOAuth(captcha: ReturnType<typeof useCaptcha>, rememberMe: boolean) {
   return async (provider: string) => {
-    const { url } = await api<{ url: string }>(`/api/auth/oauth/${encodeURIComponent(provider)}/start`, {
-      method: "POST", body: { rememberMe, captchaToken: await captcha.getToken() },
+    const { url } = await startOAuth<{ url: string }>(provider, {
+      body: { rememberMe, captchaToken: await captcha.getToken() },
     });
     const target = safeLink(url, ["https:"]);
     if (!target.startsWith("https://")) throw new Error("No se pudo completar la solicitud.");
@@ -151,8 +153,8 @@ export function LoginScreen() {
       return;
     }
     if (!pw) { setErr({ pw: "Escribe tu contraseña." }); return; }
-    void run(async () => signIn(await api<SessionResponse>("/api/auth/login", {
-      method: "POST", body: { email: id, password: pw, rememberMe: remember, captchaToken: await captcha.getToken() },
+    void run(async () => signIn(await signInWithPassword<SessionResponse>({
+      body: { email: id, password: pw, rememberMe: remember, captchaToken: await captcha.getToken() },
     })));
   };
 
@@ -220,7 +222,7 @@ export function RegisterScreen() {
     if (Object.keys(n).length) return;
     setBusy(true);
     try {
-      await api("/api/auth/register", { method: "POST", body: { username: f.user, email: f.email, password: f.pw, captchaToken: await captcha.getToken("register") } });
+      await registerAccount({ body: { username: f.user, email: f.email, password: f.pw, captchaToken: await captcha.getToken("register") } });
       location.assign("/verify");
     } catch (error) { setErr({ request: message(error) }); }
     finally { setAttempt(count => count + 1); setBusy(false); }
@@ -261,7 +263,7 @@ export function VerifyScreen() {
     if (!ready || !token.current || sent.current) return;
     sent.current = true;
     const emailChange = new URLSearchParams(location.search).get("purpose") === "email-change";
-    void api(emailChange ? "/api/profile/email/confirm" : "/api/auth/verify", { method: "POST", body: { token: token.current } })
+    void confirmEmail(emailChange, { body: { token: token.current } })
       .then(() => setState("success")).catch(() => setState("expired"));
   }, [ready]);
   const back = <Link to="/login" className="inline-flex items-center gap-1 font-medium text-link underline underline-offset-4"><ArrowLeft className="size-3.5" aria-hidden />{t("Volver a iniciar sesión")}</Link>;
@@ -277,7 +279,7 @@ export function VerifyScreen() {
     setPhase("sending");
     setError("");
     try {
-      await api("/api/auth/resend-verification", { method: "POST", body: { captchaToken: await captcha.getToken("verify") } });
+      await resendVerification({ body: { captchaToken: await captcha.getToken("verify") } });
       setPhase("resent");
     } catch (cause) { setPhase("idle"); setError(message(cause)); }
     finally { setAttempt(count => count + 1); }
@@ -307,7 +309,7 @@ export function ResetScreen() {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!token.current) return;
-    void api("/api/auth/reset-account", { method: "POST", body: { token: token.current } })
+    void readResetAccount({ body: { token: token.current } })
       .then(() => setState("new")).catch(() => setState("expired"));
   }, []);
   const [email, setEmail] = useState("");
@@ -337,7 +339,7 @@ export function ResetScreen() {
           if (Object.keys(n).length) return;
           setBusy(true);
           try {
-            await api("/api/auth/reset", { method: "POST", body: { token: token.current, password: pw, captchaToken: await captcha.getToken("reset") } });
+            await resetPassword({ body: { token: token.current, password: pw, captchaToken: await captcha.getToken("reset") } });
             toast.success(t("Contraseña actualizada."));
             location.assign("/login");
           } catch (error) { setErr({ request: message(error) }); }
@@ -363,7 +365,7 @@ export function ResetScreen() {
           setErr({});
           setBusy(true);
           try {
-            await api("/api/auth/forgot", { method: "POST", body: { email, captchaToken: await captcha.getToken("forgot") } });
+            await requestPasswordReset({ body: { email, captchaToken: await captcha.getToken("forgot") } });
             setSent(true);
           } catch (error) { setErr({ request: message(error) }); }
           finally { setAttempt(count => count + 1); setBusy(false); }
@@ -399,7 +401,7 @@ export function ChangePasswordScreen() {
         if (Object.keys(n).length) return;
         setBusy(true);
         try {
-          await api("/api/auth/password", { method: "POST", body: { currentPassword: f.old, password: f.pw, captchaToken: await captcha.getToken("change") } });
+          await changePassword({ body: { currentPassword: f.old, password: f.pw, captchaToken: await captcha.getToken("change") } });
           location.assign("/");
         } catch (error) { setErr({ request: message(error) }); }
         finally { setAttempt(count => count + 1); setBusy(false); }
@@ -475,7 +477,7 @@ export function TwoFactorScreen() {
     if (mode === "code" ? v.length < 6 : v.length < 8) return setErr(mode === "code" ? "Escribe los seis dígitos." : "Escribe un código de respaldo completo.");
     setBusy(true);
     try {
-      await signIn(await api<SessionResponse>("/api/auth/two-factor/verify", { method: "POST", body: { code: v, recovery: mode === "backup" } }));
+      await signIn(await verifySecondFactor<SessionResponse>({ body: { code: v, recovery: mode === "backup" } }));
     } catch (error) { setErr(message(error)); }
     finally { setBusy(false); }
   };

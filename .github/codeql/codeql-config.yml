@@ -3,6 +3,7 @@ paths-ignore:
   - tests/**
   - .tsupgrader/**
   - custom/templates/default/build/**
+  - scripts/wiki-assets/**
   - custom/templates/default/public/vendor/**
   - custom/templates/default/public/public/shared/reference/**
   - '**/*.min.js'

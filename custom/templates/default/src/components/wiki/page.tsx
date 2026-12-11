@@ -4,7 +4,8 @@ import { ArrowLeft, ArrowRight, Construction, Languages, ListTree, Meh, ThumbsDo
 import { cn } from "@/lib/utils";
 import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
 import { useSite } from "@/data/site";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@wiki-client/api";
+import { reactToPage } from "@wiki-client/endpoints";
 import { ErrorScreen } from "@/components/common/error-page";
 import { PublishedHtml } from "@/content/published";
 import { toast } from "sonner";
@@ -140,8 +141,8 @@ function Reactions({ page }: { page: Page }) {
     if (!page.id || busy) return;
     setBusy(true);
     try {
-      const result = await api<{ reactions: Reaction[]; myReaction: string | null }>(`/api/pages/${page.id}/reactions`, {
-        space: page.space, method: "POST", body: { mood },
+      const result = await reactToPage<{ reactions: Reaction[]; myReaction: string | null }>(page.id, {
+        space: page.space, body: { mood },
       });
       setMine(result.myReaction);
       setCounts(reactionCounts(result.reactions));
