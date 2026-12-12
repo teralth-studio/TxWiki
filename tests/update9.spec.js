@@ -20,7 +20,7 @@ test.beforeEach(async({page})=>{
     const request=route.request(),url=new URL(request.url()),endpoint=url.pathname; let data;
     if(endpoint==='/api/auth/me') data={user:{id:1,username:'Admin',role:'administrator',isPrimaryAdmin:true,avatar},csrfToken:'test'};
     else if(endpoint==='/api/admin/pages/preview')data={html:sanitizePagePreview(request.postDataJSON().html)};
-    else if(endpoint==='/api/config')data={site:{name:'Teralth Wiki',wipContent:{en:'<h1>Under maintenance</h1>'}},spaces:[{slug:'main',name:'Documentation'}],languages:['en','es'],captcha:{enabled:false},headerLinks:[{url:'https://example.test',titles:{en:'Website'},external:true}]};
+    else if(endpoint==='/api/config')data={site:{name:'Teralth Wiki',supportUrl:'https://support.example.test/',wipContent:{en:'<h1>Under maintenance</h1>'}},spaces:[{slug:'main',name:'Documentation'}],languages:['en','es'],captcha:{enabled:false},headerLinks:[{url:'https://example.test',titles:{en:'Website'},external:true}]};
     else if(endpoint==='/api/pages'||endpoint==='/api/admin/pages')data={pages:endpoint==='/api/pages'?pages.filter(p=>p.publication_status!=='draft'):pages,categories:[],homePageSlug:'home',page:pages[0],reactions:[]};
     else if(endpoint.startsWith('/api/admin/pages/')&&request.method()==='PUT'){const value=request.postDataJSON(),slug=endpoint.split('/').at(-1),p={id:pages.length+1,slug,titles:value.titles,content:value.content,tags:value.tags,is_wip:value.isWip?1:0,page_type:value.pageType,publication_status:value.publicationStatus};const index=pages.findIndex(p=>p.slug===slug);if(index>=0)pages[index]=p;else pages.push(p);data={ok:true,slug,space:'main'};}
     else if(endpoint.startsWith('/api/pages/')||endpoint.startsWith('/api/admin/pages/')){const p=pages.find(p=>p.slug===endpoint.split('/').at(-1));data={page:p,reactions:[]};}
@@ -67,15 +67,15 @@ test('editor saves tags, drafts and WIP and can publish a saved draft',async({pa
   await page.locator('.edit-page[data-slug="draft-article"]').click();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editWip')).toBeChecked();await expect(page.locator('.tag-chip')).toHaveText('Guide×');await page.locator('#editContent').fill('Now published');await page.locator('#savePage').click();await expect(page.locator('.Toastify__toast')).toContainText('Page saved');await page.goto(origin+'/admin/pages');await expect(page.locator('.draft-badge')).toHaveCount(0);await expect(page.locator('.wip-badge')).toHaveText('WIP');
   await page.locator('.edit-page[data-slug="draft-article"]').click();await expect(page.locator('#savePage')).toBeEnabled();await page.locator('#editPageType').selectOption('redirect');await expect(page.locator('#editWip')).toBeHidden();await expect(page.locator('#editTags')).toBeHidden();
 });
-test('breadcrumbs omit workspaces outside pages/categories and dashboard icons sit on the right',async({page})=>{
+test('Overview groups metrics and breadcrumbs omit workspaces outside pages and categories',async({page})=>{
   const paths = [];
   page.on('request', request => paths.push(new URL(request.url()).pathname));
   await page.goto(origin+'/admin/dashboard');
   await expect(page.locator('#adminNavigation .fa-gauge')).toBeVisible();
-  await expect(page.getByRole('link',{name:'Join Now'})).toHaveAttribute('href','https://discord.gg/n6uDZTJ7QR');
+  await expect(page.getByRole('link',{name:'Get Support'})).toHaveAttribute('href','https://support.example.test/');
   expect(paths).not.toContain('/api/admin/pages');
-  await expect(page.locator('#breadcrumbs')).toHaveText(/Administration.*Dashboard/);await expect(page.locator('#breadcrumbs')).not.toContainText('Documentation');
-  const card=page.locator('.dashboard-metric').first(),icon=await card.locator('.dashboard-metric-icon').boundingBox(),label=await card.locator('.dashboard-metric-label').boundingBox();expect(icon.x).toBeGreaterThan(label.x+label.width);
+  await expect(page.locator('#breadcrumbs')).toHaveText(/Administration.*Overview/);await expect(page.locator('#breadcrumbs')).not.toContainText('Documentation');
+  await expect(page.locator('.tx-overview-bars > div')).toHaveCount(6);
   await page.goto(origin+'/admin/pages');await expect(page.locator('#breadcrumbs')).toContainText('Documentation');
 });
 test('maintenance content supports separate languages in WIP settings',async({page})=>{

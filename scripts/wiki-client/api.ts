@@ -12,13 +12,14 @@ export type SessionResponse = {
   pendingTwoFactor?: boolean;
 };
 
-export type RequestOptions = { method?: string; body?: unknown; space?: string; signal?: AbortSignal };
+export type RequestOptions = { method?: string; body?: unknown; space?: string; signal?: AbortSignal; commitSearch?: boolean };
 
 export async function api<T>(path: string, options: RequestOptions = {}, allowSessionRefresh = true): Promise<T> {
   if (!path.startsWith("/api/") || path.startsWith("//")) throw new Error("Invalid API path");
-  const { method = "GET", body, space, signal } = options;
+  const { method = "GET", body, space, signal, commitSearch } = options;
   const headers = new Headers({ Accept: "application/json" });
   if (space) headers.set("X-Wiki-Space", space);
+  if (commitSearch) headers.set("X-TxWiki-Search-Commit", "1");
   if (method !== "GET") {
     if (!csrfToken && path !== "/api/auth/me") await getSession();
     if (csrfToken) headers.set("X-CSRF-Token", csrfToken);

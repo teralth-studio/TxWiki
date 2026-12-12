@@ -23,9 +23,10 @@ test('profile avatars are gated at direct media delivery', async () => {
   assert.deepEqual(await profileAvatarAccess({ filename: '/media/branding.webp', viewerId: undefined, query: async () => [] }), { managed: false, allowed: true, public: true });
 });
 test('public profiles enforce privacy, feed rules, ownership, pagination, replies, uploads and activity',async t=>{
-  const notifications = [];
+  const notifications = [], followers = [];
   const fixture=await startPublicProfileServer({
     notifyFeedActivity: async ({ owner, actor, isReply, message }) => notifications.push([owner.user_id, actor.id, isReply, message]),
+    notifyFollower: async ({ owner, actor }) => followers.push([owner.user_id, actor.id]),
   });t.after(fixture.close);
   let cookie='',csrf='';
   const request=async(url,method='GET',body,headers={})=>{
@@ -51,6 +52,7 @@ test('public profiles enforce privacy, feed rules, ownership, pagination, replie
   assert.equal((await request('/api/users/1/follow','POST',{})).status,200);
   assert.equal((await(await request('/api/users/1')).json()).profile.followers,1);
   assert.equal((await request('/api/users/2/follow','POST',{})).status,400);
+  assert.deepEqual(followers, [[1, 2]]);
   await login(1);await set(settings({feed_policy:'following',show_followers:true,show_activity:true,show_presence:true}));
   await login(2);assert.equal((await request('/api/users/1/feed','POST',{body:'Not followed by owner'})).status,403);
   await login(1);assert.equal((await request('/api/users/2/follow','POST',{})).status,200);

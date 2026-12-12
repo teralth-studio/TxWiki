@@ -16,7 +16,7 @@ test('a session authenticated with a deleted passkey is rejected on its next API
   const { credentialBinding } = require('../../scripts/session-security');
   const { sessionBinding } = require('../../scripts/two-factor');
   const source = fs.readFileSync('server.js', 'utf8').replace(/\r\n/g, '\n');
-  const start = source.indexOf("app.use('/api', async (req, res, next) => {");
+  const start = source.indexOf("app.use('/', async (req, res, next) => {");
   const end = source.indexOf('\nconst mustRotate', start);
   assert.ok(start > 0 && end > start);
   let middleware, exists = true, revoked = false;

@@ -182,10 +182,11 @@ function PrevNext({ page }: { page: Page }) {
   const { prev, next } = page.neighbours || {};
   if (!prev && !next) return null;
   const card = "tx-plain group flex min-w-0 flex-col gap-0.5 rounded-md border bg-card px-4 py-3 hover:border-primary";
+  const title = "w-full wrap-anywhere font-medium";
   return (
-    <nav aria-label={t("Página anterior y siguiente")} className="mt-6 grid gap-3 sm:grid-cols-2">
-      {prev ? <PageLink path={prev.path} className={card}><span className="tx-label flex items-center gap-1"><ArrowLeft className="size-3" aria-hidden />{t("Anterior")}</span><span className="font-medium break-words">{prev.title}</span></PageLink> : <span className="hidden sm:block" />}
-      {next ? <PageLink path={next.path} className={cn(card, "sm:items-end sm:text-right")}><span className="tx-label flex items-center gap-1">{t("Siguiente")}<ArrowRight className="size-3" aria-hidden /></span><span className="font-medium break-words">{next.title}</span></PageLink> : null}
+    <nav aria-label={t("Página anterior y siguiente")} className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {prev ? <PageLink path={prev.path} className={card}><span className="tx-label flex items-center gap-1"><ArrowLeft className="size-3" aria-hidden />{t("Anterior")}</span><span className={title}>{prev.title}</span></PageLink> : <span className="hidden sm:block" />}
+      {next ? <PageLink path={next.path} className={cn(card, "sm:items-end sm:text-right")}><span className="tx-label flex items-center gap-1">{t("Siguiente")}<ArrowRight className="size-3" aria-hidden /></span><span className={title}>{next.title}</span></PageLink> : null}
     </nav>
   );
 }
@@ -252,6 +253,7 @@ function ArticleBreadcrumb({ page, space }: { page: Page; space: Space }) {
 }
 
 export function WikiPage({ page, space }: { page: Page; space?: Space | undefined }) {
+  const { layout } = useSite();
   const { t, lang, ready } = usePrefs();
   const state = useViewState();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -347,7 +349,7 @@ export function WikiPage({ page, space }: { page: Page; space?: Space | undefine
               <section aria-labelledby="tx-att" className="tx-prose mt-10"><p id="tx-att" className="tx-label mb-2">{t("Adjuntos")} · {page.attachments.length}</p><Attachments items={page.attachments} /></section>
             ) : null}
           </div>
-          {!flat ? (<>{!page.wip ? <Reactions key={page.path + ":" + page.myReaction} page={page} /> : null}<PrevNext page={page} /></>) : null}
+          {!flat ? (<>{!page.wip && layout.reactions !== false ? <Reactions key={page.path + ":" + page.myReaction} page={page} /> : null}{layout.pagination !== false ? <PrevNext page={page} /> : null}</>) : null}
         </article>
       )}
     </WikiShell>

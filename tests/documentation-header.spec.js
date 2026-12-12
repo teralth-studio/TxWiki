@@ -181,7 +181,7 @@ for (const width of [390, 1440]) for (const theme of ['light','dark']) {
     await toc.getByRole('link', { name: 'Section 70', exact: true }).click();
     await expect(article(page).getByRole('heading', { name: 'Section 70' })).toBeInViewport();
     const reopened = width < 1280 ? await openOutline(page, width) : toc;
-    await expect(reopened.getByRole('link', { name: 'Editor' })).toHaveAttribute('href', '/profile/1');
+    await expect(reopened.getByRole('link', { name: 'Editor' })).toHaveAttribute('href', '/profile/Editor');
     await reopened.getByRole('button', { name: /Guide/i }).click();
     await expect(search(page)).toBeVisible();
     await page.keyboard.press('Escape');

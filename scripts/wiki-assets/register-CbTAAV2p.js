@@ -1,1 +1,0 @@
-import{o as e}from"./screens-DAvPfs4o.js";var t=e;export{t as component};

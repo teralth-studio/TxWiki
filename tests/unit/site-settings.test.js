@@ -97,6 +97,7 @@ test('settings endpoint independently enforces identity, support and SEO permiss
       release: () => {},
     }) },
     json: value => value, normalizeSiteOptions, normalizeSupportUrl,
+    require: () => require('../../scripts/site/site-customization'),
     canUser: async (_, permission) => allowed && (!permissionSet || permissionSet.has(permission)), spaceSlugify: value => value,
     validFontAwesomeIcon: () => true,
   });

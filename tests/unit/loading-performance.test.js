@@ -76,7 +76,7 @@ test('configuration loads independent settings, spaces, and theme reads concurre
     query: sql => sql.includes('FROM spaces') ? defer('spaces', []) : defer('settings', []),
     resolveThemeState: () => defer('theme', { saved: { active: 'default' }, definition: {}, values: {} }),
     json: JSON.parse, backupTimeZone: 'UTC', defaultLanguageCatalog: [], process: { env: {} },
-    publicThemeView: () => ({}), publicCaptchaConfig: () => ({}), normalizeHeaderLinks: () => [],
+    HEADER_LINK_LIMIT: 5, publicThemeView: () => ({}), publicCaptchaConfig: () => ({}), normalizeHeaderLinks: () => [],
   };
   const start = source.indexOf("app.get('/api/config'"), end = source.indexOf("\napp.get('/api/admin/captcha'", start);
   vm.runInNewContext(source.slice(start, end), context);

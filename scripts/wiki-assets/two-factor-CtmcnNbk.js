@@ -1,0 +1,1 @@
+import{c as e}from"./screens-Bxf-dZrT.js";var t=e;export{t as component};

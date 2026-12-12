@@ -14,6 +14,7 @@ const fail = (message, status = 400) => Object.assign(new Error(message), { stat
 const { requireAccountPermission } = require('./account-permissions');
 
 const { TIME_ZONES } = require('./backup/backup-cron');
+const { notificationColumns } = require('./profile-notifications');
 
 const readProviderConfig = value => typeof value === 'string' ? JSON.parse(value) : value ?? null;
 
@@ -117,12 +118,16 @@ function registerProfileRoutes(app, deps) {
   app.get('/api/profile', auth, wrap(async (req, res) => {
     const account = await user(req);
     await ensureProfile(account.id);
-    const [profile] = await query('SELECT full_name AS fullName,avatar,preferred_language AS preferredLanguage,time_zone AS timeZone,login_notifications AS loginNotifications FROM user_profiles WHERE user_id=?', [account.id]);
+    const [profile] = await query(`SELECT full_name AS fullName,avatar,preferred_language AS preferredLanguage,time_zone AS timeZone,
+      login_notifications AS loginNotifications,follower_notifications AS followerNotifications,
+      feed_post_notifications AS feedPostNotifications,feed_reply_notifications AS feedReplyNotifications
+      FROM user_profiles WHERE user_id=?`, [account.id]);
+    for (const key of Object.keys(notificationColumns)) profile[key] = Boolean(Number(profile[key]));
     const [usernameChange]=await query('SELECT changed_at FROM profile_username_changes WHERE user_id=?',[account.id]);
     profile.usernameChangeAvailableAt=usernameChange?Number(usernameChange.changed_at)+30*86400000:null;
     const linked = await query('SELECT provider,display_name AS displayName FROM oauth_identities WHERE user_id=?', [account.id]);
     const configured = await catalog();
-    res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile: { ...profile, loginNotifications: Boolean(profile.loginNotifications) }, timeZones: TIME_ZONES, connections: configured.map(row => ({ provider: row.provider, name: row.name, linked: linked.find(item => item.provider === row.provider) || null })) });
+    res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile, timeZones: TIME_ZONES, connections: configured.map(row => ({ provider: row.provider, name: row.name, linked: linked.find(item => item.provider === row.provider) || null })) });
   }));
   app.put('/api/profile', auth, limiter, wrap(async (req, res) => {
     const username = String(req.body.username || '').trim(), fullName = String(req.body.fullName || '').trim(), language = String(req.body.preferredLanguage || '');
@@ -164,9 +169,12 @@ function registerProfileRoutes(app, deps) {
     res.json({ ok: true, usernameChangeAvailableAt:change?Number(change.changed_at)+30*86400000:null });
   }));
   app.put('/api/profile/notifications', auth, limiter, wrap(async (req, res) => {
-    if (typeof req.body.loginNotifications !== 'boolean') throw fail('Choose a notification preference.');
+    const edits = Object.entries(req.body || {});
+    if (!edits.length || edits.some(([key, enabled]) => !Object.hasOwn(notificationColumns, key) || typeof enabled !== 'boolean'))
+      throw fail('Choose a notification preference.');
     await ensureProfile(req.session.user.id);
-    await query('UPDATE user_profiles SET login_notifications=? WHERE user_id=?', [Number(req.body.loginNotifications), req.session.user.id]);
+    const assignments = edits.map(([key]) => notificationColumns[key] + '=?').join(',');
+    await query('UPDATE user_profiles SET ' + assignments + ' WHERE user_id=?', [...edits.map(([, enabled]) => Number(enabled)), req.session.user.id]);
     res.json({ ok: true });
   }));
   const avatarUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 0 } }).single('avatar');

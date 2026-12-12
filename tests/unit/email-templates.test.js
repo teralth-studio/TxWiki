@@ -218,25 +218,47 @@ test('feed notifications have editable templates', () => {
 });
 
 
-test('the feed dispatcher queues posts and replies for the owner using the configured site link', async () => {
-  const source = require('node:fs').readFileSync('server.js', 'utf8');
-  const start = source.indexOf('async function notifyFeedActivity(');
-  const end = source.indexOf("\nrequire('./scripts/public-profiles')", start);
-  assert.ok(start >= 0 && end > start);
+test('profile notifications use independent recipient preferences and configured links', async () => {
+  const { createProfileNotifier } = require('../../scripts/profile-notifications');
   const sent = [];
-  const context = {
-    mailer: {}, validEmailAddress: () => true, URL, process: { env: { BASE_URL: 'https://wiki.test' } },
+  const disabled = new Set();
+  let smtp = true;
+  const notify = createProfileNotifier({
+    getMailer: () => smtp, validEmailAddress: () => true, baseUrl: 'https://wiki.test',
+    query: async (sql, args) => {
+      assert.deepEqual(args, [5]);
+      const key = /p\.(\w+) AS enabled/.exec(sql)[1];
+      return [{ email: 'reader@example.test', username: 'reader', enabled: disabled.has(key) ? 0 : 1 }];
+    },
     emailTemplate: (name, values) => ({ name, values }),
     enqueueMail: async (...args) => sent.push(args),
-  };
-  require('node:vm').runInNewContext(source.slice(start, end), context);
-  const owner = { user_id: 5, username: 'reader', email: 'reader@example.test' };
-  for (const isReply of [false, true]) await context.notifyFeedActivity({ owner, actor: { username: 'writer' }, isReply, message: isReply ? 'Reply body' : 'Post body' });
-  assert.deepEqual(sent.map(([to, subject, body]) => [to, subject, body.name, body.values.feed_link, body.values.message]), [
-    ['reader@example.test', 'New post on your feed', 'feed_post.html', 'https://wiki.test/profile/5/posts', 'Post body'],
-    ['reader@example.test', 'New reply on your feed', 'feed_reply.html', 'https://wiki.test/profile/5/posts', 'Reply body'],
+  });
+  const event = { owner: { user_id: 5 }, actor: { id: 2, username: 'writer' }, message: 'Feed text' };
+  await notify('feed_post', event);
+  await notify('feed_reply', event);
+  await notify('new_follower', event);
+  assert.deepEqual(sent.map(([to, subject, body]) => [to, subject, body.name, body.values.feed_link || body.values.profile_link]), [
+    ['reader@example.test', 'New post on your feed', 'feed_post.html', 'https://wiki.test/profile/5/posts'],
+    ['reader@example.test', 'New reply on your feed', 'feed_reply.html', 'https://wiki.test/profile/5/posts'],
+    ['reader@example.test', 'New follower', 'new_follower.html', 'https://wiki.test/profile/5/followers'],
   ]);
-  context.mailer = null;
-  await context.notifyFeedActivity({ owner, actor: { username: 'writer' }, isReply: false });
-  assert.equal(sent.length, 2);
+  assert.equal(sent[0][2].values.message, 'Feed text');
+  assert.match(sent[2][4], /^follow:5:2:\d{4}-\d{2}-\d{2}$/);
+  for (const [kind, key] of [['feed_post', 'feed_post_notifications'], ['feed_reply', 'feed_reply_notifications'], ['new_follower', 'follower_notifications']]) {
+    disabled.add(key);
+    await notify(kind, event);
+    assert.equal(sent.length, 3);
+    disabled.delete(key);
+  }
+  await notify('new_follower', { ...event, actor: { id: 5 } });
+  smtp = false;
+  await notify('feed_post', event);
+  assert.equal(sent.length, 3);
+
+  const { validateMessage, renderMessage } = require('../../scripts/email-message-settings');
+  const html = require('node:fs').readFileSync('scripts/default-emails/new_follower.html', 'utf8');
+  const template = validateMessage('new_follower', { subject: 'New follower', html });
+  const result = renderMessage(template, sent[2][2].values, value => value);
+  assert.match(result.text, /writer started following you/);
+  assert.match(result.text, /https:\/\/wiki\.test\/profile\/5\/followers/);
 });

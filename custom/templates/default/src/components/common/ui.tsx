@@ -4,7 +4,7 @@ import { AlertCircle, Check, Copy, Eye, EyeOff, Inbox, Languages, Loader2, Lock,
 import { cn } from "@/lib/utils";
 import { usePrefs, useT } from "@/lib/prefs";
 import { useSite } from "@/data/site";
-import { initials, type User } from "@/data/users";
+import { initials, profileName, type User } from "@/data/users";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +22,9 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 export function Brand({ className }: { className?: string }) {
-  const { name, logo } = useSite();
+  const { theme } = usePrefs();
+  const { name, logo: fallback, logoLight, logoDark } = useSite();
+  const logo = (theme === "dark" ? logoDark : logoLight) ?? fallback;
   return (
     <Link to="/" className={cn("flex min-w-0 items-center gap-2.5 rounded-sm", className)}>
       {logo ? <img className="size-7 shrink-0 rounded-md object-contain" src={logo} alt="" /> : <LogoMark />}
@@ -39,11 +41,11 @@ export function UserAvatar({ user, size = 32, className, hidePhoto }: { user: Pi
 }
 
 /** Whole pill is one link to the public profile. */
-export function AuthorPill({ user, className }: { user: Pick<User, "id" | "name" | "avatar">; className?: string }) {
+export function AuthorPill({ user, className }: { user: Pick<User, "id" | "name" | "avatar"> & { username?: string }; className?: string }) {
   return (
     <Link
       to="/profile/$id"
-      params={{ id: user.id }}
+      params={{ id: profileName(user.username || user.name, user.id) }}
       className={cn("tx-plain inline-flex max-w-full items-center gap-2 rounded-full border bg-card py-1 pr-3 pl-1 text-sm font-medium transition-colors hover:border-border-strong hover:bg-accent", className)}
     >
       <UserAvatar user={user} size={24} />

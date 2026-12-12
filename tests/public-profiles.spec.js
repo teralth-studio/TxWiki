@@ -13,6 +13,24 @@ const main = page => page.getByRole('main');
 const save = page => page.getByRole('button', { name: 'Save', exact: true });
 const toggleTheme = page => page.getByRole('button', { name: /Switch to .* theme/ });
 const publicUrl = '/profile/1';
+
+test('profile email preferences can be saved and reloaded independently', async ({ page }) => {
+  await page.goto(fixture.origin + '/settings/notifications');
+  const follower = main(page).getByRole('switch', { name: /New follower/ });
+  const post = main(page).getByRole('switch', { name: /New post on your feed/ });
+  const reply = main(page).getByRole('switch', { name: /New reply on your feed/ });
+  await expect(follower).toBeChecked();
+  await expect(post).toBeChecked();
+  await expect(reply).toBeChecked();
+  await follower.click();
+  await reply.click();
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  await page.reload();
+  await expect(follower).not.toBeChecked();
+  await expect(post).toBeChecked();
+  await expect(reply).not.toBeChecked();
+});
 test('the user alias resolves to the public profile and invalid profiles are unavailable', async ({ page }) => {
   await page.goto(fixture.origin + '/user/1');
   await expect(page).toHaveURL(fixture.origin + publicUrl);
@@ -110,11 +128,12 @@ test('last-edited author links to the stable profile URL', async ({ page }) => {
   await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: { pages: [doc()], categories: [], page: doc(), homePageSlug: 'guide', reactions: [] } }));
   await page.goto(fixture.origin + '/guide');
   const outline = page.getByTestId('wiki-outline-scroll');
+  const nicknameUrl = '/profile/' + encodeURIComponent(fixture.usernames[1]);
   const badge = outline.getByRole('link', { name: fixture.usernames[1] });
-  await expect(badge).toHaveAttribute('href', publicUrl);
+  await expect(badge).toHaveAttribute('href', nicknameUrl);
   const box = await badge.boundingBox();
   await badge.click({ position: { x: box.width - 2, y: box.height / 2 } });
-  await expect(page).toHaveURL(fixture.origin + publicUrl);
+  await expect(page).toHaveURL(fixture.origin + nicknameUrl);
   await expect(page.getByRole('main').getByRole('heading', { name: new RegExp(fixture.usernames[1]) })).toBeVisible();
   user = null;
   await page.goto(fixture.origin + '/guide');

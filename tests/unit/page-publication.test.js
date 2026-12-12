@@ -9,6 +9,7 @@ const sanitize = require('sanitize-html');
 const { SqlitePool } = require('../../scripts/database');
 const { ensureProfileSchema } = require('../../scripts/profile-schema');
 const { normalizeTags, publicationInput, publicPage, ensurePublicationSchema, registerPublicationRoutes } = require('../../scripts/page-publication');
+const { createStatistics, ensureStatisticsSchema } = require('../../scripts/site/statistics');
 const { capturePageRevision } = require('../../scripts/page-revisions');
 const root = path.join(__dirname, '../..');
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
@@ -47,6 +48,7 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
   try {
     for (const statement of fs.readFileSync(path.join(root, 'databases/schemas/schema.sqlite.sql'), 'utf8').split(';').map(value => value.trim()).filter(Boolean)) await pool.query(statement);
     await ensureProfileSchema(pool);
+    await ensureStatisticsSchema(pool);
     const query = async (sql, values = []) => (await pool.query(sql, values))[0];
     await query("INSERT INTO spaces(slug,name,icon,sort_order) VALUES('main','Main','fa-book',0),('other','Other','fa-book',1)");
     await query("INSERT INTO users(id,username,email,password_hash,role) VALUES(1,'Editor','editor@example.test','unused','administrator')");
@@ -61,7 +63,9 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
     registerPublicationRoutes(app, { query, auth, requirePermission, activeSpace, safePageContent });
     const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
     const context = { app, pool, query, auth, requirePermission, activeSpace, publicationInput, publicPage, safePageContent, activeDatabaseType: 'sqlite', json: parse, clean: value => sanitize(value), languageKeys: async()=>['en'], validLanguageCode: value => value === 'en', slugify: value => value, capturePageRevision, hash: value => crypto.createHash('sha256').update(value).digest('hex'), crypto, backupTimeZone: 'UTC', process: { env: { SESSION_SECRET: 'test-only' } }, console };
-    const publicStart = source.indexOf('let lastDashboardRetention = 0;'), publicEnd = source.indexOf("app.post('/api/pages/:id/reactions'", publicStart);
+    context.siteStatistics = createStatistics({ query, timeZone: () => 'UTC', secret: 'test' });
+    context.recordStatistic = () => {};
+    const publicStart = source.indexOf("app.get('/api/pages', async") , publicEnd = source.indexOf("app.post('/api/pages/:id/reactions'", publicStart);
     vm.runInNewContext(source.slice(publicStart, publicEnd), context);
     const saveStart = source.indexOf("app.put('/api/admin/pages/:slug'"), saveEnd = source.indexOf('\napp.get(', saveStart);
     context.editorContent = require('../../scripts/editor-content');

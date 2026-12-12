@@ -222,8 +222,8 @@ export function RegisterScreen() {
     if (Object.keys(n).length) return;
     setBusy(true);
     try {
-      await registerAccount({ body: { username: f.user, email: f.email, password: f.pw, captchaToken: await captcha.getToken("register") } });
-      location.assign("/verify");
+      const result = await registerAccount<SessionResponse>({ body: { username: f.user, email: f.email, password: f.pw, captchaToken: await captcha.getToken("register") } });
+      location.assign(result.pendingVerification ? "/verify" : "/login");
     } catch (error) { setErr({ request: message(error) }); }
     finally { setAttempt(count => count + 1); setBusy(false); }
   };

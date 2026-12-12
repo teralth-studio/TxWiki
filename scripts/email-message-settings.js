@@ -10,6 +10,7 @@ const messages = {
   password_reset: ['Reset your password', [...account, 'reset_link']],
   password_changed: ['Password updated', account],
   temporary_password: ['Temporary password', [...account, 'temporary_password', 'expires_at']],
+  new_follower: ['New follower', ['username', 'actor_name', 'profile_link']],
   feed_post: ['New post on your feed', ['username', 'actor_name', 'feed_link', 'message']],
   feed_reply: ['New reply on your feed', ['username', 'actor_name', 'feed_link', 'message']],
   login_success: ['New sign-in', event],
@@ -26,14 +27,17 @@ const descriptions = {
   verify_link: 'Account verification link', reset_link: 'Password reset link', temporary_password: 'Temporary password',
   expires_at: 'Expiration date', passkey_name: 'Passkey name', new_email: 'New email address',
   current_email: 'Current email address', confirmation_link: 'Email change confirmation link',
-  test_email: 'Test email address', actor_name: 'Author username', feed_link: 'Link to the profile feed', message: 'Text of the post or reply',
+  test_email: 'Test email address', actor_name: 'Username of the person who performed the action', profile_link: 'Link to your followers',
+  feed_link: 'Link to the profile feed', message: 'Text of the post or reply',
 };
 const descriptionsEs = {
   username: 'Nombre de usuario', email: 'Correo de la cuenta', date: 'Fecha del evento', hour: 'Hora del evento',
   login_ip: 'Dirección IP', login_platform: 'Plataforma del dispositivo', login_device: 'Dispositivo o navegador',
   verify_link: 'Enlace de verificación de cuenta', reset_link: 'Enlace de restablecimiento', temporary_password: 'Contraseña temporal',
   expires_at: 'Fecha de vencimiento', passkey_name: 'Nombre de la llave de acceso', new_email: 'Nuevo correo',
-  current_email: 'Correo actual', confirmation_link: 'Enlace de confirmación del nuevo correo', test_email: 'Correo de prueba', actor_name: 'Nombre de usuario del autor', feed_link: 'Enlace a las publicaciones del perfil', message: 'Texto de la publicación o respuesta',
+  current_email: 'Correo actual', confirmation_link: 'Enlace de confirmación del nuevo correo', test_email: 'Correo de prueba',
+  actor_name: 'Nombre de usuario de la persona que realizó la acción', profile_link: 'Enlace a tus seguidores',
+  feed_link: 'Enlace a las publicaciones del perfil', message: 'Texto de la publicación o respuesta',
 };
 const variables = /\{\{\s*([a-z_]+)\s*\}\}/g;
 const bodyOnly = new Set(['verify_link', 'reset_link', 'temporary_password', 'confirmation_link', 'message']);

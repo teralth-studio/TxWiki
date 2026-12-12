@@ -341,7 +341,7 @@ const validFontAwesomeIcon = (value) =>
   /^(?:(?:fa-solid|fa-regular|fa-brands)\s+)?fa-[a-z0-9-]+$/.test(value);
 const validStoredIcon = (value) =>
   value === 'none' || validFontAwesomeIcon(value) ||
-  (typeof value === 'string' && /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(value));
+  (typeof value === 'string' && /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(value));
 
 const htmlPolicy = require('./scripts/page-html-policy');
 const editorContent = require('./scripts/editor-content');
@@ -364,6 +364,7 @@ app.use(
         scriptSrc: [
           "'self'",
           'https://static.cloudflareinsights.com',
+          'https://www.googletagmanager.com',
           'https://www.google.com/recaptcha/',
           'https://www.gstatic.com/recaptcha/',
           'https://js.hcaptcha.com',
@@ -384,6 +385,8 @@ app.use(
         connectSrc: [
           "'self'",
           'https://cloudflareinsights.com',
+          'https://www.google-analytics.com',
+          'https://region1.google-analytics.com',
           'https://www.google.com/recaptcha/',
           'https://www.gstatic.com/recaptcha/',
           'https://hcaptcha.com',
@@ -429,47 +432,6 @@ app.use(maintenance.middleware);
 app.get('/api/setup/status', (_req, res) => res.set('Cache-Control', 'no-store').json({ setupRequired: false }));
 app.get(/^\/installer(?:\.html|\/[0-9]+)?\/?$/, sendPublicHtml('already_installed.html'));
 app.use(publicScripts);
-app.use('/theme-assets', async (req, res, next) => {
-  if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(405);
-  try {
-    let segments;
-    try {
-      segments = req.path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
-    } catch {
-      return res.sendStatus(404);
-    }
-    if (segments.length < 2 || segments.some((part) => part.includes('/') || part.includes('\\')))
-      return res.sendStatus(404);
-    const [slug, ...assetParts] = segments,
-      asset = await readThemeAsset(themesRoot, slug, assetParts.join('/'));
-    if (!asset) return res.sendStatus(404);
-    res.set({
-      'Content-Type': asset.contentType,
-      'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': asset.contentType.startsWith('text/css')
-        ? 'public, max-age=300, must-revalidate'
-        : 'public, max-age=86400, immutable',
-    }).send(asset.buffer);
-  } catch (error) {
-    const code = /^[A-Z0-9_]{1,80}$/.test(error?.code || '') ? error.code : 'THEME_ASSET_FAILED';
-    console.error('[Teralth Wiki] Theme asset request failed', code);
-    if (error instanceof ThemeError && req.path.endsWith('/theme.css')) {
-      try {
-        const state = await resolveThemeState();
-        const fallback = await readThemeAsset(themesRoot, state.saved.active, 'theme.css');
-        if (fallback)
-          return res.set({
-            'Content-Type': fallback.contentType,
-            'X-Content-Type-Options': 'nosniff',
-            'Cache-Control': 'private, no-store',
-          }).send(fallback.buffer);
-      } catch (stateError) {
-        console.error('[Teralth Wiki] Theme fallback could not be loaded', stateError.code || 'THEME_STATE_FAILED');
-      }
-    }
-    next(error);
-  }
-});
 app.use(
   '/languages',
   express.static(path.join(__dirname, 'languages'), {
@@ -680,6 +642,7 @@ async function applySchema(existingTables = new Set()) {
   }
   await ensureBackgroundJobHistory(pool, activeDatabaseType);
   await require('./scripts/dashboard-schema').ensureDashboardSchema(pool);
+  await ensureStatisticsSchema(pool);
   await require('./scripts/profile-schema').ensureProfileSchema(pool);
   await require('./scripts/public-profiles').ensurePublicProfileSchema(pool);
   await require('./scripts/auth/passkeys').ensurePasskeySchema(pool);
@@ -1008,6 +971,7 @@ const rolePermissionsDefault = [
   'categories.create_edit',
   'categories.delete',
   'settings.identity',
+  'site.view_private',
   'settings.support',
   'settings.seo',
   'settings.sidebar_label',
@@ -1391,7 +1355,7 @@ async function enqueueJob(type, payload = null, dedupeKey = null, executor = poo
   }
   return Number(result.affectedRows) > 0;
 }
-async function enqueueMail(to, subject, body, executor = pool) {
+async function enqueueMail(to, subject, body, executor = pool, dedupeKey = null) {
   if (!mailer) throw new Error('SMTP no está configurado.');
   let content = typeof body === 'string' ? { text: body } : body;
   if (content?.template) {
@@ -1410,7 +1374,7 @@ async function enqueueMail(to, subject, body, executor = pool) {
     throw new Error('MAIL_BODY_INVALID');
   const payload = { to: String(to), subject: String(subject), text: content.text };
   if (content.html !== undefined) payload.html = content.html;
-  return enqueueJob('mail', payload, null, executor);
+  return enqueueJob('mail', payload, dedupeKey, executor);
 }
 function htmlToPlainText(html) {
   const document = require('htmlparser2').parseDocument(String(html), { decodeEntities: true });
@@ -1477,7 +1441,7 @@ const auth = (req, res, next) => {
   next();
 };
 
-app.use('/api', async (req, res, next) => {
+app.use('/', async (req, res, next) => {
   if (!req.session.user) return next();
   try {
     const [current] = await query('SELECT password_hash,two_factor_secret FROM users WHERE id=?', [req.session.user.id]);
@@ -1488,7 +1452,8 @@ app.use('/api', async (req, res, next) => {
       return next();
     req.session.regenerate((error) => {
       if (error) return next(error);
-      if (['/api/auth/me', '/api/config'].includes(req.originalUrl.split('?')[0])) return next();
+      const route = req.originalUrl.split('?')[0].toLowerCase().replace(/\/+$/, '');
+      if (!route.startsWith('/api/') || ['/api/auth/me', '/api/config'].includes(route)) return next();
       res.status(401).json({ error: 'La sesión expiró. Actualiza la página e inténtalo de nuevo.' });
     });
   } catch (error) { next(error); }
@@ -1544,6 +1509,52 @@ app.use(
   }),
 );
 app.use(createAdminAuditMiddleware(pool));
+require('./scripts/site/site-access').registerSiteAccess(app, {
+  query, json, bcrypt, token, auth, canUser, requirePermission, limiter: loginLimiter,
+  wikiDocument: require('./scripts/public-frontend').wikiDocument,
+});
+
+app.use('/theme-assets', async (req, res, next) => {
+  if (!['GET', 'HEAD'].includes(req.method)) return res.sendStatus(405);
+  try {
+    let segments;
+    try {
+      segments = req.path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+    } catch {
+      return res.sendStatus(404);
+    }
+    if (segments.length < 2 || segments.some((part) => part.includes('/') || part.includes('\\')))
+      return res.sendStatus(404);
+    const [slug, ...assetParts] = segments,
+      asset = await readThemeAsset(themesRoot, slug, assetParts.join('/'));
+    if (!asset) return res.sendStatus(404);
+    res.set({
+      'Content-Type': asset.contentType,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': req.siteAccessRestricted ? 'private, no-store' : asset.contentType.startsWith('text/css')
+        ? 'public, max-age=300, must-revalidate'
+        : 'public, max-age=86400, immutable',
+    }).send(asset.buffer);
+  } catch (error) {
+    const code = /^[A-Z0-9_]{1,80}$/.test(error?.code || '') ? error.code : 'THEME_ASSET_FAILED';
+    console.error('[Teralth Wiki] Theme asset request failed', code);
+    if (error instanceof ThemeError && req.path.endsWith('/theme.css')) {
+      try {
+        const state = await resolveThemeState();
+        const fallback = await readThemeAsset(themesRoot, state.saved.active, 'theme.css');
+        if (fallback)
+          return res.set({
+            'Content-Type': fallback.contentType,
+            'X-Content-Type-Options': 'nosniff',
+            'Cache-Control': 'private, no-store',
+          }).send(fallback.buffer);
+      } catch (stateError) {
+        console.error('[Teralth Wiki] Theme fallback could not be loaded', stateError.code || 'THEME_STATE_FAILED');
+      }
+    }
+    next(error);
+  }
+});
 
 async function initialize() {
   require('./scripts/email-defaults').ensureEmailTemplates(__dirname);
@@ -1642,8 +1653,8 @@ async function initialize() {
     "INSERT IGNORE INTO settings (setting_key,setting_value) VALUES ('languages',JSON_ARRAY('en','es')),('site',JSON_OBJECT('name',?,'logo',?,'favicon',?)),('registration_enabled',FALSE)",
     [
       process.env.SITE_NAME || 'Teralth Wiki',
-      /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|webp)$/.test(process.env.SITE_LOGO || '') ? process.env.SITE_LOGO : '',
-      /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|webp)$/.test(process.env.SITE_FAVICON || '')
+      /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|webp)$/.test(process.env.SITE_LOGO || '') ? process.env.SITE_LOGO : '',
+      /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|webp)$/.test(process.env.SITE_FAVICON || '')
         ? process.env.SITE_FAVICON : '/assets/favicon.svg',
     ],
   );
@@ -2128,6 +2139,10 @@ const backupPersistentTables = [
   'roles',
   'dashboard_visitors',
   'dashboard_stats',
+  'site_page_views',
+  'site_active_readers',
+  'site_search_totals',
+  'site_publications',
 ];
 async function listBackups() {
   await fs.promises.mkdir(backupRoot, { recursive: true, mode: 0o700 });
@@ -2162,7 +2177,7 @@ async function restoreDatabaseSnapshot(snapshot) {
     !Number.isFinite(Date.parse(snapshot.createdAt || ''))
   )
     throw new Error('BACKUP_DATABASE_INVALID');
-  for (const table of ['page_revisions','page_attachments','dashboard_visitors', 'dashboard_stats', 'user_profiles', 'oauth_connections', 'oauth_identities', 'profile_email_changes'])
+  for (const table of ['page_revisions','page_attachments','dashboard_visitors', 'dashboard_stats', 'user_profiles', 'oauth_connections', 'oauth_identities', 'profile_email_changes', 'site_page_views', 'site_active_readers', 'site_search_totals', 'site_publications'])
     if (snapshot.tables[table] === undefined) snapshot.tables[table] = [];
   for (const table of backupPersistentTables)
     if (!Array.isArray(snapshot.tables[table])) throw new Error('BACKUP_DATABASE_INVALID');
@@ -2220,6 +2235,10 @@ async function restoreDatabaseSnapshot(snapshot) {
       'settings',
       'dashboard_visitors',
       'dashboard_stats',
+      'site_page_views',
+      'site_active_readers',
+      'site_search_totals',
+      'site_publications',
     ])
       await connection.query('DELETE FROM ??', [table]);
     for (const table of backupPersistentTables) {
@@ -2495,8 +2514,21 @@ app.delete('/api/admin/themes/:slug', auth, requirePermission('themes.manage'), 
     themeRouteError(res, error);
   }
 });
+async function registrationValidation() {
+  if (!mailer) return false;
+  const [setting] = await query("SELECT setting_value FROM settings WHERE setting_key='registration_validation'");
+  return setting ? json(setting.setting_value) === true : process.env.SMTP_ENABLED === 'true';
+}
 app.get('/api/config', async (req, res, next) => {
   try {
+    if (req.restrictedSiteConfig) {
+      const settings = await query("SELECT setting_key,setting_value FROM settings WHERE setting_key IN ('registration_enabled','captcha_settings')");
+      const read = key => json(settings.find(row => row.setting_key === key)?.setting_value);
+      return res.json({
+        languages: ['en', 'es'], registrationEnabled: read('registration_enabled') === true,
+        captcha: publicCaptchaConfig(read('captcha_settings') || {}),
+      });
+    }
     const [settings, spaces, themeState] = await Promise.all([
       query(
         "SELECT setting_key,setting_value FROM settings WHERE setting_key IN ('site','languages','language_catalog','registration_enabled','captcha_settings','header_links')",
@@ -2514,6 +2546,7 @@ app.get('/api/config', async (req, res, next) => {
       storedSite = siteRow ? json(siteRow.setting_value) : {},
       site = {
         ...storedSite,
+        ...(req.siteAccessRestricted && req.get('X-TxWiki-Admin-View') !== '1' ? { analytics: undefined } : {}),
         timeZone: backupTimeZone,
         name: String(storedSite.name || process.env.SITE_NAME || 'Teralth Wiki'),
         pageTitle: String(storedSite.name || storedSite.pageTitle || process.env.SITE_NAME || 'Teralth Wiki'),
@@ -2526,11 +2559,14 @@ app.get('/api/config', async (req, res, next) => {
       site,
       languages,
       languageCatalog,
+      headerLinkLimit: HEADER_LINK_LIMIT,
       headerLinks: headerLinksRow
         ? normalizeHeaderLinks(json(headerLinksRow.setting_value), languages, { metadataOnly: true }).map(({ content, ...link }) => link)
         : [],
       spaces: spaces.map(space => ({ ...space, titles: json(space.titles) || {} })),
       registrationEnabled: registration ? Boolean(json(registration.setting_value)) : false,
+      registrationValidation: req.session?.user && await canUser(req.session.user.id, 'users.registration')
+        ? { smtpAvailable: Boolean(mailer), required: await registrationValidation() } : undefined,
       theme: publicThemeView(themeState.saved.active, themeState.definition, themeState.values),
       captcha: publicCaptchaConfig(
         settings.find((item) => item.setting_key === 'captcha_settings')
@@ -2612,11 +2648,15 @@ app.put(
   requirePermission('users.registration'),
   async (req, res, next) => {
     try {
+      if (req.body.requireValidation !== undefined && typeof req.body.requireValidation !== 'boolean')
+        return res.status(400).json({ error: 'Choose whether registration requires email verification.' });
+      if (req.body.requireValidation === true && !mailer)
+        return res.status(409).json({ error: 'Configure SMTP before requiring email verification.' });
       if (typeof req.body.enabled !== 'boolean')
         return res.status(400).json({ error: 'Selecciona si los registros están habilitados.' });
       await query(
-        "INSERT INTO settings (setting_key,setting_value) VALUES ('registration_enabled',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
-        [JSON.stringify(req.body.enabled)],
+        "INSERT INTO settings (setting_key,setting_value) VALUES ('registration_enabled',?),('registration_validation',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
+        [JSON.stringify(req.body.enabled), JSON.stringify(req.body.requireValidation ?? await registrationValidation())],
       );
       res.json({ ok: true, registrationEnabled: req.body.enabled });
     } catch (e) {
@@ -2681,7 +2721,7 @@ function sendSuccessfulLoginNotification(u, req) {
 
 require('./scripts/auth/account-routes').registerAccountRoutes(app, {
   DUMMY_HASH, TWO_FACTOR_LIFETIME, auth, backupTimeZone, baseUrl, bcrypt, credentialBinding, emailTemplate,
-  enqueueMail, hash, invalidateUserSessions, json, loginAccountLimiter, loginLimiter, mailer,
+  enqueueMail, hash, invalidateUserSessions, json, loginAccountLimiter, loginLimiter, getMailer: () => mailer, registrationValidation,
   notifyPasswordReset, notifySecurityChange, notifySuccessfulLogin, persistAuthenticatedSession, pool, publicUserView,
   query, restoreExpiredTemporaryPassword, session, token, twoFactorBinding, userView, validEmailAddress, verifyCaptcha,
 });
@@ -2693,18 +2733,14 @@ require('./scripts/auth/passkeys').registerPasskeyRoutes(app, {
   pool, query, auth, canUser, limiter: twoFactorLimiter, authLimiter: loginLimiter, bcrypt, sessionSecret: process.env.SESSION_SECRET,
   token, userView, invalidateUserSessions, notifySuccessfulLogin, notifySecurityChange, verifyCaptcha,
 });
-async function notifyFeedActivity({ owner, actor, isReply, message }) {
-  if (!mailer || !validEmailAddress(owner.email)) return;
-  try {
-    await enqueueMail(owner.email, isReply ? 'New reply on your feed' : 'New post on your feed', emailTemplate(
-      isReply ? 'feed_reply.html' : 'feed_post.html',
-      { username: owner.username, actor_name: actor.username, message, feed_link: new URL('/profile/' + Number(owner.user_id) + '/posts', process.env.BASE_URL).href },
-    ));
-  } catch (error) {
-    console.error('[Teralth Wiki] Feed notification could not be queued:', error.code || error.name || 'Error');
-  }
-}
-require('./scripts/public-profiles').registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter: loginLimiter, notifyFeedActivity });
+const notifyProfile = require('./scripts/profile-notifications').createProfileNotifier({
+  query, getMailer: () => mailer, validEmailAddress, emailTemplate, enqueueMail, baseUrl: process.env.BASE_URL,
+});
+require('./scripts/public-profiles').registerPublicProfileRoutes(app, {
+  pool, query, auth, canUser, limiter: loginLimiter,
+  notifyFeedActivity: ({ isReply, ...event }) => notifyProfile(isReply ? 'feed_reply' : 'feed_post', event),
+  notifyFollower: (event) => notifyProfile('new_follower', event),
+});
 require('./scripts/profile-routes').registerProfileRoutes(app, {
   pool, query, auth, canUser, limiter: loginLimiter, requirePermission,
   sessionSecret: process.env.SESSION_SECRET, baseUrl, bcrypt, token, userView, publicUserView,
@@ -2723,11 +2759,21 @@ app.get('/api/admin/categories', auth, requireAnyPermission(['categories.create_
     res.set('Cache-Control', 'private, no-store').json({ categories: rows.map(row => ({ ...row, names: json(row.names) })) });
   } catch (error) { next(error); }
 });
-registerPublicationRoutes(app, { query, auth, requirePermission, activeSpace, safePageContent, safeEditorContent: async (req, value) => editorContent.contentMap(value, { internalNotes: (await editorCapabilities(req)).internalNotes }) });
+registerPublicationRoutes(app, { recordSearch: (term, empty) => recordStatistic(() => siteStatistics.searched(term, empty)), query, auth, requirePermission, activeSpace, safePageContent, safeEditorContent: async (req, value) => editorContent.contentMap(value, { internalNotes: (await editorCapabilities(req)).internalNotes }) });
 require('./scripts/editor-routes').registerEditorRoutes(app, { query, auth, requirePermission,requireAnyPermission, activeSpace, safePageContent, editorCapabilities });
 require('./scripts/editor-attachments').registerAttachmentRoutes(app, {query,auth,requirePermission,activeSpace,canUser});
 
-let lastDashboardRetention = 0;
+const { createStatistics, ensureStatisticsSchema } = require('./scripts/site/statistics');
+const siteStatistics = createStatistics({ query, timeZone: () => backupTimeZone, secret: process.env.SESSION_SECRET });
+function recordStatistic(callback) {
+  void callback().catch(error => console.error('Could not record a wiki statistic:', error.code || 'UNKNOWN'));
+}
+app.get('/api/admin/statistics', auth, requirePermission('admin.view'), async (req, res, next) => {
+  try {
+    const report = await siteStatistics.report(req.query.days === undefined ? 30 : Number(req.query.days));
+    res.set('Cache-Control', 'private, no-store').json(report);
+  } catch (error) { next(error); }
+});
 app.get('/api/pages', async (req, res, next) => {
   try {
     const space = activeSpace(req),
@@ -2741,41 +2787,6 @@ app.get('/api/pages', async (req, res, next) => {
       : req.session.user?.id
         ? `user:${req.session.user.id}`
         : `ip:${req.ip}`;
-    if (viewer) res.once('finish', async () => {
-      try {
-      const day = new Intl.DateTimeFormat('en-CA', {
-        timeZone: backupTimeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(new Date()),
-        visitorHash = crypto.createHmac('sha256', process.env.SESSION_SECRET).update(viewer).digest('hex');
-      await query(
-        activeDatabaseType === 'sqlite'
-          ? 'INSERT OR IGNORE INTO dashboard_visitors (visit_day,visitor_hash) VALUES (?,?)'
-          : 'INSERT IGNORE INTO dashboard_visitors (visit_day,visitor_hash) VALUES (?,?)',
-        [day, visitorHash],
-      );
-      if (Date.now() - lastDashboardRetention > 86400000) {
-        lastDashboardRetention = Date.now();
-        const cutoff = new Date(Date.now() - 90 * 86400000);
-        await query('DELETE FROM dashboard_visitors WHERE visit_day<?', [new Intl.DateTimeFormat('en-CA', {
-          timeZone: backupTimeZone,
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-        }).format(cutoff)]);
-        await query('DELETE FROM dashboard_stats WHERE snapshot_day<?', [new Intl.DateTimeFormat('en-CA', {
-          timeZone: backupTimeZone,
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-        }).format(cutoff)]);
-      }
-      } catch (error) {
-        console.error('Could not record dashboard visit:', error.code || 'UNKNOWN');
-      }
-    });
     const selectedPageSql = requestedSlug
       ? `SELECT ${pageColumns} FROM pages p LEFT JOIN users u ON u.id=p.updated_by LEFT JOIN user_profiles up ON up.user_id=p.updated_by WHERE p.space_slug=? AND p.publication_status='published' AND p.slug=? LIMIT 1`
       : `SELECT ${pageColumns} FROM pages p LEFT JOIN users u ON u.id=p.updated_by LEFT JOIN user_profiles up ON up.user_id=p.updated_by LEFT JOIN spaces s ON s.slug=p.space_slug WHERE p.space_slug=? AND p.publication_status='published' ORDER BY (p.slug=s.home_page_slug) DESC,p.sort_order,p.slug LIMIT 1`;
@@ -2793,6 +2804,11 @@ app.get('/api/pages', async (req, res, next) => {
       query(selectedPageSql, selectedParams),
     ]);
     const selected = await publicPage(selectedRows[0], query, safePageContent);
+    if (selected?.id && selected.page_type === 'content') {
+      res.once('finish', () => {
+        if (res.statusCode === 200) recordStatistic(() => siteStatistics.viewed(selected.id, userId, viewer));
+      });
+    }
     let reactions = [],
       myReaction = null;
     if (selected) {
@@ -2855,6 +2871,9 @@ app.get('/api/pages/:slug', async (req, res, next) => {
 app.post('/api/pages/:id/reactions', reactionLimiter, async (req, res, next) => {
   let conn;
   try {
+    const [setting] = await query("SELECT setting_value FROM settings WHERE setting_key='site'");
+    if (setting && json(setting.setting_value)?.layout?.reactions === false)
+      return res.status(403).json({ error: 'Reactions are disabled for this site.' });
     const mood = String(req.body.mood);
     if (!['happy', 'neutral', 'sad'].includes(mood))
       return res.status(400).json({ error: 'Reacción no válida.' });
@@ -3481,6 +3500,7 @@ const rolePermissionKeys = [
   'categories.create_edit',
   'categories.delete',
   'settings.identity',
+  'site.view_private',
   'settings.support',
   'settings.seo',
   'settings.sidebar_label',
@@ -3686,53 +3706,42 @@ app.get('/api/admin/logs', auth, requirePermission('logs.view'), async (req, res
     next(error);
   }
 });
+let lastSmtpCheck = { transport: null, checkedAt: 0, pending: null };
+function verifyOverviewSmtp(transport, force) {
+  const minimumAge = force ? 5000 : 60000;
+  if (lastSmtpCheck.transport === transport && lastSmtpCheck.pending &&
+      Date.now() - lastSmtpCheck.checkedAt < minimumAge) return lastSmtpCheck.pending;
+  const pending = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('SMTP check timed out.')), 2500);
+    Promise.resolve().then(() => transport.verify()).then(resolve, reject).finally(() => clearTimeout(timeout));
+  });
+  lastSmtpCheck = { transport, checkedAt: Date.now(), pending };
+  return pending;
+}
 app.get('/api/admin/dashboard', auth, requirePermission('admin.view'), async (req, res, next) => {
   try {
-    const formatDay = (date) => new Intl.DateTimeFormat('en-CA', {
-        timeZone: backupTimeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(date),
-      today = formatDay(new Date()),
-      start = new Date(Date.now() - 29 * 86400000),
-      fromDay = formatDay(start),
-      [userRows, pageRows, reactionRows, visitors, dailyVisitors] = await Promise.all([
-        query('SELECT COUNT(*) AS total FROM users'),
-        query("SELECT COUNT(*) AS total FROM pages WHERE publication_status='published'"),
-        query('SELECT mood,COUNT(*) AS total FROM reactions GROUP BY mood'),
-        query('SELECT COUNT(DISTINCT visitor_hash) AS total FROM dashboard_visitors WHERE visit_day>=?', [fromDay]),
-        query('SELECT visit_day AS day,COUNT(*) AS total FROM dashboard_visitors WHERE visit_day>=? GROUP BY visit_day ORDER BY visit_day', [fromDay]),
-      ]),
-      reactions = { happy: 0, neutral: 0, sad: 0 };
-    for (const row of reactionRows) if (Object.hasOwn(reactions, row.mood)) reactions[row.mood] = Number(row.total || 0);
-    const values = {
-      visitors: Number(dailyVisitors.find((row) => row.day === today)?.total || 0),
-      users: Number(userRows[0]?.total || 0),
-      pages: Number(pageRows[0]?.total || 0),
-      happy: reactions.happy,
-      neutral: reactions.neutral,
-      sad: reactions.sad,
-    };
-    const snapshotSql = activeDatabaseType === 'sqlite'
-      ? 'INSERT INTO dashboard_stats (snapshot_day,visitor_count,users_count,pages_count,happy_count,neutral_count,sad_count) VALUES (?,?,?,?,?,?,?) ON CONFLICT(snapshot_day) DO UPDATE SET visitor_count=excluded.visitor_count,users_count=excluded.users_count,pages_count=excluded.pages_count,happy_count=excluded.happy_count,neutral_count=excluded.neutral_count,sad_count=excluded.sad_count,captured_at=CURRENT_TIMESTAMP'
-      : 'INSERT INTO dashboard_stats (snapshot_day,visitor_count,users_count,pages_count,happy_count,neutral_count,sad_count) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE visitor_count=VALUES(visitor_count),users_count=VALUES(users_count),pages_count=VALUES(pages_count),happy_count=VALUES(happy_count),neutral_count=VALUES(neutral_count),sad_count=VALUES(sad_count),captured_at=CURRENT_TIMESTAMP';
-    await query(snapshotSql, [today, values.visitors, values.users, values.pages, values.happy, values.neutral, values.sad]);
-    const series = await query(
-      'SELECT snapshot_day AS day,visitor_count AS visitors,users_count AS users,pages_count AS pages,happy_count AS happy,neutral_count AS neutral,sad_count AS sad FROM dashboard_stats WHERE snapshot_day>=? ORDER BY snapshot_day',
-      [fromDay],
-    );
-    res.set('Cache-Control', 'private, no-store').json({
-      version: systemVersion(),
-      timeZone: backupTimeZone,
-      totals: { ...values, visitors: Number(visitors[0]?.total || 0), reactions: reactions.happy + reactions.neutral + reactions.sad },
-      reactions,
-      series: series.map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, ['day'].includes(key) ? value : Number(value || 0)]))),
-      updatePermission: await canUser(req.session.user.id, 'updates.install'),
+    const { readOverview, optionalOverviewData } = require('./scripts/site/overview');
+    const user = req.session.user.id;
+    const [totals, reactionRows, unique, canReadActivity, updatePermission, backups] = await Promise.all([
+      query('SELECT (SELECT COUNT(*) FROM users) AS users,(SELECT COUNT(*) FROM pages) AS pages'),
+      query('SELECT mood,COUNT(*) AS total FROM reactions GROUP BY mood'),
+      optionalOverviewData('visitors', () => query('SELECT COUNT(DISTINCT visitor_hash) AS total FROM dashboard_visitors WHERE visit_day>=?', [siteStatistics.day(29)])),
+      canUser(user, 'logs.view'), canUser(user, 'updates.install'), optionalOverviewData('backups', listBackups),
+    ]);
+    const reactions = { happy: 0, neutral: 0, sad: 0 };
+    for (const row of reactionRows) if (Object.hasOwn(reactions, row.mood)) reactions[row.mood] = Number(row.total);
+    const info = await readOverview({
+      query, canReadActivity,
+      checkStorage: () => fs.promises.access(path.join(__dirname, 'uploads'), fs.constants.W_OK),
+      checkSmtp: mailer ? () => verifyOverviewSmtp(mailer, req.query.check === '1') : null,
+      proxy: { secure: req.secure, configured: reverseProxyConfig.mode === 'hops' || reverseProxyConfig.mode === 'addresses' },
+      backups: { enabled: backupRetentionCount > 0, hasBackup: backups ? backups.length > 0 : null },
     });
-  } catch (error) {
-    next(error);
-  }
+    res.set('Cache-Control', 'private, no-store').json({
+      ...info, url: process.env.BASE_URL || '', version: systemVersion(), timeZone: backupTimeZone, updatePermission,
+      totals: { ...totals[0], visitors: unique ? Number(unique[0]?.total || 0) : null }, reactions,
+    });
+  } catch (error) { next(error); }
 });
 app.get('/api/admin/jobs', auth, requirePermission('logs.view'), async (req, res, next) => {
   try {
@@ -3985,7 +3994,7 @@ app.put('/api/admin/smtp', auth, primaryAdminOnly, async (req, res, next) => {
     if (req.body.enabled === false) {
       const { password, ...fields } = smtpConfig;
       await query(
-        "INSERT INTO settings (setting_key,setting_value) VALUES ('smtp',?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
+        "INSERT INTO settings (setting_key,setting_value) VALUES ('smtp',?),('registration_validation','false') ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)",
         [JSON.stringify({ ...fields, enabled: false, passwordEncrypted: password ? encryptSmtpPassword(password) : '' })],
       );
       smtpConfig = { ...smtpConfig, enabled: false };
@@ -4455,7 +4464,7 @@ app.patch('/api/admin/spaces/:slug/logo', auth, requirePermission('spaces.edit')
   try {
     const slug = spaceSlugify(req.params.slug),
       logo = String(req.body.logo || '');
-    if (!slug || (logo && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(logo)))
+    if (!slug || (logo && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(logo)))
       return res.status(400).json({ error: 'El logotipo del espacio no es válido.' });
     const [spaces] = await query('SELECT slug FROM spaces WHERE slug=?', [slug]);
     if (!spaces.length) return res.status(404).json({ error: 'Espacio de documentación no encontrado.' });
@@ -4497,7 +4506,7 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
       const normalized = spaceSlugify(sp.slug || sp.name);
       if (
         (sp.icon !== 'none' && !validFontAwesomeIcon(String(sp.icon || 'fa-book-open'))) ||
-        (String(sp.logo || '') && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(String(sp.logo)))
+        (String(sp.logo || '') && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(String(sp.logo)))
       )
         return res
           .status(400)
@@ -4514,6 +4523,14 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
       preUsedSlugs.add(normalized);
     }
     const options = normalizeSiteOptions(req.body, oldSite);
+    const customization = require('./scripts/site/site-customization');
+    for (const [key, permission] of Object.entries({
+      appearance: 'settings.identity', layout: 'settings.sidebar_label', analytics: 'settings.seo', robots: 'settings.seo',
+    })) {
+      if (req.body[key] === undefined) continue;
+      if (!await canUser(req.session.user.id, permission)) return res.sendStatus(403);
+      options[key] = customization[key](req.body[key]);
+    }
     if (req.body.timeZone !== undefined) {
       if (!(await canUser(req.session.user.id, 'settings.identity'))) return res.status(403).json({ error: 'You cannot change the site time zone.' });
       if (!backupTimeZones.includes(req.body.timeZone)) return res.status(400).json({ error: 'Invalid time zone.' });
@@ -4532,7 +4549,7 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
       ).trim();
     if (
       normalizedFavicon !== '/assets/favicon.svg' &&
-      !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(normalizedFavicon)
+      !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(normalizedFavicon)
     )
       return res.status(400).json({ error: 'Sube un favicon local válido o elige el icono predeterminado.' });
     if (
@@ -4626,7 +4643,7 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
           return res.status(400).json({ error: 'Uno de los espacios no es válido o está duplicado.' });
         usedSlugs.add(slug);
         const spaceLogo = String(sp.logo || '');
-        if (spaceLogo && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(spaceLogo))
+        if (spaceLogo && !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(spaceLogo))
           return res.status(400).json({ error: 'El logotipo del espacio debe ser una imagen local subida.' });
         const connection = await pool.getConnection();
         try {
@@ -4759,6 +4776,10 @@ app.put('/api/admin/pages/:slug', auth, requirePermission('pages.create_edit'), 
           publication.status, publication.isWip, JSON.stringify(publication.tags),
         ],
       );
+      if (publication.status === 'published' && existingRows[0]?.publication_status !== 'published') {
+        const [publishedRows] = await connection.execute('SELECT id FROM pages WHERE space_slug=? AND slug=?', [space, slug]);
+        if (publishedRows[0]) await siteStatistics.published(publishedRows[0].id, connection.execute.bind(connection));
+      }
       await connection.commit();
     } catch (error) {
       await connection.rollback();
@@ -4877,6 +4898,10 @@ app.put(
           revision.publication_status || 'published', Number(revision.is_wip) || 0, typeof revision.tags === 'string' ? revision.tags : JSON.stringify(revision.tags || []),
         ],
       );
+      if ((revision.publication_status || 'published') === 'published' && currentRows[0]?.publication_status !== 'published') {
+        const [publishedRows] = await connection.execute('SELECT id FROM pages WHERE space_slug=? AND slug=?', [space, slug]);
+        if (publishedRows[0]) await siteStatistics.published(publishedRows[0].id, connection.execute.bind(connection));
+      }
       await connection.commit();
       res.set('Cache-Control', 'private, no-store').json({ ok: true, slug, space });
     } catch (error) {
@@ -5187,7 +5212,7 @@ app.post(
       if (!req.file) return res.status(400).json({ error: 'Selecciona un archivo de imagen.' });
       const purpose = String(req.body.purpose || 'wiki-posts');
       const purposePermissions = {
-        logo: ['settings.identity'], favicon: ['settings.seo'], seo_image: ['settings.seo'],
+        logo: ['settings.identity'], 'logo-light': ['settings.identity'], 'logo-dark': ['settings.identity'], favicon: ['settings.identity'], seo_image: ['settings.seo'],
         categories: ['categories.create_edit'], 'docs-spaces': ['spaces.create', 'spaces.edit'],
         'wiki-posts': ['pages.create_edit', 'settings.identity', 'settings.seo', 'spaces.create', 'spaces.edit', 'categories.create_edit'],
       };
@@ -5230,17 +5255,19 @@ app.post(
       const alt = String(req.body.alt || '')
           .trim()
           .slice(0, 300),
-        dir = path.resolve(__dirname, 'uploads', ['logo', 'favicon', 'seo_image'].includes(purpose) ? 'site-identity' : purpose);
+        dir = path.resolve(__dirname, 'uploads', ['logo', 'logo-light', 'logo-dark', 'favicon', 'seo_image'].includes(purpose) ? 'site-identity' : purpose);
       await require('./scripts/media/upload-storage').ensureDirectory(dir);
+      const versionedImage = ['logo-light', 'logo-dark', 'favicon'].includes(purpose);
       let filename,
         saved = false;
       for (let attempt = 0; attempt < 5 && !saved; attempt++) {
         filename = purpose === 'wiki-posts'
           ? `${crypto.randomBytes(24 + attempt).toString('base64url').replace(/[-_]/g, '')}.png`
-          : ['logo', 'favicon', 'seo_image'].includes(purpose) ? `site-${purpose}.png`
+          : versionedImage ? `site-${purpose}_${crypto.randomBytes(6).toString('hex')}.png`
+          : ['logo', 'seo_image'].includes(purpose) ? `site-${purpose}.png`
           : `${purpose === 'categories' ? 'category' : 'space'}-${imageName}.png`;
         try {
-          await require('./scripts/media/upload-storage').writeImage(dir, filename, optimized, { replace: purpose !== 'wiki-posts' });
+          await require('./scripts/media/upload-storage').writeImage(dir, filename, optimized, { replace: purpose !== 'wiki-posts' && !versionedImage });
           saved = true;
         } catch (error) {
           if (error.code === 'EEXIST' && attempt < 4) continue;
@@ -5337,11 +5364,9 @@ app.get('/media/:filename', async (req, res, next) => {
       file = cacheFile;
       type = 'image/webp';
     }
-    const cacheControl = /^(?:avatar_|site-|category-|space-)/.test(filename) ? 'private, no-store' : avatarAccess.managed
-      ? avatarAccess.public
-        ? 'public, max-age=31536000, immutable'
-        : 'private, no-store'
-      : 'public, max-age=31536000, immutable';
+    const cacheControl = req.siteAccessRestricted || avatarAccess.managed ||
+      /^(?:avatar_|site-|category-|space-)/.test(filename)
+      ? 'private, no-store' : 'public, no-cache';
     res.set({
       'Content-Type': type,
       'X-Content-Type-Options': 'nosniff',
@@ -5452,7 +5477,7 @@ const sendAppIndex = sendPublicHtml('index.html', async (html, req) => {
     name = String(site.name || site.pageTitle || process.env.SITE_NAME || 'Teralth Wiki')
       .trim()
       .slice(0, 120),
-    favicon = /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(String(site.favicon || ''))
+    favicon = /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/.test(String(site.favicon || ''))
       ? String(site.favicon)
       : '/assets/favicon.svg',
     seo = site.seo || {},
@@ -5465,8 +5490,29 @@ const sendAppIndex = sendPublicHtml('index.html', async (html, req) => {
     canonicalBase = !privatePage && !pageMetadata?.notFound ? canonicalSeoBase(site) : '';
   let head = meta(
     'robots',
-    privatePage || seo.indexable === false || pageMetadata?.notFound || pageMetadata?.noindex ? 'noindex, nofollow' : 'index, follow',
+    req.siteAccessRestricted || privatePage || seo.indexable === false || pageMetadata?.notFound || pageMetadata?.noindex ? 'noindex, nofollow' : 'index, follow',
   );
+  const appearance = site.appearance || {};
+  if (['light', 'dark'].includes(appearance.defaultTheme)) {
+    const attributes = [
+      'data-default-theme="' + appearance.defaultTheme + '"',
+      ...(appearance.font ? ['data-body-font="' + escapeHeadValue(appearance.font) + '"'] : []),
+      ...(appearance.codeFont ? ['data-code-font="' + escapeHeadValue(appearance.codeFont) + '"'] : []),
+    ];
+    const colors = [['primary', appearance.primary], ['secondary', appearance.secondary]]
+      .filter(([, value]) => /^#[a-f0-9]{6}$/i.test(value || ''));
+    if (colors.length) {
+      const foreground = color => {
+        const [r, g, b] = color.slice(1).match(/../g).map(part => {
+          const x = parseInt(part, 16) / 255;
+          return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000' : '#fff';
+      };
+      attributes.push('style="' + colors.map(([key, value]) => '--' + key + ':' + value + ';--' + key + '-foreground:' + foreground(value)).join(';') + '"');
+    }
+    html = html.replace(/<html(?=\s|>)/, '<html ' + attributes.join(' '));
+  }
   if (pageDescription) head += meta('description', pageDescription);
   if (seo.socialDescription || pageDescription)
     head += meta('og:description', pageMetadata ? pageDescription : seo.socialDescription || pageDescription, 'property');
@@ -5503,7 +5549,7 @@ const sendAppIndex = sendPublicHtml('index.html', async (html, req) => {
     '<link id="siteFavicon"',
     '',
     '<link id="siteFavicon" rel="icon" type="' +
-      (favicon.startsWith('/media/') ? 'image/webp' : 'image/svg+xml') +
+      ({ png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[favicon.split('.').at(-1)] || 'image/svg+xml') +
       '" href="' +
       escapeHeadValue(favicon) +
       '">',
@@ -5531,8 +5577,9 @@ app.get('/robots.txt', async (req, res, next) => {
         `Disallow: ${sitemapPath}/change-password`,
         `Disallow: ${sitemapPath}/two-factor`,
       ];
+    if (site.robots) return res.set('Cache-Control', 'public, no-cache').type('text/plain').send(site.robots + '\n');
     if (sitemapBase) lines.push(`Sitemap: ${sitemapBase}/sitemap.xml`);
-    res.set('Cache-Control', 'public, max-age=300').type('text/plain').send(`${lines.join('\n')}\n`);
+    res.set('Cache-Control', 'public, no-cache').type('text/plain').send(`${lines.join('\n')}\n`);
   } catch (error) {
     next(error);
   }
@@ -5558,20 +5605,26 @@ app.get('/sitemap.xml', async (req, res, next) => {
       const spacePath = space.slug === 'main' ? '' : `/${encodeURIComponent(space.slug)}`;
       addLocation(spacePath || '/', null);
     }
+    const spaceBySlug = new Map(spaces.map(space => [space.slug, space]));
     for (const page of pages) {
-      const space = spaces.find((item) => item.slug === page.space_slug);
-      if (!space || (space.home_page_slug && page.slug === space.home_page_slug)) continue;
+      const space = spaceBySlug.get(page.space_slug);
+      if (!space) continue;
+      if (page.slug === space.home_page_slug) {
+        addLocation(space.slug === 'main' ? '/' : '/' + encodeURIComponent(space.slug), page.updated_at);
+        continue;
+      }
       const pagePath = `/${page.space_slug === 'main' ? '' : `${encodeURIComponent(page.space_slug)}/`}${encodeURIComponent(page.slug)}`;
       addLocation(pagePath, page.updated_at);
     }
     if (locations.size > 50000) return res.status(500).type('text/plain').send('Sitemap exceeds the 50,000 URL limit.');
-    const prefix = new URL(base).pathname.replace(/\/+$/, '');
+    const baseUrl = new URL(base);
+    const prefix = baseUrl.pathname.replace(/\/+$/, '');
     const entries = [...locations].map(([path, lastmod]) => {
-      const loc = `${new URL(base).origin}${prefix}${path}`;
+      const loc = `${baseUrl.origin}${prefix}${path}`;
       return `<url><loc>${xmlEscape(loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`;
     });
     const xml = `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.join('')}</urlset>`;
-    res.set('Cache-Control', 'public, max-age=300').type('application/xml').send(xml);
+    res.set('Cache-Control', 'public, no-cache').type('application/xml').send(xml);
   } catch (error) {
     next(error);
   }

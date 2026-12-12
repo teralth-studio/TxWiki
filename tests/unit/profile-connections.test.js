@@ -55,6 +55,12 @@ for (const decodedSettings of [false, true]) test(
   await pool.query('CREATE TABLE settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL)');
   await pool.query('CREATE TABLE account_tokens (user_id INTEGER NOT NULL, purpose TEXT NOT NULL, used_at TEXT)');
   await pool.query('UPDATE users SET is_primary_admin=1 WHERE id=1');
+  if (decodedSettings) {
+    await pool.query(`CREATE TABLE user_profiles (
+      user_id BIGINT PRIMARY KEY,full_name VARCHAR(120) NOT NULL DEFAULT '',avatar VARCHAR(255) NOT NULL DEFAULT '',
+      preferred_language VARCHAR(20) NOT NULL DEFAULT 'en',login_notifications INT NOT NULL DEFAULT 1
+    )`);
+  }
   await ensureProfileSchema(pool); await ensureProfileSchema(pool);
   const decodeSettings = rows => decodedSettings && Array.isArray(rows)
     ? rows.map(row => typeof row.setting_value === 'string'
@@ -125,6 +131,13 @@ for (const decodedSettings of [false, true]) test(
 
   assert.equal((await request('/api/profile/notifications', 'PUT', { loginNotifications: false })).status, 200);
   assert.equal((await query('SELECT login_notifications FROM user_profiles WHERE user_id=1'))[0].login_notifications, 0);
+  assert.equal((await request('/api/profile/notifications', 'PUT', { followerNotifications: 'false' })).status, 400);
+  assert.equal((await request('/api/profile/notifications', 'PUT', { followerNotifications: false, feedReplyNotifications: false })).status, 200);
+  const preferences = (await (await request('/api/profile')).json()).profile;
+  assert.equal(preferences.followerNotifications, false);
+  assert.equal(preferences.feedPostNotifications, true);
+  assert.equal(preferences.feedReplyNotifications, false);
+  assert.equal(preferences.loginNotifications, false);
   const invalidAvatar = new FormData();
   invalidAvatar.append('avatar', new Blob(['<script>not-an-image</script>'], { type: 'image/png' }), 'avatar.png');
   assert.equal((await fetch(origin + '/api/profile/avatar', { method: 'POST', headers: { Cookie: cookie }, body: invalidAvatar })).status, 400);

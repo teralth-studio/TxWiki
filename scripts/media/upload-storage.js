@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const sections = new Set(['avatars', 'banners', 'site-identity', 'wiki-posts', 'categories', 'docs-spaces']);
-const mediaName = /^(?:[A-Za-z0-9_-]{16,96}\.(?:png|jpg|gif|webp)|[a-f0-9-]{36}\.(?:png|jpg|gif|webp)|avatar_[1-9]\d{0,14}\.png|banner_[1-9]\d{0,14}\.png|site-(?:logo|favicon|seo_image)\.png|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120}\.png)$/;
+const mediaName = /^(?:[A-Za-z0-9_-]{16,96}\.(?:png|jpg|gif|webp)|[a-f0-9-]{36}\.(?:png|jpg|gif|webp)|avatar_[1-9]\d{0,14}\.png|banner_[1-9]\d{0,14}\.png|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?\.png|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120}\.png)$/;
 function sectionFor(filename) {
   if (!mediaName.test(filename || '')) throw new Error('UPLOAD_FILENAME_INVALID');
   if (/^avatar_\d+\.png$/.test(filename)) return 'avatars';

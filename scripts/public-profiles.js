@@ -148,7 +148,7 @@ function sanitizeBiography(value, userId) {
 }
 const { requireAccountPermission } = require('./account-permissions');
 
-function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter, notifyFeedActivity = async () => {}, uploadsRoot = path.resolve(__dirname, '../uploads') }) {
+function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter, notifyFeedActivity = async () => {}, notifyFollower = async () => {}, uploadsRoot = path.resolve(__dirname, '../uploads') }) {
   let imageJobs=0;
   const ensure = (id) => query("INSERT IGNORE INTO public_profiles (user_id,biography) VALUES (?,'')", [id]);
   const wrap = (callback) => async (req, res, next) => {
@@ -161,14 +161,16 @@ function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter,
       next(error);
     }
   };
-  const profile = async (req, id = req.params.id, connection = null) => {
-    if (!validId(id)) throw fail('Profile not found.', 404);
+  const profile = async (req, id = req.params.id, connection = null, allowNickname = false) => {
+    const numeric = validId(id);
+    const nickname = String(id).replace(/^@/, '');
+    if (!numeric && (!allowNickname || !/^[\p{L}\p{N}_-]{2,60}$/u.test(nickname))) throw fail('Profile not found.', 404);
     const run = connection ? async (sql, args) => (await connection.execute(sql, args))[0] : query;
     const [row] = await run(
-      'SELECT p.*,u.username,u.email,u.role,u.created_at,up.full_name,up.avatar FROM public_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN user_profiles up ON up.user_id=u.id WHERE p.user_id=? AND u.verified_at IS NOT NULL',
-      [Number(id)],
+      'SELECT p.*,u.username,u.email,u.role,u.created_at,up.full_name,up.avatar FROM public_profiles p JOIN users u ON u.id=p.user_id LEFT JOIN user_profiles up ON up.user_id=u.id WHERE ' + (numeric ? 'p.user_id=?' : 'LOWER(u.username)=LOWER(?)') + ' AND u.verified_at IS NOT NULL',
+      [numeric ? Number(id) : nickname],
     );
-    if (!row || (!Number(row.is_public) && Number(req.session.user?.id) !== Number(id)))
+    if (!row || (!Number(row.is_public) && Number(req.session.user?.id) !== Number(row.user_id)))
       throw fail('Profile not found.', 404);
     return row;
   };
@@ -300,7 +302,9 @@ function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter,
         if (typeof body[key] !== 'boolean') throw fail('Choose the visibility of each profile field.');
       if (!['nobody', 'everyone', 'following'].includes(body.feed_policy))
         throw fail('Choose who can post on your feed.');
-      const bio = sanitizeBiography(body.biography, req.session.user.id);
+      if (body.biographyHtml !== undefined && !await canUser(req.session.user.id, 'admin.view'))
+        throw fail('Only administrators can edit biography HTML.', 403);
+      const bio = sanitizeBiography(body.biographyHtml ?? body.biography, req.session.user.id);
       const canEditBio = await canUser(req.session.user.id, 'account.biography');
       await ensure(req.session.user.id);
       if (!canEditBio) {
@@ -484,7 +488,7 @@ function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter,
   app.get(
     '/api/users/:id',
     wrap(async (req, res) => {
-      const row = await profile(req),
+      const row = await profile(req, req.params.id, null, true),
         own = Number(req.session.user?.id) === Number(row.user_id),
         value = project(row);
       const [followers] = await query('SELECT COUNT(*) AS total FROM profile_follows WHERE followed_id=?', [
@@ -548,34 +552,35 @@ function registerPublicProfileRoutes(app, { pool, query, auth, canUser, limiter,
       auth,
       limiter,
       wrap(async (req, res) => {
-        await verified(req);
+        const actor = await verified(req);
         if(!validId(req.params.id))throw fail('Profile not found.',404);
         if(method==='delete'){
           await query('DELETE FROM profile_follows WHERE follower_id=? AND followed_id=?',[req.session.user.id,Number(req.params.id)]);
           return res.json({ok:true});
         }
+        let owner, created;
         const conn = await pool.getConnection();
         try {
           await conn.beginTransaction();
           await conn.execute('SELECT user_id FROM public_profiles WHERE user_id=? FOR UPDATE', [
             req.params.id,
           ]);
-          const row = await profile(req, req.params.id, conn);
-          if (Number(row.user_id) === Number(req.session.user.id)) throw fail('You cannot follow yourself.');
-          await conn.execute(
-            method === 'post'
-              ? 'INSERT IGNORE INTO profile_follows (follower_id,followed_id) VALUES (?,?)'
-              : 'DELETE FROM profile_follows WHERE follower_id=? AND followed_id=?',
-            [req.session.user.id, row.user_id],
+          owner = await profile(req, req.params.id, conn);
+          if (Number(owner.user_id) === Number(actor.id)) throw fail('You cannot follow yourself.');
+          const [result] = await conn.execute(
+            'INSERT IGNORE INTO profile_follows (follower_id,followed_id) VALUES (?,?)',
+            [actor.id, owner.user_id],
           );
           await conn.commit();
-          res.json({ ok: true });
+          created = Number(result.affectedRows) > 0;
         } catch (error) {
           await conn.rollback();
           throw error;
         } finally {
           conn.release();
         }
+        if (created) await notifyFollower({ owner, actor });
+        res.json({ ok: true });
       }),
     );
   app.get(

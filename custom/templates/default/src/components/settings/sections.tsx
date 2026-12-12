@@ -1,3 +1,4 @@
+import { profileName } from "@/data/users";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, Download, Eye, EyeOff, ExternalLink, Fingerprint, ImagePlus, Info, KeyRound, Lock, MailCheck, Plug, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
@@ -46,9 +47,17 @@ function useSaver() {
     },
   };
 }
+const notificationOptions = [
+  ["loginNotifications", "Nuevos inicios de sesión", "Te avisamos cuando alguien entra en tu cuenta desde un dispositivo nuevo."],
+  ["followerNotifications", "Nuevo seguidor", "Te avisamos cuando alguien empieza a seguirte."],
+  ["feedPostNotifications", "Nuevo mensaje en tu feed", "Te avisamos cuando alguien publica en tu perfil."],
+  ["feedReplyNotifications", "Nueva respuesta en tu feed", "Te avisamos cuando alguien responde a una publicación de tu perfil."],
+] as const;
+type NotificationPreferences = Partial<Record<(typeof notificationOptions)[number][0], boolean>>;
+
 type Profile = {
   user: Record<string, unknown>;
-  profile: { fullName?: string; avatar?: string; preferredLanguage?: string; timeZone?: string | null; loginNotifications?: boolean; usernameChangeAvailableAt?: number };
+  profile: NotificationPreferences & { fullName?: string; avatar?: string; preferredLanguage?: string; timeZone?: string | null; usernameChangeAvailableAt?: number };
   timeZones?: string[];
   connections: { provider: Provider; name: string; linked: { displayName: string } | null }[];
 };
@@ -106,7 +115,7 @@ export function SummarySection() {
         ))}
       </dl>
       <div className="flex flex-wrap gap-2">
-        <Button asChild size="sm" variant="outline"><Link to="/profile/$id" params={{ id: me.id }}><ExternalLink aria-hidden />{t("Ver perfil público")}</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link to="/profile/$id" params={{ id: profileName(me.username, me.id) }}><ExternalLink aria-hidden />{t("Ver perfil público")}</Link></Button>
         <Button asChild size="sm" variant="outline"><Link to="/settings/$section" params={{ section: "security" }}><Lock aria-hidden />{t("Seguridad")}</Link></Button>
       </div>
     </Block>
@@ -251,6 +260,8 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
   const me = useMe();
   const saver = useSaver();
   const client = useQueryClient();
+  const [htmlMode, setHtmlMode] = useState(false);
+  const canEditHtml = Boolean(me.permissions?.includes("admin.view") || me.role === "Administrador");
   const [banner, setBanner] = useState<File | null | undefined>();
   const init = {
     on: Boolean(settings["is_public"]),
@@ -265,7 +276,7 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
   const hasCover = banner === null ? false : Boolean(banner || hasSavedCover);
   const save = () => void saver.save(async () => {
     const result = await savePublicSettings<{ biography: string }>({ body: {
-      is_public: f.on, ...f.vis, feed_policy: f.feed, biography: f.bio,
+      is_public: f.on, ...f.vis, feed_policy: f.feed, biography: f.bio, ...(htmlMode ? { biographyHtml: f.bio } : {}),
     } });
     if (banner !== undefined) {
       const body = new FormData();
@@ -273,7 +284,7 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
       await updateBanner(banner ? { method: "POST", body } : { method: "DELETE" });
     }
     await client.invalidateQueries({ queryKey: ["profile-public-settings"] });
-    await client.invalidateQueries({ queryKey: ["public-profile", me.id] });
+    await client.invalidateQueries({ queryKey: ["public-profile"] });
     setBanner(undefined);
     setF({ ...f, bio: result.biography });
     setResetKey(key => key + 1);
@@ -286,8 +297,8 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
         <ToggleRow label={t("Activar perfil público")} desc={f.on ? t("Tu perfil es visible para cualquier visitante.") : t("Tu perfil es privado: solo tú puedes verlo.")} checked={f.on} onChange={(v) => upd({ on: v })} />
         <p className="flex flex-wrap items-center gap-2 text-sm">
           {f.on ? <Pill tone="success"><Eye className="size-3" aria-hidden />{t("Público")}</Pill> : <Pill><EyeOff className="size-3" aria-hidden />{t("Privado")}</Pill>}
-          <Link to="/profile/$id" params={{ id: me.id }} className="font-medium text-link underline underline-offset-4">{f.on ? t("Ver perfil público") : t("Ver vista previa privada")}</Link>
-          <span className="font-mono text-xs text-muted-foreground">/profile/{me.id}</span>
+          <Link to="/profile/$id" params={{ id: profileName(me.username, me.id) }} className="font-medium text-link underline underline-offset-4">{f.on ? t("Ver perfil público") : t("Ver vista previa privada")}</Link>
+          <span className="font-mono text-xs text-muted-foreground">/profile/{profileName(me.username, me.id)}</span>
         </p>
         <fieldset disabled={!f.on} className={cn("rounded-md border px-3.5", !f.on && "opacity-60")}>
           <legend className="tx-label px-1.5">{t("Datos visibles")}</legend>
@@ -311,7 +322,9 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
 
         <div className="space-y-2">
           <p className="text-sm font-medium">{t("Biografía")}</p>
-          <BioEditor key={resetKey} initial={f.bio} onChange={(html) => upd({ bio: html })} disabled={saver.busy || !canEditBiography} />
+          {canEditHtml && canEditBiography ? <Button type="button" size="sm" variant="outline" aria-pressed={htmlMode} onClick={() => setHtmlMode(!htmlMode)}>HTML</Button> : null}
+          {htmlMode ? <textarea aria-label="HTML" className="w-full rounded border bg-background p-2 font-mono" rows={8} maxLength={30000} value={f.bio} onChange={event => upd({ bio: event.target.value })} />
+            : <BioEditor key={resetKey} initial={f.bio} onChange={(html) => upd({ bio: html })} disabled={saver.busy || !canEditBiography} />}
           <p className="text-xs text-muted-foreground">{t("Se publica con los mismos estilos que los artículos.")}</p>
         </div>
 
@@ -332,14 +345,22 @@ export function NotificationsSection() {
   const t = useT();
   const client = useQueryClient();
   const saver = useSaver();
-  const initial = Boolean(useAccount().data?.profile.loginNotifications);
-  const [enabled, setEnabled] = useState(initial);
+  const profile = useAccount().data?.profile;
+  const [edits, setEdits] = useState<NotificationPreferences>({});
+  const initial = (key: keyof NotificationPreferences) => profile?.[key] ?? true;
+  const dirty = notificationOptions.some(([key]) => edits[key] !== undefined && edits[key] !== initial(key));
   const save = () => void saver.save(async () => {
-    await saveNotifications({ body: { loginNotifications: enabled } });
+    await saveNotifications({ body: Object.fromEntries(notificationOptions
+      .map(([key]) => [key, edits[key]] as const)
+      .filter(([key, value]) => value !== undefined && value !== initial(key))) });
     await client.invalidateQueries({ queryKey: ["profile-account"] });
+    setEdits({});
   });
-  return <Block title={t("Notificaciones por correo")} desc={t("Elige qué avisos quieres recibir en tu correo.")} footer={<SaveBar dirty={enabled !== initial} busy={saver.busy} onCancel={() => setEnabled(initial)} onSave={save} />}>
-    <ToggleRow label={t("Nuevos inicios de sesión")} desc={t("Te avisamos cuando alguien entra en tu cuenta desde un dispositivo nuevo.")} checked={enabled} onChange={setEnabled} />
+  return <Block title={t("Notificaciones por correo")} desc={t("Elige qué avisos quieres recibir en tu correo.")} footer={<SaveBar dirty={dirty} busy={saver.busy} onCancel={() => setEdits({})} onSave={save} />}>
+    <div className="divide-y">
+      {notificationOptions.map(([key, label, desc]) => <ToggleRow key={key} label={t(label)} desc={t(desc)}
+        checked={edits[key] ?? initial(key)} onChange={value => setEdits(previous => ({ ...previous, [key]: value }))} disabled={!profile || saver.busy} />)}
+    </div>
   </Block>;
 }
 

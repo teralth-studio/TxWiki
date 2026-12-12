@@ -68,7 +68,7 @@ const esc = (value) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 const iconClass = (value) => (/^[a-z0-9-]+$/.test(value || '') ? value : 'fa-file-lines');
-const brandImagePath = /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/;
+const brandImagePath = /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/;
 const brandIconClass = /^(?:fa-(?:solid|regular|brands)\s+)?fa-[a-z0-9-]+$/;
 const documentationIcons = [
   'book', 'book-open', 'file-lines', 'folder', 'folder-open', 'bookmark', 'list', 'house',
@@ -241,7 +241,7 @@ function bindBrandFields(root, prefix, { onChange = () => {}, upload = uploadBra
 }
 const pageIconMarkup = (value, cls = '') =>
   value === 'none' ? '' :
-  /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(value || '')
+  /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(value || '')
     ? '<img class="page-icon-image ' + cls + '" src="' + esc(value) + '" alt="">'
     : '<i class="' +
       esc(
@@ -255,7 +255,7 @@ const pageIconMarkup = (value, cls = '') =>
       cls +
       '"></i>';
 const spaceMarkMarkup = (space) =>
-  /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(space?.logo || '')
+  /^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(space?.logo || '')
     ? '<img class="space-logo-image" src="' + esc(space.logo) + '" alt="">'
     : space?.icon === 'none' ? '' : pageIconMarkup(space?.icon || 'fa-book-open');
 const t = (es, en) => {
@@ -312,6 +312,7 @@ const rolePermissionKeys = [
   'categories.create_edit',
   'categories.delete',
   'settings.identity',
+  'site.view_private',
   'settings.support',
   'settings.seo',
   'settings.sidebar_label',
@@ -527,7 +528,7 @@ const pathParts = () => {
     return ['__invalid_path__', 'not-found'];
   }
 };
-const adminTabKeys = ['dashboard', 'pages', 'categories', 'header-links', 'settings', 'support-card', 'wip', 'spaces', 'languages', 'users', 'roles', 'proxy', 'smtp', 'backups', 'captcha', 'logs', 'jobs', 'themes', 'updates', 'connections'];
+const adminTabKeys = ['dashboard', 'pages', 'categories', 'header-links', 'settings', 'support-card', 'wip', 'spaces', 'languages', 'users', 'roles', 'proxy', 'smtp', 'backups', 'captcha', 'logs', 'jobs', 'themes', 'updates', 'connections', 'personalization', 'layout', 'seo', 'sitemap', 'robots', 'analytics', 'statistics'];
 function adminUrl(tab = 'dashboard', space = state.space, editor = null) {
   const section = adminTabKeys.includes(tab) ? tab : 'pages';
   const path = section === 'dashboard' ? '/admin' : `/admin/${section}`;
@@ -600,6 +601,8 @@ async function api(path, options = {}) {
         ? {}
         : { 'Content-Type': 'application/json' }),
       'X-Wiki-Space': state.space,
+      ...(path === '/api/config' && (location.pathname === '/admin' || location.pathname.startsWith('/admin/'))
+        ? { 'X-TxWiki-Admin-View': '1' } : {}),
       ...(state.csrf ? { 'X-CSRF-Token': state.csrf } : {}),
       ...(options.headers || {}),
     };
@@ -901,7 +904,7 @@ async function imageUploadResponse(response) {
     throw error;
   }
   if (!data || typeof data.url !== 'string' ||
-      !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|webp)$/.test(data.url) ||
+      !/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|webp)$/.test(data.url) ||
       (data.alt !== undefined && typeof data.alt !== 'string')) {
     const error = new Error('Invalid image upload response.');
     error.code = 'IMAGE_UPLOAD_RESPONSE_INVALID';
@@ -1324,6 +1327,10 @@ function renderLanguageMenu() {
         render();
       }),
   );
+}
+function closeLanguageMenu() {
+  $('#languageMenu').classList.remove('open');
+  $('#languageButton').setAttribute('aria-expanded', 'false');
 }
 function foldSearch(value) {
   return String(value || '')
@@ -1928,51 +1935,314 @@ async function loadWiki() {
     hideLoading();
   }
 }
-async function dashboardTab(root) {
-  const data = await api('/api/admin/dashboard'),
-    totals = data.totals,
-    cards = [
-      [t('Usuarios registrados', 'Registered users'), totals.users, 'users'],
-      [t('Visitantes únicos · 30 días', 'Unique visitors · 30 days'), totals.visitors, 'visitors'],
-      [t('Páginas publicadas', 'Published pages'), totals.pages, 'pages'],
-    ],
-    chartSeries = [
-      ['users', t('Usuarios', 'Users')],
-      ['visitors', t('Visitantes', 'Visitors')],
-      ['pages', t('Páginas', 'Pages')],
-      ['happy', t('Reacciones positivas', 'Positive reactions')],
-      ['neutral', t('Reacciones neutras', 'Neutral reactions')],
-      ['sad', t('Reacciones negativas', 'Negative reactions')],
-    ],
-    chartRows = data.series || [],
-    chartWidth = 760,
-    chartHeight = 250,
-    chartPoints = chartSeries.map(([key]) => {
-      const values = chartRows.map((row) => Number(row[key]) || 0), max = Math.max(1, ...values);
-      return { key, points: values.map((value, index) => `${chartRows.length <= 1 ? chartWidth / 2 : 42 + index * (chartWidth - 84) / (chartRows.length - 1)},${chartHeight - 24 - value / max * (chartHeight - 48)}`).join(' ') };
-    }),
-    chartSvg = chartRows.length
-      ? `<svg class="dashboard-chart-svg" viewBox="0 0 ${chartWidth} ${chartHeight}" role="img" aria-label="${t('Evolución de estadísticas durante los últimos 30 días', 'Statistics over the last 30 days')}"><line x1="42" y1="20" x2="42" y2="${chartHeight - 24}" class="dashboard-chart-axis"/><line x1="42" y1="${chartHeight - 24}" x2="${chartWidth - 20}" y2="${chartHeight - 24}" class="dashboard-chart-axis"/><line x1="42" y1="${chartHeight / 2}" x2="${chartWidth - 20}" y2="${chartHeight / 2}" class="dashboard-chart-grid"/>${chartPoints.map(({ key, points }) => `<polyline class="dashboard-chart-line series-${key}" points="${points}"/>${points.split(' ').map((point) => { const [cx, cy] = point.split(','); return `<circle class="dashboard-chart-point series-${key}" cx="${cx}" cy="${cy}" r="3"/>`; }).join('')}`).join('')}</svg>`
-      : `<div class="dashboard-chart-empty">${t('Las estadísticas se mostrarán aquí a medida que el sitio registre actividad.', 'Statistics will appear here as the site records activity.')}</div>`,
-    dateLabel = (value) => value ? new Intl.DateTimeFormat(state.lang === 'es' ? 'es-EC' : 'en-US', { day: 'numeric', month: 'short', timeZone: data.timeZone }).format(new Date(`${value}T12:00:00Z`)) : '';
-  root.innerHTML = `<section class="dashboard-metrics" aria-label="${t('Resumen del sitio', 'Site summary')}">${cards.map(([label, value, key]) => `<article class="dashboard-metric"><span class="dashboard-metric-icon"><i class="fa-solid fa-${key === 'users' ? 'users' : key === 'pages' ? 'file-lines' : 'chart-line'}" aria-hidden="true"></i></span><span class="dashboard-metric-label">${label}</span><strong>${Number(value).toLocaleString(state.lang)}</strong></article>`).join('')}</section><div class="dashboard-panels"><section class="dashboard-chart-panel"><div class="dashboard-panel-heading"><div><h2>${t('Actividad del sitio', 'Site activity')}</h2><p>${t('Evolución diaria de usuarios, páginas, visitantes y reacciones.', 'Daily trend for users, pages, visitors, and reactions.')}</p></div><span class="dashboard-period">${t('Últimos 30 días', 'Last 30 days')}</span></div><div class="dashboard-chart-wrap">${chartSvg}</div><div class="dashboard-chart-dates"><span>${esc(dateLabel(chartRows[0]?.day))}</span><span>${esc(dateLabel(chartRows.at(-1)?.day))}</span></div><div class="dashboard-chart-legend">${chartSeries.map(([key, label]) => `<span><i class="series-${key}"></i>${esc(label)}</span>`).join('')}</div></section><div class="dashboard-side-panels"><aside class="dashboard-version-panel"><div class="dashboard-panel-heading"><h2>${t('Versión', 'Version')}</h2><span class="dashboard-version-badge">${esc(data.version)}</span></div><div id="dashboardUpdateStatus" class="dashboard-update-status" role="status">${t('Comprobando actualización…', 'Checking for updates…')}</div></aside><aside class="dashboard-version-panel dashboard-support-panel"><h2>${t('Soporte', 'Support')}</h2><p>${t('Únete a nuestra comunidad de soporte en Discord para recibir ayuda y novedades.', 'Join our support community on Discord for assistance and updates.')}</p><a class="secondary-button" href="https://discord.gg/n6uDZTJ7QR" target="_blank" rel="noopener noreferrer">${t('Unirse ahora', 'Join Now')}</a></aside></div></div>`;
-  const updateStatus = $('#dashboardUpdateStatus', root);
-  if (!data.updatePermission) {
-    updateStatus.textContent = t('Estado de actualización no disponible para este rol.', 'Update status is unavailable for this role.');
-    updateStatus.classList.add('is-muted');
+const actionNames = {
+    'pages.created': ['Se creó la página', 'Created page'],
+    'page.markdown.imported': ['Importó un archivo Markdown', 'Imported a Markdown file'],
+    'page.created': ['Se creó la página', 'Created page'],
+    'pages.updated': ['Se actualizó la página', 'Updated page'],
+    'pages.deleted': ['Se eliminó la página', 'Deleted page'],
+    'categories.created': ['Se creó la categoría', 'Created category'],
+    'categories.updated': ['Se actualizó la categoría', 'Updated category'],
+    'categories.deleted': ['Se eliminó la categoría', 'Deleted category'],
+    'spaces.created': ['Se creó el espacio', 'Created documentation space'],
+    'spaces.updated': ['Se actualizó el espacio', 'Updated documentation space'],
+    'spaces.deleted': ['Se eliminó el espacio', 'Deleted documentation space'],
+    'space.logo.updated': ['Se actualizó el logotipo del espacio', 'Updated documentation space logo'],
+    'site.settings.updated': ['Se actualizaron los ajustes generales', 'Updated general settings'],
+    'registration.updated': ['Se actualizaron los ajustes de registro', 'Updated registration settings'],
+    'languages.updated': ['Se actualizaron los idiomas', 'Updated languages'],
+    'roles.updated': ['Se actualizaron los roles', 'Updated roles'],
+    'user.created': ['Creó un usuario', 'Created a user'],
+    'user.updated': ['Se actualizó el usuario', 'Updated user'],
+    'user.role.updated': ['Se cambió el rol del usuario', 'Changed user role'],
+    'user.password.reset': ['Se solicitó un restablecimiento de contraseña', 'Requested a password reset'],
+    'user.deleted': ['Se eliminó el usuario', 'Deleted user'],
+    'smtp.message.updated': ['Editó un mensaje de correo', 'Edited an email message'],
+    'job.retried': ['Reintentó un trabajo', 'Retried a job'],
+    'smtp.updated': ['Se actualizó la configuración SMTP', 'Updated SMTP settings'],
+    'smtp.tested': ['Envió correo de prueba de SMTP', 'Sent an SMTP test email'],
+    'captcha.enabled': ['Activó la verificación CAPTCHA mediante', 'Enabled CAPTCHA verification with'],
+    'captcha.disabled': ['Desactivó la verificación CAPTCHA', 'Disabled CAPTCHA verification'],
+    'captcha.updated': ['Se actualizó la configuración CAPTCHA', 'Updated CAPTCHA settings'],
+    'proxy.updated': ['Se actualizó la configuración del proxy inverso', 'Updated reverse proxy settings'],
+    'backup.imported': ['Se importó una copia de seguridad', 'Imported a backup'],
+    'backup.created': ['Creó una copia de seguridad', 'Created a backup'],
+    'backup.schedule.updated': ['Se actualizó la programación de copias', 'Updated backup schedule'],
+    'backup.updated': ['Se actualizaron los ajustes de copias de seguridad', 'Updated backup settings'],
+    'theme.backup.created': ['Creó una copia de seguridad antes de instalar un tema', 'Created a backup before installing a theme'],
+    'theme.installed': ['Instaló un tema', 'Installed a theme'],
+    'theme.activated': ['Activó un tema', 'Activated a theme'],
+    'theme.settings.updated': ['Actualizó los ajustes de un tema', 'Updated theme settings'],
+    'theme.deleted': ['Eliminó un tema', 'Deleted a theme'],
+    'update.installed': ['Se instaló una actualización', 'Installed an update'],
+    'home.updated': ['Se cambió la página de inicio', 'Changed the home page'],
+    'navigation.updated': ['Se reordenó la navegación', 'Reordered navigation'],
+    'header-links.updated': ['Se actualizaron los enlaces del encabezado', 'Updated header links'],
+    'media.uploaded': ['Se subió un archivo', 'Uploaded a file'],
+    'admin.change': ['Se realizó un cambio administrativo', 'Completed an administrative change'],
+  };
+  actionNames['connection.updated'] = ['Configuró una conexión OAuth', 'Configured an OAuth connection'];
+  actionNames['connection.deleted'] = ['Eliminó una conexión OAuth', 'Deleted an OAuth connection'];
+function logActionTitle(key) {
+  const labels = key === 'account.register' ? ['Registró una cuenta', 'Registered an account'] : actionNames[key] || actionNames['admin.change'];
+  return t(labels[0], labels[1]);
+}
+function dashboardNumber(value) {
+  return (Number(value) || 0).toLocaleString(state.lang);
+}
+function dashboardDate(value, zone) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? '—' : new Intl.DateTimeFormat(state.lang, {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: zone || 'UTC',
+  }).format(date);
+}
+function dashboardLink(label, href, icon) {
+  return `<a class="secondary-button" href="${href}"><i class="fa-solid fa-${icon}" aria-hidden="true"></i> ${esc(label)} <span aria-hidden="true">→</span></a>`;
+}
+function dashboardChart(rows, axes, bars = false) {
+  if (!rows?.length) return `<p>${t('No hay datos para este período.', 'No data for this period.')}</p>`;
+  const scale = Math.max(1, ...rows.flatMap(row => axes.map(([key]) => Number(row[key]) || 0)));
+  const x = i => 18 + (i + 0.5) * 580 / rows.length;
+  const y = value => 148 - 130 * (Number(value) || 0) / scale;
+  const graph = axes.map(([key, label, style]) => {
+    const line = bars ? '' : `<polyline class="${style}" points="${rows.map((row, i) => x(i) + ',' + y(row[key])).join(' ')}"/>`;
+    return line + rows.map((row, i) => {
+      const title = `<title>${esc(row.day + ' · ' + label + ': ' + dashboardNumber(row[key]))}</title>`;
+      return bars ? `<rect class="${style}" tabindex="0" x="${x(i) - 110 / rows.length}" y="${y(row[key])}" width="${220 / rows.length}" height="${Math.max(1, 148 - y(row[key]))}">${title}</rect>` :
+        `<circle class="${style}" tabindex="0" cx="${x(i)}" cy="${y(row[key])}" r="3.5">${title}</circle>`;
+    }).join('');
+  }).join('');
+  return `<svg class="tx-stat-chart" viewBox="0 0 616 160" role="img" aria-label="${esc(axes.map(([, label]) => label).join(', '))}">
+      <path d="M18 148H598" class="tx-stat-axis"/>${graph}</svg>
+    <div class="dashboard-chart-dates"><span>${esc(rows[0].day)}</span><span>${esc(rows.at(-1).day)}</span></div>
+    <div class="tx-stat-legend">${axes.map(([, label, style]) => `<span class="${style}">${esc(label)}</span>`).join('')}</div>`;
+}
+function dashboardRankList(title, rows, label, field = 'total', suffix = '') {
+  const max = Math.max(1, ...rows.map(row => Number(row[field]) || 0));
+  const list = values => values.map(row => `<li><span>${esc(label(row))}</span><strong>${dashboardNumber(row[field])}${suffix}</strong><progress max="${max}" value="${Number(row[field]) || 0}"></progress></li>`).join('');
+  return `<section class="admin-section"><h2>${title}</h2>${rows.length ?
+    `<ol class="tx-stat-ranked">${list(rows.slice(0, 5))}</ol>${rows.length > 5 ? `<details><summary>${t('Ver más', 'View more')}</summary><ol start="6" class="tx-stat-ranked">${list(rows.slice(5))}</ol></details>` : ''}` :
+    `<p>${t('Aún no hay datos.', 'No data yet.')}</p>`}</section>`;
+}
+
+async function dashboardTab(root, check = false) {
+  root.setAttribute('aria-busy', 'true');
+  let data;
+  try { data = await api('/api/admin/dashboard' + (check ? '?check=1' : '')); }
+  catch (failure) {
+    if (check) throw failure;
+    if (root.isConnected) {
+      root.innerHTML = `<section class="admin-section"><p role="alert">${esc(userErrorText(failure))}</p>
+        <button type="button" class="secondary-button" data-overview-retry>${t('Reintentar', 'Try again')}</button></section>`;
+      $('[data-overview-retry]', root).onclick = event => {
+        event.currentTarget.disabled = true;
+        void dashboardTab(root);
+      };
+    }
     return;
   }
-  try {
-    const update = await api('/api/admin/updates/latest');
-    updateStatus.classList.toggle('is-available', update.available);
-    updateStatus.innerHTML = update.available
-      ? `<p>${t('Hay una actualización disponible: ', 'An update is available: ')}<strong>${esc(update.latestVersion)}</strong></p><button type="button" class="secondary-button" id="dashboardGoUpdates">${t('Ir a actualizaciones', 'Go to updates')} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>`
-      : `<p>${t('El sistema se encuentra al día.', 'The system is up to date.')}</p>`;
-    $('#dashboardGoUpdates', root)?.addEventListener('click', () => adminView('updates'));
-  } catch {
-    updateStatus.textContent = t('No se pudo comprobar si hay una actualización.', 'Could not check for an update.');
-    updateStatus.classList.add('is-muted');
+  finally { root.removeAttribute('aria-busy'); }
+  if (!root.isConnected) return;
+  const colors = ['blue', 'blue', 'blue', 'green', 'gray', 'red'];
+  const counts = data.totals || {}, reactions = data.reactions || {};
+  const metrics = [
+    [t('Visitantes únicos', 'Unique visitors'), counts.visitors], [t('Usuarios registrados', 'Registered users'), counts.users],
+    [t('Total de páginas', 'Total pages'), counts.pages], [t('Positivas', 'Positive'), reactions.happy],
+    [t('Neutras', 'Neutral'), reactions.neutral], [t('Negativas', 'Negative'), reactions.sad],
+  ];
+  const max = Math.max(1, ...metrics.map(([, value]) => Number(value) || 0));
+  const displayMetric = value => value === null ? '—' : dashboardNumber(value);
+  const visibility = {
+    public: t('Público', 'Public'), password: t('Protegido con contraseña', 'Password Protected'),
+    account: t('Requiere registro', 'Registration Required'), private: t('Privado', 'Private'),
+    unknown: t('Desconocida', 'Unknown'),
+  };
+  const statuses = {
+    operational: t('Operativo', 'Operational'), degraded: t('Degradado', 'Degraded'), offline: t('Fuera de servicio', 'Offline'),
+    notConfigured: t('Sin configurar', 'Not Configured'), unknown: t('Desconocido', 'Unknown'),
+  };
+  const services = [
+    ['database', t('Base de datos', 'Database')], ['storage', t('Almacenamiento', 'Storage')], ['smtp', 'SMTP', '/admin/smtp', can('smtp.configure')],
+    ['reverseProxy', t('Proxy inverso', 'Reverse Proxy'), '/admin/proxy', can('reverse_proxy.configure')],
+    ['jobs', t('Tareas en segundo plano', 'Background Jobs'), '/admin/jobs', can('logs.view')],
+    ['backups', t('Copias de seguridad', 'Backups'), '/admin/backups', canAny(['backups.schedule', 'backups.export', 'backups.import'])],
+  ];
+  const quick = [
+    [t('Actualizaciones', 'Updates'), '/admin/updates', 'cloud-arrow-up', can('updates.install')],
+    [t('Estructura del sitio', 'Site Structure'), '/admin/spaces', 'layer-group', canAny(['spaces.create', 'spaces.edit', 'spaces.delete'])],
+    [t('Miembros', 'Members'), '/admin/users', 'users', canAny(['users.registration', 'users.create', 'users.edit', 'users.role'])],
+    [t('Estadísticas', 'Statistics'), '/admin/statistics', 'chart-line', can('admin.view')],
+  ];
+  const updatesTitle = t('Actualizaciones del software', 'Software Updates');
+  const support = safeOverviewUrl(state.config.site.supportUrl);
+  root.innerHTML = `<div class="tx-overview-heading"><h2>${esc(state.config.site.name)}</h2>${dashboardLink(t('Ver sitio', 'View Site'), '/', 'arrow-up-right-from-square')}</div>
+    <div class="tx-overview-grid tx-overview-summary">
+      <section class="admin-section"><h2>${t('Estadísticas generales', 'General Statistics')}</h2>
+        <p>${t('Visitantes de los últimos 30 días. Las otras cifras son acumuladas.', 'Visitors over the last 30 days. Other metrics are cumulative.')}</p>
+        <div class="tx-overview-bars">${metrics.map(([label, value], index) =>
+          `<div><span>${esc(label)}</span><strong>${displayMetric(value)}</strong><div class="tx-overview-bar-track"><div tabindex="0" class="${colors[index]}" style="height:${value === null ? 0 : Math.max(1, (Number(value) || 0) / max * 100)}%" title="${esc(label + ': ' + displayMetric(value))}"></div></div></div>`).join('')}</div>
+      </section>
+      <section class="admin-section"><h2>${t('Información del sitio', 'Site Information')}</h2>
+      <dl class="tx-overview-info">
+      <dt>${t('Visibilidad', 'Visibility')}</dt><dd>${visibility[data.visibility] || visibility.public}</dd>
+      <dt>${t('URL del sitio', 'Site URL')}</dt><dd>${esc(safeOverviewUrl(data.url) || location.origin)}</dd>
+      <dt>${t('Fecha de creación', 'Creation Date')}</dt><dd>${esc(dashboardDate(data.createdAt, data.timeZone))}</dd>
+      <dt>${t('Versión actual', 'Current Version')}</dt><dd>${esc(data.version || '—')}</dd></dl></section></div>
+    <section class="admin-section"><h2>${t('Enlaces rápidos', 'Quick Links')}</h2>
+      <div class="tx-overview-grid">${quick.filter(([, , , allowed]) => allowed).map(([label, href, icon]) => dashboardLink(label, href, icon)).join('')}</div></section>
+    <div class="tx-overview-grid">
+      <section class="admin-section"><h2>${t('Estado del sistema', 'System Health')}</h2>
+      <ul class="tx-overview-health">${services.map(([key, label, href, allowed]) => {
+        const status = data.health?.[key] || 'unknown';
+        return `<li>${allowed ? `<a href="${href}">${label}</a>` : `<span>${label}</span>`}<span class="tx-health-status" data-status="${esc(status)}">${statuses[status] || statuses.unknown}</span></li>`;
+      }).join('')}</ul><p>${t('Última comprobación', 'Last checked')} · ${esc(dashboardDate(data.checkedAt, data.timeZone))}</p>
+      <button type="button" class="secondary-button" data-overview-check>${t('Actualizar estados', 'Refresh status')}</button></section>
+      <section class="admin-section"><h2>${t('Actividad reciente', 'Recent Activity')}</h2>
+      ${data.recent?.length ? `<ul class="tx-overview-health">${data.recent.map(row => `<li><span><strong>${esc(logActionTitle(row.actionKey))}</strong><br>${esc(row.username || '—')}</span><time>${esc(dashboardDate(row.occurredAt, data.timeZone))}</time></li>`).join('')}</ul>`
+        : `<p>${t('No hay actividad disponible.', 'No activity available.')}</p>`}
+      ${can('logs.view') ? dashboardLink(t('Ver toda la actividad', 'View all activity'), '/admin/logs', 'clipboard-list') : ''}</section></div>
+    <section class="admin-section" data-overview-attention hidden><h2>${t('Requiere atención', 'Attention Required')}</h2><ul class="tx-overview-health"></ul></section>
+    <div class="tx-overview-grid">
+      <section class="admin-section dashboard-support-panel"><h2><i class="fa-solid fa-headset" aria-hidden="true"></i> ${t('Soporte', 'Support')}</h2>
+      <p>${t('Visita el canal de soporte configurado para esta wiki.', 'Visit the support channel configured for this wiki.')}</p>
+      ${support ? `<a class="secondary-button" href="${esc(support)}" target="_blank" rel="noopener noreferrer">${t('Obtener soporte', 'Get Support')}</a>` :
+        `<button class="secondary-button" disabled>${t('Obtener soporte', 'Get Support')}</button>`}</section>
+      <section class="admin-section"><h2>${updatesTitle}</h2><div id="dashboardUpdateStatus" role="status"></div></section></div>`;
+  const attention = $('[data-overview-attention]', root);
+  const warn = (title, description, href, severity) => {
+    attention.hidden = false;
+    $('ul', attention).insertAdjacentHTML('beforeend', `<li><span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <strong>${esc(title)}</strong><br>${esc(description)}</span>
+      ${href ? `<a class="secondary-button" href="${href}">${severity}</a>` : `<span>${severity}</span>`}</li>`);
+  };
+  const warning = t('Advertencia', 'Warning'), error = t('Error', 'Error'), alerts = data.attention || {};
+  if (alerts.errors) warn(t('Tareas fallidas', 'Failed jobs'), t('Hay tareas con errores en las últimas 24 horas.', 'Some jobs failed in the last 24 hours.'), can('logs.view') ? '/admin/jobs' : '', error);
+  if (alerts.backupErrors) warn(t('Copias fallidas', 'Failed backups'), t('La copia de seguridad requiere revisión.', 'Backup jobs require attention.'), can('backups.schedule') ? '/admin/backups' : '', error);
+  if (alerts.backupsDisabled || alerts.backupMissing) warn(t('Copias automáticas', 'Automatic backups'), t('No se ha confirmado ninguna copia programada.', 'No scheduled backup has been confirmed.'), can('backups.schedule') ? '/admin/backups' : '', warning);
+  if (alerts.storage) warn(t('Almacenamiento', 'Storage'), t('El directorio de archivos no admite escritura.', 'The uploads directory is not writable.'), '', error);
+  if (alerts.smtp) warn('SMTP', t('No se pudo conectar con el servidor de correo.', 'Could not connect to the mail server.'), can('smtp.configure') ? '/admin/smtp' : '', error);
+  if (alerts.insecure) warn('HTTPS', t('Esta conexión no está protegida por HTTPS.', 'This connection is not protected by HTTPS.'), can('reverse_proxy.configure') ? '/admin/proxy' : '', warning);
+  const refresh = $('[data-overview-check]', root);
+  refresh.onclick = async () => {
+    refresh.disabled = true;
+    refresh.textContent = t('Comprobando…', 'Checking…');
+    try { await dashboardTab(root, true); }
+    catch (failure) {
+      notify({ icon: 'error', title: userErrorText(failure) });
+      refresh.disabled = false;
+      refresh.textContent = t('Actualizar estados', 'Refresh status');
+    }
+  };
+  const updateStatus = $('#dashboardUpdateStatus', root);
+  const updateButton = (label, enabled) => enabled ? dashboardLink(label, '/admin/updates', 'cloud-arrow-up') : `<button type="button" class="secondary-button" disabled>${label}</button>`;
+  updateStatus.textContent = data.updatePermission ? t('Comprobando…', 'Checking…') : t('Estado de actualización no disponible para este rol.', 'Update status is unavailable for this role.');
+  if (data.updatePermission) {
+    try {
+      const update = await api('/api/admin/updates/latest');
+      updateStatus.innerHTML = update.available
+        ? `<p><strong>${t('Actualización disponible', 'Update available')} · ${esc(update.latestVersion)}</strong></p>${updateButton(t('Ver actualización', 'View Update'), true)}`
+        : `<p><strong>${t('Al día', 'Up to date')}</strong></p><p>${t('Usas la última versión de TxWiki.', 'You are running the latest version of TxWiki.')}</p>${updateButton(t('Sin actualizaciones disponibles', 'No updates available'), false)}`;
+      if (update.available) warn(t('Actualización disponible', 'Update available'), String(update.latestVersion || ''), '/admin/updates', warning);
+    } catch {
+      updateStatus.innerHTML = `<p>${t('No se pudieron comprobar las actualizaciones.', 'Unable to check for updates')}</p>${updateButton(t('Ver actualización', 'View Update'), false)}`;
+    }
   }
+}
+function safeOverviewUrl(raw) {
+  try {
+    const url = new URL(raw);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
+async function statisticsTab(root) {
+  const labels = [
+    [7, t('Últimos 7 días', 'Last 7 days')], [30, t('Últimos 30 días', 'Last 30 days')],
+    [90, t('Últimos 3 meses', 'Last 3 months')], [180, t('Últimos 6 meses', 'Last 6 months')], [365, t('Último año', 'Last year')],
+  ];
+  root.innerHTML = `<label class="tx-report-period"><span class="admin-label">${t('Período', 'Period')}</span>
+    <select class="settings-input">${labels.map(([value, label]) => `<option value="${value}" ${value === 30 ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <div data-statistics-report></div>`;
+  const period = $('select', root), report = $('[data-statistics-report]', root);
+  let current = 0;
+  const dateMetric = (label, value) => `<dl class="tx-stat-metric"><dt>${label}</dt><dd>${value}</dd></dl>`;
+  const card = (title, content) => `<section class="admin-section"><h2>${title}</h2>${content}</section>`;
+  const pageTitle = item => item.titles?.[state.lang] || item.titles?.[state.lang.split('-')[0]] ||
+    item.titles?.en || Object.values(item.titles || {}).find(Boolean) || item.title;
+  const load = async () => {
+    const turn = ++current;
+    report.innerHTML = `<p role="status">${t('Cargando estadísticas…', 'Loading statistics…')}</p>`;
+    let data;
+    try { data = await api('/api/admin/statistics?days=' + encodeURIComponent(period.value)); }
+    catch (error) { if (turn === current && root.isConnected) showError(report, error); return; }
+    if (turn !== current || !root.isConnected) return;
+    const { totals, history, moods } = data;
+    const reactionTypes = [[t('Positivas', 'Positive'), 'happy', 'green'], [t('Neutras', 'Neutral'), 'neutral', 'gray'], [t('Negativas', 'Negative'), 'sad', 'red']];
+    const reactionTotal = reactionTypes.reduce((sum, [, key]) => sum + (Number(moods[key]) || 0), 0);
+    const percentage = key => reactionTotal ? 100 * (Number(moods[key]) || 0) / reactionTotal : 0;
+    const positiveEnd = percentage('happy'), neutralEnd = positiveEnd + percentage('neutral');
+    const donut = reactionTotal ? `conic-gradient(var(--stat-green) 0 ${positiveEnd}%, var(--stat-gray) ${positiveEnd}% ${neutralEnd}%, var(--stat-red) ${neutralEnd}% 100%)` : 'var(--line)';
+    const workspaceColumns = [['name', t('Espacio', 'Workspace')], ['pages', t('Total de páginas', 'Total Pages')],
+      ['published', t('Publicadas', 'Published Pages')], ['views', t('Vistas', 'Views')]];
+    report.innerHTML = `
+      <div class="tx-stat-summary">${[
+        [t('Visitantes únicos', 'Unique Visitors'), totals.visitors], [t('Usuarios registrados', 'Registered Users'), totals.users],
+        [t('Páginas publicadas', 'Published Pages'), totals.published], [t('Total de reacciones', 'Total Reactions'), totals.reactions],
+      ].map(([label, value]) => dateMetric(label, dashboardNumber(value))).join('')}</div>
+      <div class="tx-overview-grid">
+        ${card(t('Visitantes', 'Visitors'), `<div class="tx-overview-grid">${dateMetric(t('Vistas', 'Page Views'), dashboardNumber(totals.views))}
+        ${dateMetric(t('Crecimiento de visitantes', 'Visitor Growth'), totals.growth == null ? '—' : (totals.growth > 0 ? '+' : '') + totals.growth + '%')}</div>` +
+        dashboardChart(history, [['visitors', t('Visitantes únicos', 'Unique visitors'), 'blue'], ['views', t('Vistas', 'Page views'), 'green']]))}
+        ${card(t('Usuarios', 'Users'), `<div class="tx-overview-grid">${dateMetric(t('Nuevos registros', 'New Registrations'), dashboardNumber(totals.newUsers))}
+        ${dateMetric(t('Usuarios activos', 'Active Users'), dashboardNumber(totals.activeUsers))}</div>` +
+        dashboardChart(history, [['users', t('Crecimiento de usuarios', 'User Growth'), 'blue']]))}
+      </div>
+      <section class="tx-stat-section" aria-labelledby="statContentHeading">
+      <h2 id="statContentHeading" class="tx-stat-section-title">${t('Contenido', 'Content')}</h2>
+      <div class="tx-overview-grid">
+        ${card(t('Crecimiento del contenido', 'Content Growth'), dateMetric(t('Total de páginas', 'Total pages'), dashboardNumber(totals.pages)) +
+          dashboardChart(history, [['publications', t('Publicaciones', 'Publications'), 'blue']], true))}
+        ${dashboardRankList(t('Páginas más vistas', 'Most Viewed Pages'), data.pages, pageTitle)}
+      </div>
+      ${card(t('Rendimiento por espacio', 'Workspace Performance'), `<div class="audit-log-table-wrap"><table class="audit-log-table"><thead><tr>
+        ${workspaceColumns.map(([key, label]) => `<th scope="col"><button type="button" class="secondary-button" data-sort="${key}">${label} ↕</button></th>`).join('')}
+      </tr></thead><tbody data-workspaces></tbody></table></div>`)}
+      </section>
+      <section class="tx-stat-section" aria-labelledby="statReactionsHeading">
+      <h2 id="statReactionsHeading" class="tx-stat-section-title">${t('Reacciones', 'Reactions')}</h2>
+      <div class="tx-overview-grid">
+        ${card(t('Resumen de reacciones', 'Reactions Overview'), `<div class="tx-stat-donut" style="background:${donut}" aria-label="${t('Total', 'Total')} ${dashboardNumber(reactionTotal)}">
+          <strong>${dashboardNumber(reactionTotal)}</strong></div>
+          <ul class="tx-overview-health">${reactionTypes.map(([label, key, style]) => `<li><span class="tx-stat-key ${style}">${label}</span>
+          <span>${dashboardNumber(moods[key])} · ${Math.round(percentage(key))}%</span></li>`).join('')}</ul>`)}
+        <div class="tx-stat-stack">${dashboardRankList(t('Páginas mejor valoradas', 'Top Rated Pages'), data.best, pageTitle, 'rate', '%')}
+          ${dashboardRankList(t('Páginas peor valoradas', 'Lowest Rated Pages'), data.worst, pageTitle, 'rate', '%')}</div>
+      </div>
+      </section>
+      <section class="tx-stat-section" aria-labelledby="statSearchHeading">
+      <h2 id="statSearchHeading" class="tx-stat-section-title">${t('Analítica de búsquedas', 'Search Analytics')}</h2>
+      ${card(t('Búsquedas totales', 'Total Searches'), `<strong class="tx-stat-total">${dashboardNumber(totals.searches)}</strong>`)}
+      <div class="tx-overview-grid">
+        ${dashboardRankList(t('Búsquedas populares', 'Popular Searches'), data.searches, row => row.term)}
+        ${dashboardRankList(t('Búsquedas sin resultados', 'Searches Without Results'), data.emptySearches || [], row => row.term, 'empty')}
+      </div>
+      </section>`;
+    let sorted = 'name', ascending = true;
+    const showWorkspaces = () => {
+      $$('[data-sort]', report).forEach(button => button.closest('th').removeAttribute('aria-sort'));
+      $('[data-sort="' + sorted + '"]', report).closest('th').setAttribute('aria-sort', ascending ? 'ascending' : 'descending');
+      const rows = [...data.workspaces].sort((a, b) => (ascending ? 1 : -1) * (sorted === 'name' ?
+        a.name.localeCompare(b.name, state.lang) : Number(a[sorted]) - Number(b[sorted])));
+      $('[data-workspaces]', report).innerHTML = rows.map(row => `<tr><th scope="row">${esc(row.name)}</th><td>${dashboardNumber(row.pages)}</td>
+        <td>${dashboardNumber(row.published)}</td><td>${dashboardNumber(row.views)}</td></tr>`).join('');
+    };
+    $$('[data-sort]', report).forEach(button => { button.onclick = () => {
+      ascending = sorted === button.dataset.sort ? !ascending : button.dataset.sort === 'name';
+      sorted = button.dataset.sort; showWorkspaces();
+    }; });
+    showWorkspaces();
+  };
+  period.onchange = load;
+  await load();
 }
 function renderHeaderLinks() {
   const nav = $('#headerLinks');
@@ -2010,7 +2280,17 @@ function setView(view) {
     $('#' + id).hidden = id !== view;
   document.body.classList.toggle('wiki-mode', view === 'articleWrap');
   if (view !== 'articleWrap') $('#sidebar').inert = false;
-  if (view === 'articleWrap') renderPublicSidebar();
+  if (view === 'articleWrap') {
+    const nav = $('.topbar');
+    for (const id of ['openSidebar', 'themeToggle']) {
+      const control = $('#' + id);
+      if (control && !nav.contains(control)) nav.append(control);
+    }
+    const language = $('#languageButton')?.closest('.language-control');
+    if (language && !nav.contains(language)) $('.top-actions', nav).prepend(language);
+    $('#adminSidebarProfile')?.remove();
+    renderPublicSidebar();
+  }
   document.body.classList.toggle('admin-mode', view === 'adminPanel');
   $('#skipToContent').hidden = view !== 'articleWrap';
   const themedPublicView = view === 'articleWrap';
@@ -2150,23 +2430,80 @@ function profileDependencies() {
   };
   return { api, t, esc, TxDialog: dialogs, notify, state, setView, setAuthLink, createCaptchaController, closeMobileNav };
 }
+function adminBrandMarkup() {
+  const site = state.config.site, name = site.name || 'TxWiki';
+  const logoUrl = site.appearance?.[document.body.classList.contains('light') ? 'logoLight' : 'logoDark'] ?? site.logo;
+  const logo = logoUrl ? `<img src="${esc(logoUrl)}" alt="" class="admin-brand-logo">`
+    : `<span class="admin-brand-initials" aria-hidden="true">${esc(name.slice(0, 1).toUpperCase())}</span>`;
+  return logo + `<strong>${esc(name)}</strong>`;
+}
+function renderAdminSidebar(navigation, panel) {
+  const user = state.user;
+  const brand = $('.brand-row');
+  brand.classList.add('admin-brand-row');
+  brand.innerHTML = `<a href="/admin" class="admin-brand">${adminBrandMarkup()}</a>
+    <a href="/" class="icon-button" aria-label="${t('Ver wiki', 'View Wiki')}" title="${t('Ver wiki', 'View Wiki')}"><i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+    <button class="icon-button mobile-close" id="closeSidebar" aria-label="${t('Cerrar menú', 'Close menu')}"><i class="fa-solid fa-xmark"></i></button>`;
+  $('#closeSidebar').onclick = closeMobileNav;
+  let profile = $('#adminSidebarProfile');
+  if (!profile) {
+    profile = document.createElement('div');
+    profile.id = 'adminSidebarProfile';
+    navigation.insertAdjacentElement('afterend', profile);
+  }
+  const language = $('#languageButton')?.closest('.language-control');
+  const role = user.roleName || (user.role === 'administrator' ? t('Administrador', 'Administrator') : user.role);
+  const identity = /^[0-9]+$/.test(user.username) ? '@' + user.username : user.username;
+  profile.innerHTML = `<details><summary><span class="admin-profile-avatar">${userAvatarMarkup(user.avatar, user.username)}</span>
+      <span class="admin-profile-identity"><strong title="${esc(user.username)}">${esc(user.username)}</strong><small title="${esc(role || '')}">${esc(role || '')}</small></span>
+      <i class="fa-solid fa-chevron-up admin-profile-chevron" aria-hidden="true"></i></summary>
+    <div class="admin-profile-actions">
+      <a href="/settings"><i class="fa-solid fa-sliders" aria-hidden="true"></i>${t('Ajustes', 'Settings')}</a>
+      <a href="/admin"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i>${t('Administración', 'Administration')}</a>
+      <a href="/profile/${encodeURIComponent(identity)}"><i class="fa-regular fa-user" aria-hidden="true"></i>${t('Ver perfil', 'View Profile')}</a>
+      <button type="button" data-sidebar-logout><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>${t('Cerrar sesión', 'Logout')}</button>
+    </div></details>`;
+  const accountMenu = $('details', profile);
+  accountMenu.onkeydown = event => {
+    if (event.key !== 'Escape' || !accountMenu.open) return;
+    event.stopPropagation();
+    if ($('#languageMenu').classList.contains('open')) {
+      closeLanguageMenu();
+      $('#languageButton').focus();
+      return;
+    }
+    accountMenu.open = false;
+    $('summary', accountMenu).focus();
+  };
+  const logoutButton = $('[data-sidebar-logout]', profile);
+  logoutButton.onclick = logout;
+  if (language) logoutButton.before(language);
+  const mobile = $('#openSidebar');
+  const heading = $('.admin-heading', panel);
+  if (mobile) {
+    mobile.classList.add('admin-mobile-trigger');
+    heading.prepend(mobile);
+  }
+  const theme = $('#themeToggle');
+  if (theme) heading.append(theme);
+}
 async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null } = {}) {
   window.tinymce?.get('navigationContent')?.remove();
   showLoading();
   const tabDefs = [
-      ['connections', t('Conexiones', 'Connections'), ['connections.manage']],
-      ['dashboard', t('Panel principal', 'Dashboard'), ['admin.view']],
+      ['connections', t('Integraciones', 'Integrations'), ['connections.manage']],
+      ['dashboard', t('Resumen', 'Overview'), ['admin.view']],
       ['pages', t('Páginas', 'Pages'), ['pages.create_edit', 'pages.delete']],
       ['categories', t('Categorías', 'Categories'), ['categories.create_edit', 'categories.delete']],
     ['header-links', t('Navegación', 'Navigation'), ['header_links.create_edit', 'header_links.delete']],
       [
         'settings',
-        t('Sitio general', 'General settings'),
-        ['settings.identity', 'settings.seo', 'settings.sidebar_label'],
+        t('General', 'General'),
+        ['settings.identity'],
       ],
       ['support-card', t('Bloque de soporte', 'Support Card'), ['settings.support']],
-      ['wip', 'WIP', ['settings.identity']],
-      ['spaces', t('Espacios', 'Spaces'), ['spaces.create', 'spaces.edit', 'spaces.delete']],
+      ['wip', t('Página de mantenimiento', 'Maintenance page'), ['settings.identity']],
+      ['spaces', t('Espacios del sitio', 'Site Spaces'), ['spaces.create', 'spaces.edit', 'spaces.delete']],
       ['languages', t('Idiomas', 'Languages'), ['languages.create', 'languages.edit', 'languages.delete']],
       [
         'users',
@@ -2175,7 +2512,7 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
       ],
       ['roles', t('Roles', 'Roles'), ['roles.manage']],
       ['proxy', t('Proxy inverso', 'Reverse Proxy'), ['reverse_proxy.configure']],
-      ['smtp', t('SMTP', 'SMTP'), ['smtp.configure']],
+      ['smtp', t('Correo (SMTP)', 'Mail (SMTP)'), ['smtp.configure']],
       [
         'backups',
         t('Copias de seguridad', 'Backups'),
@@ -2185,7 +2522,14 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
       ['logs', t('Registros', 'Logs'), ['logs.view']],
       ['jobs', t('Trabajos', 'Jobs'), ['logs.view']],
       ['themes', t('Temas', 'Themes'), ['themes.manage']],
-      ['updates', t('Update', 'Update'), ['updates.install']],
+      ['updates', t('Actualizaciones', 'Updates'), ['updates.install']],
+      ['personalization', t('Personalización', 'Personalization'), ['settings.identity']],
+      ['layout', t('Diseño', 'Layout'), ['settings.sidebar_label', 'header_links.create_edit', 'header_links.delete', 'settings.support']],
+      ['seo', 'SEO', ['settings.seo']],
+      ['sitemap', 'Sitemap', ['settings.seo']],
+      ['robots', 'Robots', ['settings.seo']],
+      ['analytics', 'Google Analytics', ['settings.seo']],
+      ['statistics', t('Estadísticas', 'Page Statistics'), ['admin.view']],
     ],
     visible = tabDefs.filter(([, label, permissions]) => canAny(permissions));
   if (!visible.some(([key]) => key === tab)) {
@@ -2206,37 +2550,43 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
   $('#breadcrumbs').innerHTML =
     `<span>${t('Administración', 'Administration')}</span><i class="fa-solid fa-chevron-right"></i>${['pages', 'categories'].includes(tab) ? `<span>${esc(activeSpace?.name || state.config.site.name)}</span><i class="fa-solid fa-chevron-right"></i>` : ''}<span>${tabLabels[tab] || tabLabels.pages}</span>`;
   const panel = $('#adminPanel');
+  const previousHeader = $('.topbar');
+  for (const id of ['openSidebar', 'themeToggle']) {
+    const control = $('#' + id);
+    if (control && panel.contains(control)) previousHeader.append(control);
+  }
   panel.innerHTML = `<div class="admin-heading"><div><span class="admin-eyebrow">${t('Administración', 'Administration')}</span><h1>${esc(tabLabels[tab] || tabLabels.pages)}</h1></div></div><div class="admin-message auth-error" hidden></div><div id="adminContent"></div>`;
   const icons = {
     dashboard: 'gauge', pages: 'file-lines', categories: 'folder-tree', 'header-links': 'link', settings: 'sliders', 'support-card': 'headset', wip: 'screwdriver-wrench', spaces: 'layer-group', languages: 'language',
     users: 'users', roles: 'user-shield', proxy: 'network-wired', smtp: 'envelope', connections: 'plug',
     backups: 'database', captcha: 'shield-halved', logs: 'clipboard-list', jobs: 'gears', themes: 'palette', updates: 'cloud-arrow-up',
+    personalization: 'paintbrush', layout: 'table-columns', seo: 'magnifying-glass', sitemap: 'sitemap', robots: 'robot',
+    analytics: 'chart-simple', statistics: 'chart-line',
   };
   const navigation = $('#adminNavigation');
   navigation.setAttribute('aria-label', t('Administración', 'Administration'));
+  const groupsInitialized = Boolean(navigation.childElementCount);
+  const openGroups = new Set($$('details[open]', navigation).map(group => group.dataset.group));
+  const groupIcons = { appearance: 'palette', settings: 'sliders', system: 'server', analytics: 'chart-pie' };
   const groups = [
-      [t('General', 'General'), ['dashboard']],
-      [t('Documentación', 'Documentation'), ['pages', 'categories', 'spaces']],
-      [t('Navegación', 'Navigation'), ['header-links']],
-      [t('Personalización', 'Customization'), ['settings', 'support-card', 'wip', 'languages', 'themes']],
-      [t('Acceso y seguridad', 'Access & security'), ['users', 'roles', 'captcha']],
-      [t('Operaciones', 'Operations'), ['connections', 'proxy', 'smtp', 'backups', 'logs', 'jobs', 'updates']],
-    ],
-    groupedNavigation = groups.map(([title, keys]) => {
-      const items = visible.filter(([key]) => keys.includes(key));
-      if (!items.length) return '';
-      return `<section class="admin-nav-group"><h2>${esc(title)}</h2>${items.map(([key, label]) =>
-        `<button type="button" data-tab="${key}" class="admin-nav-item${tab === key ? ' active' : ''}"${tab === key ? ' aria-current="page"' : ''}><i class="fa-solid fa-${icons[key]}" aria-hidden="true"></i><span>${esc(label)}</span>${key === 'updates' ? '<span class="admin-nav-beta">BETA</span>' : ''}</button>`).join('')}</section>`;
-    }).join('');
-  const siteName = state.config.site.name || 'Teralth Studio',
-    initials = siteName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase(),
-    logo = state.config.site.logo
-      ? `<img src="${esc(state.config.site.logo)}" alt="" class="admin-brand-logo">`
-      : `<span class="admin-brand-initials" aria-hidden="true">${esc(initials || 'T')}</span>`;
-  $('.brand-row').classList.add('admin-brand-row');
-  $('.brand-row').innerHTML = `<div class="admin-brand">${logo}<div><strong>${esc(siteName)}</strong><span>${t('Administración', 'Administration')}</span></div></div><button class="icon-button mobile-close" id="closeSidebar" aria-label="${t('Cerrar menú', 'Close menu')}"><i class="fa-solid fa-xmark"></i></button>`;
-  $('#closeSidebar').onclick = closeMobileNav;
-  navigation.innerHTML = groupedNavigation;
+    ['', '', ['dashboard', 'spaces']],
+    ['appearance', t('Apariencia', 'Appearance'), ['themes', 'personalization', 'layout', 'wip']],
+    ['settings', t('Ajustes', 'Settings'), ['settings', 'users', 'roles', 'languages', 'captcha', 'smtp', 'connections']],
+    ['system', t('Sistema', 'System'), ['logs', 'jobs', 'proxy', 'backups', 'updates']],
+    ['analytics', 'Analytics', ['analytics', 'seo', 'sitemap', 'robots', 'statistics']],
+    ['', t('Contenido', 'Content'), ['pages', 'categories']],
+  ];
+  navigation.innerHTML = groups.map(([group, title, keys]) => {
+    const items = keys.flatMap(key => visible.filter(item => item[0] === key));
+    if (!items.length) return '';
+    const links = items.map(([key, label]) =>
+      `<button type="button" data-tab="${key}" class="admin-nav-item${tab === key ? ' active' : ''}"${tab === key ? ' aria-current="page"' : ''}><i class="fa-solid fa-${icons[key]}" aria-hidden="true"></i><span>${esc(label)}</span></button>`).join('');
+    if (!group) return `<section class="admin-nav-group">${title ? `<h2>${esc(title)}</h2>` : ''}${links}</section>`;
+    return `<details class="admin-nav-group" data-group="${group}"${!groupsInitialized || keys.includes(tab) || openGroups.has(group) ? ' open' : ''}>
+      <summary class="admin-nav-item admin-nav-disclosure"><i class="fa-solid fa-${groupIcons[group]}" aria-hidden="true"></i><span>${esc(title)}</span></summary>
+      ${links}</details>`;
+  }).join('');
+  renderAdminSidebar(navigation, panel);
   $$('[data-tab]', navigation).forEach(
     (button) =>
       (button.onclick = async () => {
@@ -2246,10 +2596,16 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
       }),
   );
   const content = $('#adminContent');
+  if (['dashboard', 'statistics', 'settings', 'personalization', 'layout', 'seo', 'sitemap', 'robots', 'analytics', 'users'].includes(tab) && !editor)
+    content.dataset.updatePanel = tab;
   try {
     if (tab === 'connections') await (await loadProfileModule()).adminConnections(content, profileDependencies());
     if (tab === 'dashboard') await dashboardTab(content);
-    if (tab === 'settings') await settingsTab(content);
+    if (['settings', 'seo'].includes(tab)) await settingsTab(content, tab);
+    if (tab === 'personalization') personalizationTab(content);
+    if (tab === 'layout') layoutTab(content);
+    if (['analytics', 'sitemap', 'robots'].includes(tab)) discoveryTab(content, tab);
+    if (tab === 'statistics') await statisticsTab(content);
     if (tab === 'support-card') supportCardTab(content);
     if (tab === 'wip') await wipTab(content);
     if (tab === 'spaces') await spacesTab(content);
@@ -2297,7 +2653,14 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
       await openEditor(content, page, { replaceUrl: true });
     }
     if (tab === 'categories') await categoriesTab(content);
-    if (tab === 'header-links') await headerLinksTab(content);
+    if (tab === 'header-links') {
+      const back = document.createElement('a');
+      back.href = '/admin/layout';
+      back.className = 'secondary-button';
+      back.textContent = t('Volver', 'Back');
+      $('.admin-heading', panel).prepend(back);
+      await headerLinksTab(content);
+    }
   } catch (error) {
     showError(panel, error);
   } finally {
@@ -2319,7 +2682,7 @@ async function themesTab(root) {
         const href = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(theme.support) ? `mailto:${theme.support}` : theme.support;
         support = `<a class="secondary-button theme-support-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-arrow-up-right-from-square"></i> ${htmlT('Soporte', 'Support')}</a>`;
       }
-      return `<article class="theme-card" data-theme-card="${esc(theme.slug)}"><div class="theme-preview">${preview}<span class="theme-preview-shade"></span>${active ? `<span class="theme-active-label"><i class="fa-solid fa-check"></i> ${htmlT('Activo', 'Active')}</span>` : ''}</div><div class="theme-card-body"><div class="theme-card-title"><h3>${esc(theme.name)}</h3><span class="theme-version-badge">v${esc(theme.version)}</span></div><p class="theme-author"><i class="fa-solid fa-user-pen"></i> ${htmlT('Autor', 'By')} ${esc(theme.author)}</p><div class="theme-card-actions">${active ? `<button type="button" class="secondary-button theme-active-button" disabled><i class="fa-solid fa-check"></i> ${htmlT('Tema activo', 'Active theme')}</button>` : `<button type="button" class="success-button" data-activate-theme="${esc(theme.slug)}"><i class="fa-solid fa-arrow-down"></i> ${htmlT('Activar', 'Activate')}</button>`}${support}<button type="button" class="secondary-button theme-edit-button" data-edit-theme="${esc(theme.slug)}" aria-label="${esc(t('Ajustar tema', 'Theme settings'))}" title="${esc(t('Ajustar tema', 'Theme settings'))}"><i class="fa-solid fa-gear"></i></button><button type="button" class="danger-button theme-delete-button" data-delete-theme="${esc(theme.slug)}" ${theme.slug === 'default' || active ? 'disabled title="' + esc(t(theme.slug === 'default' ? 'El tema Default no se puede eliminar.' : 'Activa otro tema antes de eliminar este.', theme.slug === 'default' ? 'The Default theme cannot be deleted.' : 'Activate another theme before deleting this one.')) + '"' : ''} aria-label="${esc(t('Eliminar tema', 'Delete theme'))}"><i class="fa-solid fa-trash"></i></button></div></div></article>`;
+      return `<article class="theme-card" data-theme-card="${esc(theme.slug)}"><div class="theme-preview">${preview}<span class="theme-preview-shade"></span>${active ? `<span class="theme-active-label"><i class="fa-solid fa-check"></i> ${htmlT('Activo', 'Active')}</span>` : ''}</div><div class="theme-card-body"><div class="theme-card-title"><h3>${esc(theme.name)}</h3><span class="theme-version-badge">v${esc(theme.version)}</span></div><p class="theme-author"><i class="fa-solid fa-user-pen"></i> ${htmlT('Autor', 'By')} ${esc(theme.author)}</p><div class="theme-card-actions">${active ? `<button type="button" class="secondary-button theme-active-button" disabled><i class="fa-solid fa-check"></i> ${htmlT('Tema activo', 'Active theme')}</button>` : `<button type="button" class="success-button" data-activate-theme="${esc(theme.slug)}"><i class="fa-solid fa-arrow-down"></i> ${htmlT('Activar', 'Activate')}</button>`}${support}${theme.slug === 'default' ? '' : `<button type="button" class="secondary-button theme-edit-button" data-edit-theme="${esc(theme.slug)}" aria-label="${esc(t('Ajustar tema', 'Theme settings'))}" title="${esc(t('Ajustar tema', 'Theme settings'))}"><i class="fa-solid fa-gear"></i></button>`}<button type="button" class="danger-button theme-delete-button" data-delete-theme="${esc(theme.slug)}" ${theme.slug === 'default' || active ? 'disabled title="' + esc(t(theme.slug === 'default' ? 'El tema Default no se puede eliminar.' : 'Activa otro tema antes de eliminar este.', theme.slug === 'default' ? 'The Default theme cannot be deleted.' : 'Activate another theme before deleting this one.')) + '"' : ''} aria-label="${esc(t('Eliminar tema', 'Delete theme'))}"><i class="fa-solid fa-trash"></i></button></div></div></article>`;
     }).join('');
     root.innerHTML = heading + `<div class="theme-grid">${cards}</div>`;
     root.querySelectorAll('.theme-preview-image').forEach((image) => image.addEventListener('error', () => {
@@ -2583,11 +2946,7 @@ function supportCardTab(root) {
   supportLanguage.value = supportLanguage.dataset.current;
   updateSupportPreview();
   if (state.lang !== supportLanguage.value) void updatePreviewLanguage(supportLanguage.value);
-  addSettingsSaveButton(root);
-  const supportActions = document.createElement('div');
-  supportActions.className = 'support-save-actions';
-  supportActions.append($('#saveSettings', root));
-  supportSection.append(supportActions);
+  addSettingsSaveButton(root, supportSection);
   bindSettingsSave(root, () => ({
     supportUrl: $('#supportUrl', root).value,
     support: {
@@ -2600,8 +2959,9 @@ function supportCardTab(root) {
     },
   }));
 }
-function addSettingsSaveButton(root) {
-  root.insertAdjacentHTML('beforeend', `<button class="primary-button" id="saveSettings"><i class="fa-solid fa-floppy-disk"></i> ${t('Guardar cambios', 'Save changes')}</button>`);
+function addSettingsSaveButton(root, section = $$(':scope > .admin-section', root).at(-1) || root) {
+  const button = `<button type="button" class="primary-button" id="saveSettings"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> ${t('Guardar cambios', 'Save changes')}</button>`;
+  section.insertAdjacentHTML('beforeend', `<div class="admin-update-actions">${button}</div>`);
 }
 function bindSettingsSave(root, values) {
   $('#saveSettings', root).onclick = async () => {
@@ -2639,169 +2999,271 @@ async function wipTab(root) {
   addSettingsSaveButton(root);
   bindSettingsSave(root, () => ({ wipContent: { ...draft, [locale]: value() } }));
 }
-async function settingsTab(root) {
+function settingsTab(root, tab) {
   const config = state.config;
-  root.innerHTML = `<section class="admin-section"><h2>${t('Identidad del sitio', 'Site identity')}</h2><p>${t('Nombre y logotipo visibles en la wiki.', 'Name and logo shown in the wiki.')}</p><div class="settings-row"><label><span class="admin-label">${t('Nombre del sitio', 'Site name')}</span><input class="settings-input" id="siteName" maxlength="120" value="${esc(config.site.name)}"></label><label><span class="admin-label">${t('Subir logotipo', 'Upload logo')}</span><input class="settings-input" id="siteLogo" type="hidden" value="${esc(config.site.logo || '')}"><input id="siteLogoFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-current-src="${esc(config.site.logo || '')}" data-clear-target="siteLogo" data-clear-value=""><span id="siteLogoStatus">${esc(config.site.logo || '')}</span></label></div></section><section class="admin-section browser-identity-section" id="browserIdentitySettings"><h2>${t('Título del navegador y favicon', 'Browser title and favicon')}</h2><p>${t('Configura el título de la pestaña y el icono del sitio, separados del logotipo de la wiki.', 'Set the browser tab title and site icon separately from the wiki logo.')}</p><div class="browser-identity-grid"><label><span class="admin-label">${t('Título del navegador', 'Browser title')}</span><input class="settings-input" id="pageTitle" maxlength="120" required value="${esc(config.site.pageTitle || config.site.name)}" ${can('settings.identity') ? '' : 'disabled'}></label><div class="favicon-field"><span class="admin-label">${t('Favicon del sitio', 'Site favicon')}</span><div class="favicon-controls"><input class="settings-input" id="faviconPath" type="hidden" value="${esc(config.site.favicon || '/assets/favicon.svg')}"><input id="faviconFile" type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-current-src="${esc(config.site.favicon || '/assets/favicon.svg')}" data-clear-target="faviconPath" data-clear-value="/assets/favicon.svg" ${can('settings.identity') ? '' : 'disabled'}></div><span class="favicon-status" id="faviconStatus">${esc(config.site.favicon || '/assets/favicon.svg')}</span></div></div></section><section class="admin-section" id="sidebarLabelSettings"><h2>${t('Etiqueta de la barra lateral', 'Sidebar label')}</h2><p>${t('Texto que aparece junto al selector de tema claro y oscuro.', 'Text shown beside the light and dark theme switch.')}</p><label><span class="admin-label">${t('Texto visible', 'Display text')}</span><input class="settings-input" id="sidebarLabelInput" maxlength=80 required value="${esc(config.site.sidebarLabel || t('Documentación', 'Documentation'))}" ${can('settings.sidebar_label') ? '' : 'disabled'}></label></section><button class="primary-button" id="saveSettings"><i class="fa-solid fa-floppy-disk"></i> ${t('Guardar cambios', 'Save changes')}</button>`;
-  const sections = $$('.admin-section', root);
-  $('#sidebarLabelSettings h2', root).textContent = t('Contenido del pie de página', 'Footer content');
-  $('#sidebarLabelSettings p', root).textContent = t('Texto visible en el pie de página de la wiki.', 'Text displayed in the wiki footer.');
-  const identity = sections[0],
-    faviconField = $('.favicon-field', root),
-    seoSection = $('#browserIdentitySettings', root),
-    seo = config.site.seo || {};
-  $('#pageTitle', root).closest('label').remove();
-  const siteNameField = $('#siteName', root).closest('label'),
-    siteLogoField = $('#siteLogoFile', root).closest('label'),
-    brandFields = document.createElement('div');
-  brandFields.className = 'settings-group-grid';
-  brandFields.append(siteLogoField, faviconField);
-  $('.settings-row', identity).remove();
-  const zoneField = document.createElement('label');
+  if (tab === 'seo') {
+    const seo = config.site.seo || {};
+    const seoSection = document.createElement('section');
+    seoSection.className = 'admin-section';
+    seoSection.id = 'browserIdentitySettings';
+    root.append(seoSection);
+    seoSection.innerHTML = `<h2>SEO</h2><p>${t('Configura cómo aparece el sitio en buscadores y redes sociales.', 'Configure how the site appears in search engines and social media.')}</p><div class="settings-row"><label><span class="admin-label">${t('Descripción del sitio', 'Site description')}</span><input class="settings-input" id="seoDescription" maxlength="320" value="${esc(seo.description || '')}"></label><label><span class="admin-label">${t('Título para redes sociales', 'Social media title')}</span><input class="settings-input" id="seoSocialTitle" maxlength="120" value="${esc(seo.socialTitle || '')}"></label><label><span class="admin-label">${t('Descripción para redes sociales', 'Social media description')}</span><input class="settings-input" id="seoSocialDescription" maxlength="320" value="${esc(seo.socialDescription || '')}"></label><label><span class="admin-label">${t('Imagen para redes sociales (URL o imagen subida)', 'Social media image (URL or uploaded image)')}</span><input class="settings-input" id="seoSocialImage" maxlength="2048" value="${esc(seo.socialImage || '')}"><input type="file" id="seoImageFile" accept="image/png,image/jpeg,image/gif,image/webp"></label><label><span class="admin-label">${t('URL canónica base', 'Canonical base URL')}</span><input class="settings-input" id="seoCanonical" type="url" maxlength="2048" value="${esc(seo.canonicalBase || '')}"></label></div><label class="seo-indexing"><input id="seoIndexable" type="checkbox" role="switch" ${seo.indexable === false ? '' : 'checked'}> ${t('Permitir indexación por buscadores', 'Allow search engine indexing')}</label>`;
+    const seoSearchFields = document.createElement('div'),
+      seoSocialFields = document.createElement('div');
+    seoSearchFields.className = 'settings-group-grid';
+    seoSocialFields.className = 'settings-group-grid';
+    seoSearchFields.append($('#seoDescription', root).closest('label'), $('#seoCanonical', root).closest('label'));
+    seoSocialFields.append($('#seoSocialTitle', root).closest('label'), $('#seoSocialDescription', root).closest('label'),
+      $('#seoSocialImage', root).closest('label'));
+    $('.settings-row', seoSection).remove();
+    const seoIndexing = $('.seo-indexing', seoSection);
+    seoSection.append(
+      settingsGroup(t('Buscadores', 'Search engines'), seoSearchFields, seoIndexing),
+      settingsGroup(t('Redes sociales', 'Social media'), seoSocialFields),
+    );
+    $('#seoImageFile', root).onchange = async (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      event.target.disabled = true;
+      try {
+        const body = new FormData();
+        body.append('image', file);
+        body.append('alt', 'Social media image');
+        body.append('purpose', 'seo_image');
+        const response = await request('/api/admin/uploads', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'X-Wiki-Space': state.space, 'X-CSRF-Token': state.csrf }, body,
+        });
+        $('#seoSocialImage', root).value = (await imageUploadResponse(response)).url;
+        setNotice(t('Imagen subida. Guarda los cambios para aplicarla.', 'Image uploaded. Save changes to apply it.'));
+      } catch (error) {
+        showError($('#adminPanel'), error);
+      } finally {
+        event.target.disabled = false;
+        event.target.value = '';
+      }
+    };
+
+    addSettingsSaveButton(root);
+    bindSettingsSave(root, () => ({ seo: {
+      description: $('#seoDescription', root).value, indexable: $('#seoIndexable', root).checked,
+      socialTitle: $('#seoSocialTitle', root).value, socialDescription: $('#seoSocialDescription', root).value,
+      socialImage: $('#seoSocialImage', root).value, canonicalBase: $('#seoCanonical', root).value,
+    } }));
+    return;
+  }
   const zones = new Set(['UTC', config.site.timeZone, ...Intl.supportedValuesOf('timeZone')].filter(Boolean));
-  zoneField.innerHTML = `<span class="admin-label">${t('Zona horaria', 'Time zone')}</span><select id="siteTimeZone" class="settings-input">${[...zones].sort().map(zone => `<option value="${esc(zone)}" ${zone === config.site.timeZone ? 'selected' : ''}>${esc(zone)}</option>`).join('')}</select>`;
-  const siteDetailsFields = document.createElement('div');
-  siteDetailsFields.className = 'settings-group-grid site-details-fields';
-  siteDetailsFields.append(siteNameField, zoneField);
-  identity.append(
-    settingsGroup(t('Datos del sitio', 'Site details'), siteDetailsFields),
-    settingsGroup(t('Identidad visual', 'Visual identity'), brandFields),
-  );
-  seoSection.innerHTML = `<h2>SEO</h2><p>${t('Configura cómo aparece el sitio en buscadores y redes sociales.', 'Configure how the site appears in search engines and social media.')}</p><div class="settings-row"><label><span class="admin-label">${t('Descripción del sitio', 'Site description')}</span><input class="settings-input" id="seoDescription" maxlength="320" value="${esc(seo.description || '')}"></label><label><span class="admin-label">${t('Título para redes sociales', 'Social media title')}</span><input class="settings-input" id="seoSocialTitle" maxlength="120" value="${esc(seo.socialTitle || '')}"></label><label><span class="admin-label">${t('Descripción para redes sociales', 'Social media description')}</span><input class="settings-input" id="seoSocialDescription" maxlength="320" value="${esc(seo.socialDescription || '')}"></label><label><span class="admin-label">${t('Imagen para redes sociales (URL o imagen subida)', 'Social media image (URL or uploaded image)')}</span><input class="settings-input" id="seoSocialImage" maxlength="2048" value="${esc(seo.socialImage || '')}"><input type="file" id="seoImageFile" accept="image/png,image/jpeg,image/gif,image/webp"></label><label><span class="admin-label">${t('URL canónica base', 'Canonical base URL')}</span><input class="settings-input" id="seoCanonical" type="url" maxlength="2048" value="${esc(seo.canonicalBase || '')}"></label></div><label class="seo-indexing"><input id="seoIndexable" type="checkbox" role="switch" ${seo.indexable === false ? '' : 'checked'}> ${t('Permitir indexación por buscadores', 'Allow search engine indexing')}</label>`;
-  const seoSearchFields = document.createElement('div'),
-    seoSocialFields = document.createElement('div');
-  seoSearchFields.className = 'settings-group-grid';
-  seoSocialFields.className = 'settings-group-grid';
-  seoSearchFields.append($('#seoDescription', root).closest('label'), $('#seoCanonical', root).closest('label'));
-  seoSocialFields.append($('#seoSocialTitle', root).closest('label'), $('#seoSocialDescription', root).closest('label'),
-    $('#seoSocialImage', root).closest('label'));
-  $('.settings-row', seoSection).remove();
-  const seoIndexing = $('.seo-indexing', seoSection);
-  seoSection.append(
-    settingsGroup(t('Buscadores', 'Search engines'), seoSearchFields, seoIndexing),
-    settingsGroup(t('Redes sociales', 'Social media'), seoSocialFields),
-  );
-  $('#seoImageFile', root).onchange = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    event.target.disabled = true;
-    try {
-      const body = new FormData();
-      body.append('image', file);
-      body.append('alt', 'Social media image');
-      body.append('purpose', 'seo_image');
-      const response = await request('/api/admin/uploads', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'X-Wiki-Space': state.space, 'X-CSRF-Token': state.csrf }, body,
-      });
-      $('#seoSocialImage', root).value = (await imageUploadResponse(response)).url;
-      setNotice(t('Imagen subida. Guarda los cambios para aplicarla.', 'Image uploaded. Save changes to apply it.'));
-    } catch (error) {
-      showError($('#adminPanel'), error);
-    } finally {
-      event.target.disabled = false;
-      event.target.value = '';
-    }
+  root.innerHTML = `<section class="admin-section"><h2>${t('Zona horaria', 'Time zone')}</h2>
+    <p>${t('Zona predeterminada para fechas y tareas programadas.', 'Default time zone for dates and scheduled tasks.')}</p>
+    <label><span class="admin-label">${t('Zona horaria', 'Time zone')}</span>
+    <select id="siteTimeZone" class="settings-input">${[...zones].sort().map(zone => `<option ${zone === config.site.timeZone ? 'selected' : ''}>${esc(zone)}</option>`).join('')}</select></label></section>`;
+  addSettingsSaveButton(root);
+  bindSettingsSave(root, () => ({ timeZone: $('#siteTimeZone', root).value }));
+  const privacy = document.createElement('section');
+  privacy.className = 'admin-section';
+  privacy.innerHTML = `<h2>${t('Privacidad del sitio', 'Site privacy')}</h2><label><span class="admin-label">${t('Visibilidad', 'Visibility')}</span><select class="settings-input" data-visibility disabled><option value="public">${t('Público', 'Public')}</option><option value="password">${t('Requiere contraseña', 'Password protected')}</option><option value="account">${t('Requiere cuenta', 'Registration required')}</option><option value="private">${t('Privado', 'Private')}</option></select></label><label data-site-password hidden><span class="admin-label">${t('Ingresar contraseña', 'Enter site password')}</span><input type="password" autocomplete="new-password" maxlength="72" class="settings-input"></label><button type="button" class="primary-button" data-save-privacy disabled>${t('Guardar privacidad', 'Save privacy')}</button>`;
+  root.append(privacy);
+  const visibility = $('[data-visibility]', privacy);
+  const passwordField = $('[data-site-password]', privacy);
+  const password = $('input', passwordField);
+  const save = $('[data-save-privacy]', privacy);
+  const syncVisibility = () => {
+    passwordField.hidden = visibility.value !== 'password';
+    if (passwordField.hidden) password.value = '';
   };
-  $('#sidebarLabelSettings h2', root).textContent = t('Contenido del pie de página', 'Footer content');
-  $('#sidebarLabelSettings p', root).textContent = t('Texto que aparece en el pie de página.', 'Text shown in the footer.');
-  if (sections[0]) sections[0].hidden = !can('settings.identity');
-  $('#browserIdentitySettings', root).hidden = !can('settings.seo');
-  if ($('#sidebarLabelSettings', root))
-    $('#sidebarLabelSettings', root).hidden = !can('settings.sidebar_label');
-  $('#saveSettings', root).hidden = !canAny([
-    'settings.identity',
-    'settings.seo',
-    'settings.sidebar_label',
-  ]);
-  $('#faviconFile', root).onchange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const input = e.target,
-      status = $('#faviconStatus', root);
-    input.disabled = true;
-    status.textContent = t('Subiendo favicon…', 'Uploading favicon…');
+  visibility.onchange = syncVisibility;
+  save.onclick = async () => {
+    save.disabled = true;
     try {
-      const body = new FormData();
-      body.append('image', file);
-      body.append('alt', 'Site favicon');
-      body.append('purpose', 'favicon');
-      const response = await request('/api/admin/uploads', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-Wiki-Space': state.space, 'X-CSRF-Token': state.csrf },
-        body,
+      await api('/api/admin/site-access', {
+        method: 'PUT', body: JSON.stringify({ mode: visibility.value, password: password.value }),
       });
-      const data = await imageUploadResponse(response);
-      $('#faviconPath', root).value = data.url;
-      input.dataset.currentSrc = data.url;
-      status.textContent = data.url;
-      setNotice(
-        t(
-          'Favicon subido. Guarda los cambios para aplicarlo.',
-          'Favicon uploaded. Save changes to apply it.',
-        ),
-      );
+      password.value = '';
+      notify({ icon: 'success', title: t('Privacidad guardada', 'Privacy saved') });
     } catch (error) {
-      showError($('#adminPanel'), error);
-    } finally {
-      input.disabled = false;
-      input.value = '';
-      input._txFileUploadSync?.();
-    }
+      showError(root, error);
+    } finally { save.disabled = false; }
   };
-  $('#faviconFile', root).addEventListener('tx-file-upload-clear', () => {
-    $('#faviconStatus', root).textContent = t('Favicon predeterminado', 'Default favicon');
+  void api('/api/admin/site-access').then(({ mode }) => {
+    if (!visibility.querySelector('option[value="' + CSS.escape(String(mode)) + '"]')) return;
+    visibility.value = mode;
+    visibility.disabled = false;
+    save.disabled = false;
+    syncVisibility();
+  }).catch(error => showError(root, error));
+}
+
+function checked(value) { return value ? 'checked' : ''; }
+
+function personalizationTab(root) {
+  const site = state.config.site, appearance = site.appearance || {};
+  const options = (choices, current) => choices.map(([value, label]) =>
+    `<option value="${value}" ${value === current ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  const fonts = [['system', 'IBM Plex Sans'], ['serif', 'Georgia'], ['monospace', 'IBM Plex Mono']];
+  const defaultTheme = appearance.defaultTheme || (document.body.classList.contains('light') ? 'light' : 'dark');
+  const imageField = (key, label, value) => `<label><span class="admin-label">${esc(label)}</span>
+    <input type="hidden" id="appearance-image-${key}" data-image-result="${key}" value="${esc(value || '')}">
+    <input type="file" id="${key === 'favicon' ? 'faviconFile' : key === 'logo-light' ? 'siteLogoFile' : 'siteLogoDarkFile'}" data-image-purpose="${key}" data-current-src="${esc(value || '')}" data-clear-target="appearance-image-${key}" data-clear-value="${key === 'favicon' ? '/assets/favicon.svg' : ''}" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="${esc(label)}">
+    <span data-image-status="${key}" class="admin-image-path">${esc(value || '')}</span></label>`;
+  root.innerHTML = `<section class="admin-section"><h2>${t('Básicos', 'Basics')}</h2>
+    <label><span class="admin-label">${t('Nombre del sitio', 'Site name')}</span><input id="siteName" class="settings-input" maxlength="120" required value="${esc(site.name)}"></label>
+    <div class="settings-group-grid">${imageField('logo-light', t('Logotipo para tema claro', 'Light theme logo'), appearance.logoLight ?? site.logo)}
+    ${imageField('logo-dark', t('Logotipo para tema oscuro', 'Dark theme logo'), appearance.logoDark ?? site.logo)}</div>
+    ${imageField('favicon', t('Favicon del sitio', 'Site favicon'), site.favicon || '/assets/favicon.svg')}</section>
+    <section class="admin-section"><h2>${t('Colores y visualización', 'Colors and display')}</h2>
+    <div class="settings-group-grid">
+    <label><span class="admin-label">${t('Color primario', 'Primary color')}</span><input id="primaryColor" type="color" value="${esc(appearance.primary || (defaultTheme === 'light' ? '#00666b' : '#6cd1d1'))}"></label>
+    <label><span class="admin-label">${t('Color secundario', 'Secondary color')}</span><input id="secondaryColor" type="color" value="${esc(appearance.secondary || (defaultTheme === 'light' ? '#ededed' : '#202020'))}"></label>
+    <label><span class="admin-label">${t('Tema predeterminado', 'Default theme')}</span><select id="defaultTheme" class="settings-input">${options([['light', t('Claro', 'Light')], ['dark', t('Oscuro', 'Dark')]], defaultTheme)}</select></label></div></section>
+    <section class="admin-section"><h2>${t('Fuentes de texto', 'Fonts')}</h2><div class="settings-group-grid">
+    <label><span class="admin-label">${t('Fuente general', 'Body font')}</span><select id="bodyFont" class="settings-input">${options(fonts, appearance.font || 'system')}</select></label>
+    <label><span class="admin-label">${t('Fuente de código', 'Code font')}</span><select id="codeFont" class="settings-input">${options(fonts, appearance.codeFont || 'monospace')}</select></label>
+    </div></section>`;
+  const result = key => $('[data-image-result="' + key + '"]', root);
+  const status = key => $('[data-image-status="' + key + '"]', root);
+  $$('[data-image-purpose]', root).forEach(input => {
+    input.addEventListener('tx-file-upload-clear', () => { status(input.dataset.imagePurpose).textContent = result(input.dataset.imagePurpose).value; });
+    input.onchange = async () => {
+      const file = input.files?.[0], key = input.dataset.imagePurpose;
+      if (!file) return;
+      input.disabled = true;
+      try {
+        const body = new FormData();
+        body.append('image', file);
+        body.append('purpose', key);
+        const response = await request('/api/admin/uploads', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': state.csrf, 'X-Wiki-Space': state.space }, body });
+        status(key).textContent = input.dataset.currentSrc = result(key).value = (await imageUploadResponse(response)).url;
+      } catch (error) { showError(root, error); }
+      finally { input.value = ''; input.disabled = false; input._txFileUploadSync?.(); }
+    };
   });
-  $('#siteLogoFile', root).addEventListener('tx-file-upload-clear', () => {
-    $('#siteLogoStatus', root).textContent = '';
-  });
-  $('#siteLogoFile', root).onchange = async (e) => {
-    const input = e.target;
-    const file = input.files[0];
-    if (!file) return;
-    input.disabled = true;
-    try {
-      const body = new FormData();
-      body.append('image', file);
-      body.append('alt', config.site.name);
-      body.append('purpose', 'logo');
-      const response = await request('/api/admin/uploads', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-Wiki-Space': state.space, 'X-CSRF-Token': state.csrf },
-        body,
-      });
-      const data = await imageUploadResponse(response);
-      $('#siteLogo', root).value = data.url;
-      input.dataset.currentSrc = data.url;
-      $('#siteLogoStatus', root).textContent = data.url;
-    } catch (error) {
-      showError($('#adminPanel'), error);
-    } finally {
-      input.disabled = false;
-      input.value = '';
-      input._txFileUploadSync?.();
-    }
-  };
+  const customColors = { primary: appearance.primary || '', secondary: appearance.secondary || '' };
+  $('#primaryColor', root).oninput = event => { customColors.primary = event.target.value; };
+  $('#secondaryColor', root).oninput = event => { customColors.secondary = event.target.value; };
+  addSettingsSaveButton(root);
+  $('#saveSettings', root).insertAdjacentHTML('beforebegin', `<button type="button" class="secondary-button" data-personalization-cancel>${t('Cancelar', 'Cancel')}</button>`);
+  $('[data-personalization-cancel]', root).onclick = () => personalizationTab(root);
   bindSettingsSave(root, () => ({
-    ...(can('settings.identity') ? {
-      name: $('#siteName', root).value,
-      logo: $('#siteLogo', root).value,
-      favicon: $('#faviconPath', root).value,
-      timeZone: $('#siteTimeZone', root).value,
-    } : {}),
-          ...(can('settings.seo') ? {
-            seo: {
-              description: $('#seoDescription', root).value,
-              indexable: $('#seoIndexable', root).checked,
-              socialTitle: $('#seoSocialTitle', root).value,
-              socialDescription: $('#seoSocialDescription', root).value,
-              socialImage: $('#seoSocialImage', root).value,
-              canonicalBase: $('#seoCanonical', root).value,
-            },
-          } : {}),
-    ...(can('settings.sidebar_label') ? { sidebarLabel: $('#sidebarLabelInput', root).value } : {}),
+    name: $('#siteName', root).value, favicon: result('favicon').value,
+    appearance: { logoLight: result('logo-light').value, logoDark: result('logo-dark').value,
+      defaultTheme: $('#defaultTheme', root).value, ...customColors, font: $('#bodyFont', root).value, codeFont: $('#codeFont', root).value },
   }));
+}
+
+const socialNetworks = ['Discord', 'GitHub', 'YouTube', 'Facebook', 'Instagram', 'X', 'LinkedIn', 'Mastodon', 'Bluesky', 'Reddit', 'Twitch', 'Telegram', 'TikTok', 'Threads', 'RSS'];
+function layoutTab(root) {
+  const site = state.config.site, layout = site.layout || {}, announcement = layout.announcement || {};
+  const canNavigate = canAny(['header_links.create_edit', 'header_links.delete']);
+  const canLayout = can('settings.sidebar_label');
+  const values = { links: structuredClone(layout.links || []), social: structuredClone(layout.social || []) };
+  root.innerHTML = `${canNavigate ? `<section class="admin-section admin-section-inline"><div><h2>${t('Navegación', 'Navigation')}</h2>
+  <p>${t('Organiza los enlaces y páginas de navegación.', 'Manage navigation links and pages.')}</p></div>
+  <div class="admin-update-toolbar"><span class="wiki-badge">${state.config.headerLinks?.length || 0}/${Number(state.config.headerLinkLimit) || 5}</span><a class="secondary-button" href="/admin/header-links">${t('Configurar', 'Configure')} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></div></section>` : ''}
+  ${can('settings.support') ? `<section class="admin-section admin-section-inline"><h2>${t('Bloque de soporte', 'Support Card')}</h2><div class="admin-update-toolbar"><a class="secondary-button" href="/admin/support-card">${t('Configurar bloque de soporte', 'Configure support card')} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></div></section>` : ''}
+  ${canLayout ? `<section class="admin-section"><h2>${t('Anuncios', 'Announcements')}</h2>
+    <label class="admin-switch-row"><input id="announcementEnabled" type="checkbox" role="switch" ${checked(announcement.enabled)}> ${t('Mostrar anuncio', 'Show announcement')}</label>
+    <div data-announcement-fields class="settings-group-grid">
+      <label><span class="admin-label">${t('Mensaje', 'Message')}</span><input id="announcementMessage" class="settings-input" maxlength="400" value="${esc(announcement.message || '')}"></label>
+      <label><span class="admin-label">${t('Enlace', 'Link')}</span><input id="announcementUrl" class="settings-input" type="url" value="${esc(announcement.url || '')}"></label>
+      <label><span class="admin-label">${t('Texto del enlace', 'Link text')}</span><input id="announcementLabel" class="settings-input" maxlength="80" value="${esc(announcement.label || '')}"></label>
+      <label><span class="admin-label">${t('Tipo', 'Style')}</span><select id="announcementStyle" class="settings-input">
+      ${[['info', t('Información', 'Info')], ['warning', t('Advertencia', 'Warning')], ['success', t('Éxito', 'Success')], ['error', 'Error']].map(([key,label]) => `<option value="${key}" ${announcement.style === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    </div></section>
+    <section class="admin-section"><h2>${t('Paginación', 'Pagination')}</h2><label class="admin-switch-row"><input id="layoutPagination" type="checkbox" role="switch" ${checked(layout.pagination !== false)}> ${t('Mostrar página anterior y siguiente', 'Show previous and next page')}</label></section>
+    <section class="admin-section"><h2>${t('Reacciones', 'Reactions')}</h2><label class="admin-switch-row"><input id="layoutReactions" type="checkbox" role="switch" ${checked(layout.reactions !== false)}> ${t('Mostrar reacciones', 'Show reactions')}</label></section>
+    <section class="admin-section" id="sidebarLabelSettings"><h2>${t('Pie de página', 'Footer')}</h2>
+      <label><span class="admin-label">${t('Contenido del pie de página', 'Footer content')}</span><input class="settings-input" id="sidebarLabelInput" maxlength="80" value="${esc(site.sidebarLabel || '')}"></label>
+      <h3>${t('Enlaces útiles', 'Useful links')}</h3><div data-layout-list="links"></div>
+      <button type="button" class="secondary-button" data-layout-add="links">${t('Añadir enlace', 'Add link')}</button></section>
+    <section class="admin-section"><h2>${t('Redes sociales', 'Social media')}</h2><div data-layout-list="social"></div>
+      <button type="button" class="secondary-button" data-layout-add="social">${t('Añadir red social', 'Add social network')}</button></section>` : ''}`;
+  if (!canLayout) return;
+  const announcementEnabled = $('#announcementEnabled', root);
+  const sync = () => { $('[data-announcement-fields]', root).hidden = !announcementEnabled.checked; };
+  announcementEnabled.onchange = sync;
+  sync();
+  for (const [key, limit] of [['links', 3], ['social', socialNetworks.length]]) {
+    const list = $('[data-layout-list="' + key + '"]', root), add = $('[data-layout-add="' + key + '"]', root);
+    const render = () => {
+      list.replaceChildren();
+      values[key].forEach((row, index) => {
+        const block = document.createElement('div');
+        block.className = 'admin-layout-row';
+        const urlLabel = t('URL', 'URL');
+        block.innerHTML = `<label><span class="admin-label">${urlLabel}</span><input class="settings-input" type="url" data-layout-url value="${esc(row.url)}"></label>`;
+        $('[data-layout-url]', block).oninput = event => { row.url = event.target.value; };
+        if (key === 'links') {
+          for (const code of state.config.languages) {
+            const label = document.createElement('label');
+            label.innerHTML = `<span class="admin-label">${esc(settingsLanguageName(code))}</span><input class="settings-input" maxlength="80" data-footer-locale="${esc(code)}" value="${esc(row.titles[code] || '')}">`;
+            $('input', label).oninput = event => { row.titles[code] = event.target.value; };
+            block.append(label);
+          }
+        } else {
+          const label = document.createElement('label');
+          label.innerHTML = `<span class="admin-label">${t('Red', 'Network')}</span><select class="settings-input">${socialNetworks.map(network => `<option ${network === row.network ? 'selected' : ''}>${network}</option>`).join('')}</select>`;
+          $('select', label).onchange = event => { row.network = event.target.value; };
+          block.append(label);
+        }
+        const actions = document.createElement('div');
+        actions.className = 'admin-update-toolbar admin-layout-actions';
+        const action = (label, handler, disabled = false) => {
+          const button = document.createElement('button');
+          button.type = 'button'; button.className = 'secondary-button'; button.textContent = label; button.disabled = disabled;
+          button.onclick = () => { handler(); render(); };
+          actions.append(button);
+        };
+        if (key === 'links') {
+          for (const [offset, label] of [[-1, t('Subir', 'Move up')], [1, t('Bajar', 'Move down')]]) {
+            const next = index + offset;
+            action(label, () => { [values[key][index], values[key][next]] = [values[key][next], values[key][index]]; }, next < 0 || next >= values[key].length);
+          }
+        }
+        action(t('Quitar', 'Remove'), () => values[key].splice(index, 1));
+        block.append(actions);
+        list.append(block);
+      });
+      add.disabled = values[key].length >= limit;
+    };
+    add.onclick = () => {
+      values[key].push(key === 'links' ? { url: '', titles: {} } :
+        { url: '', network: socialNetworks.find(network => !values.social.some(row => row.network === network)) || socialNetworks[0] });
+      render();
+    };
+    render();
+  }
+  addSettingsSaveButton(root);
+  bindSettingsSave(root, () => ({
+    sidebarLabel: $('#sidebarLabelInput', root).value,
+    layout: { ...values, pagination: $('#layoutPagination', root).checked, reactions: $('#layoutReactions', root).checked,
+      announcement: { enabled: announcementEnabled.checked, message: $('#announcementMessage', root).value,
+        url: $('#announcementUrl', root).value, label: $('#announcementLabel', root).value, style: $('#announcementStyle', root).value } },
+  }));
+}
+
+function discoveryTab(root, tab) {
+  const site = state.config.site;
+  if (tab === 'sitemap') {
+    root.innerHTML = `<section class="admin-section"><h2>Sitemap XML</h2><p>${t('Incluye espacios y páginas publicadas que pueden indexarse. Al desactivar la indexación o restringir el sitio, el sitemap deja de estar disponible.', 'Includes indexable spaces and published pages. Restricting the site or disabling indexing makes the sitemap unavailable.')}</p>
+    <div class="admin-update-toolbar"><a class="secondary-button" href="/sitemap.xml" target="_blank" rel="noopener">sitemap.xml <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+    <a class="secondary-button" href="/admin/seo">SEO</a></div></section>`;
+    return;
+  }
+  if (tab === 'robots') {
+    root.innerHTML = `<section class="admin-section"><h2>robots.txt</h2><p>${t('Controla el rastreo. Deja el campo vacío para usar las reglas automáticas.', 'Controls crawling. Leave blank to use the generated rules.')}</p>
+    <label><span class="admin-label">robots.txt</span><textarea class="settings-input" id="robotsContent" rows="12" maxlength="24000">${esc(site.robots || '')}</textarea></label>
+    <a class="secondary-button" href="/robots.txt" target="_blank" rel="noopener">robots.txt ↗</a></section>`;
+    addSettingsSaveButton(root);
+    bindSettingsSave(root, () => ({ robots: $('#robotsContent', root).value }));
+    return;
+  }
+  const analytics = site.analytics || {};
+  root.innerHTML = `<section class="admin-section"><h2>Google Analytics 4</h2>
+    <label class="admin-switch-row"><input id="analyticsEnabled" type="checkbox" role="switch" ${checked(analytics.enabled)}> ${t('Habilitar Google Analytics', 'Enable Google Analytics')}</label>
+    <label><span class="admin-label">${t('ID de medición', 'Measurement ID')}</span><input id="analyticsId" class="settings-input" maxlength="32" placeholder="G-XXXXXXXXXX" value="${esc(analytics.measurementId || '')}"></label>
+    <p>${t('Usa el ID del flujo de datos web de GA4. La medición requiere aceptar las cookies.', 'Use the GA4 web data stream ID. Measurement requires cookie consent.')}</p></section>`;
+  addSettingsSaveButton(root);
+  bindSettingsSave(root, () => ({ analytics: { enabled: $('#analyticsEnabled', root).checked, measurementId: $('#analyticsId', root).value } }));
 }
 function navigationTitle(item) {
   const titles = item.titles || {};
@@ -3198,7 +3660,7 @@ async function editLanguageTranslations(code) {
 }
 function spaceLogoStatusMarkup(url) {
   const value = String(url || '');
-  if (!/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(value))
+  if (!/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(value))
     return (
       '<small class="space-logo-status">' +
       esc(t('Icono si no hay imagen', 'Icon used when no image')) +
@@ -3219,7 +3681,7 @@ function setSpaceLogoStatus(row, url) {
   if (!status) return;
   const replacement = document.createElement('small');
   replacement.className = 'space-logo-status';
-  if (/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(url || '')) {
+  if (/^\/media\/(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})\.(png|jpg|gif|webp)$/.test(url || '')) {
     const image = document.createElement('img');
     image.className = 'space-logo-preview';
     image.src = url;
@@ -3343,6 +3805,7 @@ async function createUserTab(root) {
 
 async function usersTab(root) {
   const enabled = Boolean(state.config.registrationEnabled),
+    validation = state.config.registrationValidation,
     canList = canAny(['users.create', 'users.edit', 'users.delete', 'users.reset_password', 'users.role']);
   let users = [],
     roles = [];
@@ -3352,7 +3815,7 @@ async function usersTab(root) {
     roles = result.roles;
   }
   const registrationSection = can('users.registration')
-    ? `<section class="admin-section"><h2>${t('Registro de usuarios', 'User registration')}</h2><p>${t('Permite que las personas creen una cuenta desde la página de registro.', 'Allow people to create an account from the registration page.')}</p><label class="category-open-default"><input id="registrationEnabled" type="checkbox" role="switch" ${enabled ? 'checked' : ''}> ${t('Permitir registros públicos', 'Allow public registration')}</label><button class="primary-button" id="saveRegistration">${t('Guardar configuración', 'Save setting')}</button></section>`
+    ? `<section class="admin-section"><h2>${t('Registro de usuarios', 'User registration')}</h2><p>${t('Permite que las personas creen una cuenta desde la página de registro.', 'Allow people to create an account from the registration page.')}</p><label class="category-open-default"><input id="registrationEnabled" type="checkbox" role="switch" ${enabled ? 'checked' : ''}> ${t('Permitir registros públicos', 'Allow public registration')}</label><label class="category-open-default"><input id="requireRegistrationValidation" type="checkbox" role="switch" ${validation?.required ? 'checked' : ''} ${validation?.smtpAvailable ? '' : 'disabled'}> ${t('Requerir validación de cuenta', 'Require account validation')}</label><button class="primary-button" id="saveRegistration">${t('Guardar configuración', 'Save setting')}</button></section>`
     : '';
   const userRows = canList
     ? `<section class="admin-section"><div class="section-heading"><div><h2>${t('Usuarios registrados', 'Registered users')}</h2><p>${t('Administra roles y cuentas de usuarios.', 'Manage user roles and accounts.')}</p></div>${can('users.create') ? `<button type="button" class="primary-button" id="addRegisteredUser"><i class="fa-solid fa-plus" aria-hidden="true"></i> ${t('Agregar usuario', 'Add user')}</button>` : ''}</div>${
@@ -3390,9 +3853,10 @@ async function usersTab(root) {
       try {
         const result = await api('/api/admin/settings/registration', {
           method: 'PUT',
-          body: JSON.stringify({ enabled: $('#registrationEnabled', root).checked }),
+          body: JSON.stringify({ enabled: $('#registrationEnabled', root).checked, requireValidation: $('#requireRegistrationValidation', root).checked }),
         });
         state.config.registrationEnabled = result.registrationEnabled;
+        if (validation) validation.required = $('#requireRegistrationValidation', root).checked;
         await notify({
           icon: 'success',
           title: t('Configuración guardada', 'Settings saved'),
@@ -3546,54 +4010,6 @@ async function logsTab(root) {
   let currentPage = 1,
     totalPages = 1,
     searchTerm = '';
-  const actionNames = {
-    'pages.created': ['Se creó la página', 'Created page'],
-    'page.markdown.imported': ['Importó un archivo Markdown', 'Imported a Markdown file'],
-    'page.created': ['Se creó la página', 'Created page'],
-    'pages.updated': ['Se actualizó la página', 'Updated page'],
-    'pages.deleted': ['Se eliminó la página', 'Deleted page'],
-    'categories.created': ['Se creó la categoría', 'Created category'],
-    'categories.updated': ['Se actualizó la categoría', 'Updated category'],
-    'categories.deleted': ['Se eliminó la categoría', 'Deleted category'],
-    'spaces.created': ['Se creó el espacio', 'Created documentation space'],
-    'spaces.updated': ['Se actualizó el espacio', 'Updated documentation space'],
-    'spaces.deleted': ['Se eliminó el espacio', 'Deleted documentation space'],
-    'space.logo.updated': ['Se actualizó el logotipo del espacio', 'Updated documentation space logo'],
-    'site.settings.updated': ['Se actualizaron los ajustes generales', 'Updated general settings'],
-    'registration.updated': ['Se actualizaron los ajustes de registro', 'Updated registration settings'],
-    'languages.updated': ['Se actualizaron los idiomas', 'Updated languages'],
-    'roles.updated': ['Se actualizaron los roles', 'Updated roles'],
-    'user.created': ['Creó un usuario', 'Created a user'],
-    'user.updated': ['Se actualizó el usuario', 'Updated user'],
-    'user.role.updated': ['Se cambió el rol del usuario', 'Changed user role'],
-    'user.password.reset': ['Se solicitó un restablecimiento de contraseña', 'Requested a password reset'],
-    'user.deleted': ['Se eliminó el usuario', 'Deleted user'],
-    'smtp.message.updated': ['Editó un mensaje de correo', 'Edited an email message'],
-    'job.retried': ['Reintentó un trabajo', 'Retried a job'],
-    'smtp.updated': ['Se actualizó la configuración SMTP', 'Updated SMTP settings'],
-    'smtp.tested': ['Envió correo de prueba de SMTP', 'Sent an SMTP test email'],
-    'captcha.enabled': ['Activó la verificación CAPTCHA mediante', 'Enabled CAPTCHA verification with'],
-    'captcha.disabled': ['Desactivó la verificación CAPTCHA', 'Disabled CAPTCHA verification'],
-    'captcha.updated': ['Se actualizó la configuración CAPTCHA', 'Updated CAPTCHA settings'],
-    'proxy.updated': ['Se actualizó la configuración del proxy inverso', 'Updated reverse proxy settings'],
-    'backup.imported': ['Se importó una copia de seguridad', 'Imported a backup'],
-    'backup.created': ['Creó una copia de seguridad', 'Created a backup'],
-    'backup.schedule.updated': ['Se actualizó la programación de copias', 'Updated backup schedule'],
-    'backup.updated': ['Se actualizaron los ajustes de copias de seguridad', 'Updated backup settings'],
-    'theme.backup.created': ['Creó una copia de seguridad antes de instalar un tema', 'Created a backup before installing a theme'],
-    'theme.installed': ['Instaló un tema', 'Installed a theme'],
-    'theme.activated': ['Activó un tema', 'Activated a theme'],
-    'theme.settings.updated': ['Actualizó los ajustes de un tema', 'Updated theme settings'],
-    'theme.deleted': ['Eliminó un tema', 'Deleted a theme'],
-    'update.installed': ['Se instaló una actualización', 'Installed an update'],
-    'home.updated': ['Se cambió la página de inicio', 'Changed the home page'],
-    'navigation.updated': ['Se reordenó la navegación', 'Reordered navigation'],
-    'header-links.updated': ['Se actualizaron los enlaces del encabezado', 'Updated header links'],
-    'media.uploaded': ['Se subió un archivo', 'Uploaded a file'],
-    'admin.change': ['Se realizó un cambio administrativo', 'Completed an administrative change'],
-  };
-  actionNames['connection.updated'] = ['Configuró una conexión OAuth', 'Configured an OAuth connection'];
-  actionNames['connection.deleted'] = ['Eliminó una conexión OAuth', 'Deleted an OAuth connection'];
   const formatAction = (log) => {
     const label = actionNames[log.actionKey] || actionNames['admin.change'];
     if (log.actionKey === 'captcha.enabled')
@@ -3902,7 +4318,7 @@ function roleEditorRow(role, expanded = false) {
     logs: t('Consulta el historial de cambios administrativos.', 'Review administrative change history.'),
     themes: t('Instala, activa, configura y elimina temas de la wiki.', 'Install, activate, configure, and remove wiki themes.'),
   };
-  return `<article class="role-editor-card" data-role-key="${rowId}" data-system="${system}"><div class="role-line"><div class="role-line-identity"><span class="role-badge role-line-badge" style="--role-color:${esc(color)}">${name}</span>${system ? `<span class="role-system-lock"><i class="fa-solid fa-lock"></i> ${t('Rol del sistema', 'System role')}</span>` : ''}</div><div class="role-line-actions"><button type="button" class="secondary-button edit-role" aria-expanded="${expanded}"><i class="fa-solid fa-pen"></i> ${t('Editar', 'Edit')}</button>${system ? '' : `<button type="button" class="danger-button remove-role"><i class="fa-solid fa-trash"></i></button>`}</div></div><div class="role-edit-panel" ${expanded ? '' : 'hidden'}><div class="role-editor-fields"><label><span class="admin-label">${t('Nombre del rol', 'Role name')}</span><input class="settings-input" data-role-name maxlength="80" value="${esc(role.name || '')}"></label><label><span class="admin-label">${t('Color del badge', 'Badge color')}</span><input type="color" data-role-color value="${esc(color)}"></label><span class="role-badge role-preview" style="--role-color:${esc(color)}">${name}</span></div>${baseUser ? '' : `<label class="role-permission-all"><input type="checkbox" role="switch" data-permission-all ${permissions.length === rolePermissionKeys.length ? 'checked' : ''} ${system ? 'disabled' : ''}><strong>${t('Todos los permisos', 'All permissions')}</strong></label><label class="role-permission-admin-view"><input type="checkbox" role="switch" data-permission="admin.view" ${permissions.includes('admin.view') ? 'checked' : ''} ${system ? 'disabled' : ''}><span><strong>${t('Ver panel de administrador', 'View administrator panel')}</strong><small>${t('Mostrar el engranaje y permitir el acceso al panel.', 'Show the gear and allow access to the admin panel.')}</small></span></label>`}<div class="role-permissions">${ROLE_PERMISSION_GROUPS.filter(group => !baseUser || group[3].every(([permission]) => permission.startsWith('account.'))).map(
+  return `<article class="role-editor-card" data-role-key="${rowId}" data-system="${system}"><div class="role-line"><div class="role-line-identity"><span class="role-badge role-line-badge" style="--role-color:${esc(color)}">${name}</span>${system ? `<span class="role-system-lock"><i class="fa-solid fa-lock"></i> ${t('Rol del sistema', 'System role')}</span>` : ''}</div><div class="role-line-actions"><button type="button" class="secondary-button edit-role" aria-expanded="${expanded}"><i class="fa-solid fa-pen"></i> ${t('Editar', 'Edit')}</button>${system ? '' : `<button type="button" class="danger-button remove-role"><i class="fa-solid fa-trash"></i></button>`}</div></div><div class="role-edit-panel" ${expanded ? '' : 'hidden'}><div class="role-editor-fields"><label><span class="admin-label">${t('Nombre del rol', 'Role name')}</span><input class="settings-input" data-role-name maxlength="80" value="${esc(role.name || '')}"></label><label><span class="admin-label">${t('Color del badge', 'Badge color')}</span><input type="color" data-role-color value="${esc(color)}"></label><span class="role-badge role-preview" style="--role-color:${esc(color)}">${name}</span></div>${baseUser ? '' : `<label class="role-permission-all"><input type="checkbox" role="switch" data-permission-all ${permissions.length === rolePermissionKeys.length ? 'checked' : ''} ${system ? 'disabled' : ''}><strong>${t('Todos los permisos', 'All permissions')}</strong></label><label class="role-permission-admin-view"><input type="checkbox" role="switch" data-permission="site.view_private" ${permissions.includes('site.view_private') ? 'checked' : ''} ${system ? 'disabled' : ''}><strong>${t('Ignorar privatización', 'Bypass site privacy')}</strong></label><label class="role-permission-admin-view"><input type="checkbox" role="switch" data-permission="admin.view" ${permissions.includes('admin.view') ? 'checked' : ''} ${system ? 'disabled' : ''}><span><strong>${t('Ver panel de administrador', 'View administrator panel')}</strong><small>${t('Mostrar el engranaje y permitir el acceso al panel.', 'Show the gear and allow access to the admin panel.')}</small></span></label>`}<div class="role-permissions">${ROLE_PERMISSION_GROUPS.filter(group => !baseUser || group[3].every(([permission]) => permission.startsWith('account.'))).map(
     ([key, es, en, items]) => {
       const checked = items.every(([permission]) => permissions.includes(permission));
       return `<fieldset class="role-permission-group"><legend><label><input type="checkbox" role="switch" data-permission-group="${key}" ${checked ? 'checked' : ''} ${system && !baseUser ? 'disabled' : ''}> ${t(es, en)}</label></legend><p class="role-permission-description">${descriptions[key] || ''}</p>${items.map(([permission, labelEn, labelEs]) => `<label class="role-permission-item"><input type="checkbox" role="switch" data-permission="${permission}" ${permissions.includes(permission) ? 'checked' : ''} ${system && !baseUser ? 'disabled' : ''}><span>${t(labelEn, labelEs)}</span></label>`).join('')}</fieldset>`;
@@ -4230,7 +4646,12 @@ async function smtpTab(root) {
   $('#saveSmtp', root).onclick = async () => {
     try {
       if (enabled.checked && !proof) throw validationError(t('Primero envía el correo de prueba.', 'Send the test email first.'));
-      await api('/api/admin/smtp', { method: 'PUT', body: JSON.stringify(enabled.checked ? { ...getValues(), proof } : { enabled: false }) });
+      const saved = await api('/api/admin/smtp', { method: 'PUT', body: JSON.stringify(enabled.checked ? { ...getValues(), proof } : { enabled: false }) });
+      const validation = state.config.registrationValidation;
+      if (validation) {
+        validation.smtpAvailable = enabled.checked && saved.smtp?.configured === true;
+        if (!validation.smtpAvailable) validation.required = false;
+      }
       proof = '';
       await notify({
         icon: 'success',
@@ -6153,9 +6574,11 @@ function updateBrand() {
   if (socialTitle) socialTitle.content = state.config.site.seo?.socialTitle || pageTitle;
   if (favicon) {
     favicon.href = state.config.site.favicon || '/assets/favicon.svg';
-    favicon.type = favicon.href.startsWith('/media/') ? 'image/webp' : 'image/svg+xml';
+    favicon.type = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[favicon.href.split('.').at(-1)] || 'image/svg+xml';
   }
   renderFooterCopyright();
+  const sidebarBrand = $('.admin-brand');
+  if (sidebarBrand) sidebarBrand.innerHTML = adminBrandMarkup();
   $('#footerContent').textContent = String(state.config.site.sidebarLabel || t('Documentación', 'Documentation'));
   $('#brand .brand-name').textContent = state.config.site.name;
   $('#mobileDocsBrand .mobile-docs-name').textContent = state.config.site.name;
@@ -6245,7 +6668,11 @@ async function boot() {
       state.translations = translations;
       renderCookieNotice();
     } else await loadTranslations(state.lang);
-    if (localStorage.getItem('wiki-theme') === 'light') document.body.classList.add('light');
+    if ((localStorage.getItem('wiki-theme') || state.config.site.appearance?.defaultTheme) === 'light') {
+      document.body.classList.add('light');
+      document.documentElement.classList.add('theme-light');
+      document.documentElement.dataset.theme = 'light';
+    }
     state.space = route().space;
     renderSpaces();
     await render(me);
@@ -6278,6 +6705,8 @@ async function boot() {
   }
 }
 document.addEventListener('click', (event) => {
+  const sidebarAccount = $('#adminSidebarProfile details[open]');
+  if (sidebarAccount && !sidebarAccount.contains(event.target)) sidebarAccount.open = false;
   if (!event.target.closest('.top-user-menu-wrap')) {
     $('#userMenu').classList.remove('open');
     $('#accountLink').setAttribute('aria-expanded', 'false');
@@ -6305,15 +6734,11 @@ $('#languageButton').onclick = () => {
   $('#languageButton').setAttribute('aria-expanded', String(open));
 };
 document.addEventListener('click', (event) => {
-  if (!event.target.closest('.language-control')) {
-    $('#languageMenu').classList.remove('open');
-    $('#languageButton').setAttribute('aria-expanded', 'false');
-  }
+  if (!event.target.closest('.language-control')) closeLanguageMenu();
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && $('#languageMenu').classList.contains('open')) {
-    $('#languageMenu').classList.remove('open');
-    $('#languageButton').setAttribute('aria-expanded', 'false');
+    closeLanguageMenu();
     $('#languageButton').focus();
   }
 });
@@ -6325,6 +6750,8 @@ function toggleSiteTheme() {
   const theme = light ? 'light' : 'dark';
   document.documentElement.dataset.theme = theme;
   localStorage.setItem('wiki-theme', theme);
+  const sidebarBrand = $('.admin-brand');
+  if (sidebarBrand) sidebarBrand.innerHTML = adminBrandMarkup();
   syncBrowserThemeColor();
   syncThemeControlLabels();
 }
@@ -6411,7 +6838,7 @@ window.addEventListener('beforeunload', (e) => {
 });
 
 function userAvatarMarkup(avatar, username = '') {
-  const valid = /^\/media\/(?:(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo|favicon|seo_image)|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})|[a-f0-9-]{36})\.(?:png|jpg|gif|webp)$/.test(avatar || '');
+  const valid = /^\/media\/(?:(?:[A-Za-z0-9_-]{16,96}|avatar_[1-9]\d{0,14}|site-(?:logo(?:-light|-dark)?|favicon|seo_image)(?:_[a-f0-9]{12})?|(?:category|space)-[a-z0-9][a-z0-9_-]{0,120})|[a-f0-9-]{36})\.(?:png|jpg|gif|webp)$/.test(avatar || '');
   return valid ? '<img class="account-avatar" src="' + esc(avatar) + '" width="30" height="30" alt="">' : '<span class="account-initials" aria-hidden="true">' + esc(String(username).slice(0,2).toUpperCase()) + '</span>';
 }
 function renderPublicSidebar() {

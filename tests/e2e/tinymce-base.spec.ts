@@ -30,7 +30,7 @@ for (const width of [390,1440]) for (const theme of ['light','dark']) test(`inte
   await page.goto(origin+'/admin/pages/edit/1?space=main');
   await expect(page.locator('#savePage'),JSON.stringify(errors)).toBeEnabled();
   await expect(page.locator('.wiki-live-split')).toBeVisible();
-  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('.topbar')).toBeHidden();
   await expect(page.locator('.editor-toolbar')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Bold',exact:true})).toBeVisible();
   const editor = () => page.evaluate(()=>(window as any).tinymce.get('editContent').id);
@@ -70,7 +70,7 @@ test('readers do not receive editing tabs or load the TinyMCE runtime', async ({
 test('admin editor URLs keep the administration shell',async({page})=>{
   await page.goto(origin+'/admin/pages/edit/1?space=main');
   await expect(page.locator('#savePage')).toBeEnabled();await expect(page).toHaveURL(origin+'/admin/pages/edit/1?space=main');
-  await expect(page.locator('#adminNavigation')).toBeVisible();await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('#adminNavigation')).toBeVisible();await expect(page.locator('.topbar')).toBeHidden();
 });
 test('new pages remain editable in an empty wiki and unpublished pages use authorized data',async({page})=>{
   await page.route('**/api/admin/pages',route=>route.fulfill({json:{pages:[],categories:[]}}));
@@ -87,8 +87,8 @@ for(const width of [390,1440])test(`toolbar stays pinned without drag controls a
   await page.evaluate(()=>(window as any).tinymce.get('editContent').setContent('<h2>Guide</h2>'+'<p>Documentation text.</p>'.repeat(150)));
   await page.locator('#readingLayout').evaluate(element=>(element.scrollHeight>element.clientHeight?element:window).scrollTo({top:1200,behavior:'instant'}));
   const toolbar=page.locator('.wiki-tinymce-toolbar');await expect(toolbar).toHaveClass(/is-floating/);
-  const navbar=await page.locator('.topbar').boundingBox(), initial=await toolbar.boundingBox();
-  expect(initial!.y).toBeGreaterThanOrEqual(navbar!.y+navbar!.height);
+  const initial=await toolbar.boundingBox();
+  expect(initial!.y).toBeGreaterThanOrEqual(0);
   expect(initial!.x).toBeGreaterThanOrEqual(width>940?(await page.locator('#sidebar').boundingBox())!.width:0);
   await expect(page.locator('.wiki-toolbar-handle,.wiki-toolbar-reset')).toHaveCount(0);
   await page.locator('#readingLayout').evaluate(element=>(element.scrollHeight>element.clientHeight?element:window).scrollTo({top:1600,behavior:'instant'}));
@@ -97,7 +97,7 @@ for(const width of [390,1440])test(`toolbar stays pinned without drag controls a
   await clickEditorTool(page,"Fullscreen");
   await expect(page.locator('html > body')).toHaveClass(/wiki-editor-fullscreen/);
   await page.keyboard.press('Escape');await expect(page.locator('html > body')).not.toHaveClass(/wiki-editor-fullscreen/);
-  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('.topbar')).toBeHidden();
 });
 for (const width of [320, 390]) for (const theme of ['light', 'dark']) test(`TinyMCE chrome is themed and fits ${width}px ${theme}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });

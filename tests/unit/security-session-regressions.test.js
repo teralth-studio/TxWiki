@@ -60,7 +60,7 @@ test('MySQL revocation retains its store schema and exact user filtering', async
 });
 
 test('a late save cannot restore authentication after password reset; legacy sessions fail closed', async () => {
-  const start = source.indexOf("app.use('/api', async (req, res, next) => {\n  if (!req.session.user) return next();");
+  const start = source.indexOf("app.use('/', async (req, res, next) => {\n  if (!req.session.user) return next();");
   const end = source.indexOf('\nconst mustRotate', start);
   assert.ok(start >= 0 && end > start);
   let guard;

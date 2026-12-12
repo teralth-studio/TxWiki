@@ -35,6 +35,34 @@ function response() {
     json(value) { this.body = value; return this; },
   };
 }
+test('public registration verifies immediately when email validation is disabled', async () => {
+  const statements = [];
+  let committed = false;
+  const connection = {
+    async beginTransaction() {},
+    async execute(sql) { statements.push(sql); },
+    async commit() { committed = true; },
+    async rollback() {},
+    release() {},
+  };
+  const register = route('/api/auth/register', '/api/auth/resend-verification', {
+    query: async sql => sql.includes('registration_enabled') ? [{ setting_value: true }] : [],
+    json: value => value,
+    verifyCaptcha: async () => true,
+    registrationValidation: async () => false,
+    bcrypt: { hash: async () => 'hashed-password' },
+    pool: { getConnection: async () => connection },
+    enqueueMail: async () => assert.fail('Registration must not enqueue a verification message'),
+    Buffer,
+  });
+  const res = response();
+  await register({ body: { email: 'reader@example.test', username: 'reader', password: 'Valid123!' } }, res, error => { throw error; });
+  assert.equal(res.code, 201);
+  assert.equal(committed, true);
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /password_hash,verified_at/);
+});
+
 test('password recovery uses only the submitted email and queues a single-use link', async () => {
   const sql = [], mails = [], invalidations = [];
   let matched = true, committed = false, lookup;
@@ -52,6 +80,8 @@ test('password recovery uses only the submitted email and queues a single-use li
   const handler = route('/api/auth/forgot', '/api/auth/reset', {
     verifyCaptcha: async () => true,
     mailer: {},
+    getMailer: () => ({}),
+    registrationValidation: async () => true,
     query: async (statement, params) => {
       lookup = { statement, params };
       return matched ? [{ id: 8, email: 'account@example.test', username: 'test' }] : [];
@@ -188,6 +218,8 @@ test('verification resend requires a pending session and queues a fresh token tr
   const handler = route('/api/auth/resend-verification', '/api/auth/login', {
     verifyCaptcha: async () => { captchaCalls++; return true; },
     mailer: {},
+    getMailer: () => ({}),
+    registrationValidation: async () => true,
     pool: { getConnection: async () => conn },
     token: () => 'verification-token',
     hash: value => `hash:${value}`,
@@ -229,6 +261,8 @@ test('registration commits account, verification token and mail before creating 
     query: async statement => statement.includes('registration_enabled') ? [{ setting_value: true }] : [],
     json: value => value,
     mailer: {},
+    getMailer: () => ({}),
+    registrationValidation: async () => true,
     bcrypt: { hash: async () => 'password-hash' },
     pool: { getConnection: async () => conn },
     token: () => 'random-token',
@@ -344,7 +378,9 @@ test('administrator password recovery queues an English subject', async () => {
   vm.runInNewContext(source.slice(start, end), {
     app: { post: (...args) => { handler = args.at(-1); } },
     auth() {}, adminRecoveryLimiter() {}, requirePermission: () => () => {},
-    mailer: {}, query: async () => [[{ id: 8, email: 'person@example.test', username: 'Alice', is_primary_admin: false }]],
+    mailer: {},
+    getMailer: () => ({}),
+    registrationValidation: async () => true, query: async () => [[{ id: 8, email: 'person@example.test', username: 'Alice', is_primary_admin: false }]],
     generateTemporaryPassword: () => 'temporary', bcrypt: { hash: async () => 'hash' },
     pool: { getConnection: async () => conn },
     enqueueMail: async (...args) => mails.push(args), emailTemplate: name => name,

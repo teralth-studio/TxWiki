@@ -95,6 +95,45 @@ await page.setViewportSize({width,height:900});await page.addInitScript(theme=>l
 });
 }
 
+for (const theme of ['dark', 'light']) {
+  test(`code blocks are legible in the ${theme} page editor`, async ({ page }) => {
+    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await page.goto(origin + '/admin/pages');
+    await page.locator('.edit-page').click();
+    await expect(page.locator('#savePage')).toBeEnabled();
+    await page.evaluate(() => {
+      window.tinymce.get('editContent').setContent(
+        '<pre><code>mc.example.org</code></pre><pre class="language-javascript">const port = 25565;</pre>',
+      );
+    });
+    const blocks = page.locator('#editContent pre');
+    await expect(blocks).toHaveText(['mc.example.org', 'const port = 25565;']);
+    const contrast = await blocks.evaluateAll(blocks => blocks.flatMap(block => {
+      const textNodes = [block.querySelector('code') || block, ...block.querySelectorAll('.token')];
+      const luminance = value => {
+        const [r, g, b] = value.match(/[0-9.]+/g).map(channel => {
+          const srgb = Number(channel) / 255;
+          return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const surface = luminance(getComputedStyle(block).backgroundColor);
+      return textNodes.map(node => {
+        const style = getComputedStyle(node);
+        const text = luminance(style.color);
+        return {
+          ratio: (Math.max(text, surface) + 0.05) / (Math.min(text, surface) + 0.05),
+          shadow: style.textShadow,
+        };
+      });
+    }));
+    for (const { shadow, ratio } of contrast) {
+      expect(shadow).toBe('none');
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}
+
 for (const tool of ['special-chars', 'text-color', 'highlight', 'image']) {
   test(`editor ${tool} dialog binds controls on its first opening`, async ({ page }) => {
 const errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();if(tool==='image'||tool==='special-chars'){const name=tool==='image'?'Insert/edit image':'Special character';await clickEditorTool(page,name);const dialog=page.locator('.tox-dialog');await expect(dialog).toBeVisible();if(tool==='image')await expect(dialog.getByRole('tab',{name:'Upload',exact:true})).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);await clickEditorTool(page,name);await expect(dialog).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();}else{const property=tool==='text-color'?'forecolor':'hilitecolor';await page.evaluate(property=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('p'),true);editor.execCommand(property==='forecolor'?'ForeColor':'HiliteColor',false,'#bb4455');},property);expect(await page.locator('#editContent').innerHTML()).toContain('#bb4455');}expect(errors).toEqual([]);
@@ -301,7 +340,7 @@ test('saved site images are previewed and Delete clears the logo or restores the
   const uploadedLogoUrl = '/media/2222222222222222.webp';
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
   let config = {
-    site: { name: 'Teralth Wiki', logo: logoUrl },
+    site: { name: 'Teralth Wiki', appearance: { logoLight: logoUrl, logoDark: logoUrl } },
     spaces: [{ slug: 'main', name: 'Documentation' }],
     languages: ['en'], captcha: { enabled: false },
   };
@@ -318,7 +357,7 @@ test('saved site images are previewed and Delete clears the logo or restores the
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto(`${origin}/admin/pages`);
-  await page.locator('#adminNavigation [data-tab="settings"]').click();
+  await page.locator('#adminNavigation [data-tab="personalization"]').click();
 
   const logo = page.locator('#siteLogoFile');
   const favicon = page.locator('#faviconFile');
@@ -345,23 +384,23 @@ test('saved site images are previewed and Delete clears the logo or restores the
   await expect(logoControl.getByRole('button', { name: 'Delete photo' })).toBeEnabled();
   expect(await logoControl.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await page.locator('#saveSettings').click();
-  await expect.poll(() => submitted?.logo).toBe(uploadedLogoUrl);
+  await expect.poll(() => submitted?.appearance?.logoLight).toBe(uploadedLogoUrl);
   await page.reload();
-  await page.locator('#adminNavigation [data-tab="settings"]').click();
+  await page.locator('#adminNavigation [data-tab="personalization"]').click();
   await expect(logoControl.locator('img')).toHaveAttribute('src', uploadedLogoUrl);
   await expect(logoControl.locator('img')).toBeVisible();
   expect(await logoControl.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await expect(logoControl.getByRole('button', { name: 'Delete photo' })).toBeEnabled();
 
   await logoControl.getByRole('button', { name: 'Delete photo' }).click();
-  await expect(page.locator('#siteLogo')).toHaveValue('');
+  await expect(page.locator('#appearance-image-logo-light')).toHaveValue('');
   await expect(logoControl.locator('img')).toBeHidden();
   await faviconControl.getByRole('button', { name: 'Delete photo' }).click();
-  await expect(page.locator('#faviconPath')).toHaveValue('/assets/favicon.svg');
+  await expect(page.locator('#appearance-image-favicon')).toHaveValue('/assets/favicon.svg');
   await expect(faviconControl.locator('img')).toHaveAttribute('src', '/assets/favicon.svg');
 
   await page.locator('#saveSettings').click();
-  await expect.poll(() => submitted?.logo).toBe('');
+  await expect.poll(() => submitted?.appearance?.logoLight).toBe('');
   await expect.poll(() => submitted?.favicon).toBe('/assets/favicon.svg');
 });
 
@@ -536,23 +575,214 @@ test('password recovery, email verification and two-factor screens use the authe
   }
 });
 
-test('admin home opens the Dashboard with grouped navigation and site overview', async ({ page }) => {
+test('layout applies announcements, reactions and multilingual footer links to the wiki', async ({ page }) => {
+  const config = {
+    site: { name: 'Teralth Wiki' }, spaces: [{ slug: 'main', name: 'Documentation' }],
+    languages: ['en', 'es'], headerLinks: [],
+  };
+  await page.route('**/api/config', route => route.fulfill({ json: config }));
+  await page.route('**/api/admin/settings', route => {
+    config.site = { ...config.site, ...route.request().postDataJSON() };
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.goto(origin + '/admin/layout');
+  await page.locator('#announcementEnabled').check();
+  await page.locator('#announcementMessage').fill('Release available');
+  await page.locator('#announcementStyle').selectOption('success');
+  await page.locator('#layoutReactions').uncheck();
+  await page.locator('#layoutPagination').uncheck();
+  await page.getByRole('button', { name: 'Add link', exact: true }).click();
+  const link = page.locator('[data-layout-list="links"]');
+  await link.getByLabel('URL').fill('https://example.test/docs');
+  await link.getByLabel('English').fill('Read the docs');
+  await link.locator('[data-footer-locale="es"]').fill('Leer la documentación');
+  const social = page.locator('[data-layout-list="social"] .admin-layout-row');
+  for (const [network, url] of [['X', 'https://x.com/example'], ['RSS', 'https://example.test/feed.xml']]) {
+    await page.getByRole('button', { name: 'Add social network' }).click();
+    await social.last().getByLabel('Network').selectOption(network);
+    await social.last().getByLabel('URL').fill(url);
+  }
+  await page.locator('#saveSettings').click();
+  await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+  await page.goto(origin + '/home');
+  const announcement = page.locator('.tx-announcement');
+  await expect(announcement).toContainText('Release available');
+  const footer = page.locator('footer');
+  const docs = footer.getByRole('link', { name: 'Read the docs' });
+  await expect(docs).toHaveAttribute('href', 'https://example.test/docs');
+  for (const [network, iconClass, url] of [['X', 'fa-x-twitter', 'https://x.com/example'], ['RSS', 'fa-rss', 'https://example.test/feed.xml']]) {
+    const socialLink = page.locator('footer').getByRole('link', { name: network, exact: true });
+    await expect(socialLink).toHaveText('');
+    await expect(socialLink).toHaveAttribute('href', url);
+    await expect(socialLink.locator('svg')).toHaveCount(0);
+    const icon = socialLink.locator('i.' + iconClass);
+    await expect.poll(() => icon.evaluate(node => getComputedStyle(node, '::before').content)).not.toBe('none');
+    await expect(icon).toBeVisible();
+  }
+  await expect(page.getByText('Was this page helpful?')).toHaveCount(0);
+  await announcement.getByRole('button', { name: 'Dismiss announcement' }).click();
+  await page.reload();
+  await expect(docs).toBeVisible();
+  await expect(announcement).toHaveCount(0);
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 820 });
+    const copyright = await footer.getByText(/©/).boundingBox();
+    const usefulLink = await docs.boundingBox();
+    expect(usefulLink.x).toBeGreaterThanOrEqual(copyright.x + copyright.width);
+    expect(Math.abs(usefulLink.y - copyright.y)).toBeLessThan(8);
+  }
+});
+
+test('informational announcements use a soft tint of the primary color', async ({ page }) => {
+  await page.route('**/api/config', route => route.fulfill({ json: {
+    site: { name: 'TxWiki', layout: { announcement: {
+      enabled: true, style: 'info', message: 'Release available', url: 'https://example.test/docs', label: 'Read more',
+    } } },
+    spaces: [{ slug: 'main', name: 'Documentation' }], languages: ['en'],
+  } }));
+  await page.goto(origin + '/home');
+  const announcement = page.locator('.tx-announcement[data-style="info"]');
+  await expect(announcement).toBeVisible();
+  const readPalette = () => announcement.evaluate(element => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d');
+    const pixel = color => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3);
+    };
+    const luminance = color => pixel(color).map(channel => {
+      const value = channel / 255;
+      return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+    }).reduce((total, value, index) => total + value * [.2126, .7152, .0722][index], 0);
+    const banner = getComputedStyle(element);
+    const background = banner.backgroundColor;
+    const ink = banner.color;
+    const backgroundLuminance = luminance(background);
+    const inkLuminance = luminance(ink);
+    const probe = document.createElement('div');
+    probe.className = 'tx-announcement';
+    element.after(probe);
+    const differences = ['warning', 'success', 'error'].map(style => {
+      probe.dataset.style = style;
+      return Math.abs(backgroundLuminance - luminance(getComputedStyle(probe).backgroundColor));
+    });
+    probe.remove();
+    return {
+      greatestDifference: Math.max(...differences),
+      contrast: (Math.max(backgroundLuminance, inkLuminance) + .05) /
+        (Math.min(backgroundLuminance, inkLuminance) + .05),
+      linkMatches: getComputedStyle(element.querySelector('a')).color === ink,
+      background: pixel(background),
+      ink: pixel(ink),
+    };
+  });
+  for (const isDark of [false, true]) {
+    if (await page.locator('html').evaluate(html => html.classList.contains('dark')) !== isDark)
+      await page.getByRole('button', { name: /Switch to .* theme/ }).click();
+    const standard = await readPalette();
+    expect(standard.greatestDifference).toBeLessThan(.05);
+    expect(standard.contrast).toBeGreaterThanOrEqual(4.5);
+    expect(standard.linkMatches).toBe(true);
+  }
+  await page.locator('html').evaluate(html => html.style.setProperty('--primary', '#7035a8'));
+  const custom = await readPalette();
+  expect(custom.greatestDifference).toBeLessThan(.05);
+  expect(custom.contrast).toBeGreaterThanOrEqual(4.5);
+  expect(custom.background[2]).toBeGreaterThan(custom.background[1]);
+  expect(custom.ink[2]).toBeGreaterThan(custom.ink[1]);
+});
+
+test('Google Analytics loads only after consent on a public article', async ({ page }) => {
+  const tag = 'G-TEST1234';
+  await page.route('**/api/config', route => route.fulfill({ json: {
+    site: { name: 'TxWiki', analytics: { enabled: true, measurementId: tag } }, spaces: [{ slug: 'main', name: 'Main' }], languages: ['en'],
+  } }));
+  let loads = 0;
+  await page.route('https://www.googletagmanager.com/gtag/js?*', route => {
+    loads++;
+    return route.fulfill({ contentType: 'application/javascript', body: '' });
+  });
+  await page.goto(origin + '/home');
+  const notice = page.getByRole('region', { name: 'Cookie notice' });
+  await expect(notice).toBeVisible();
+  expect(loads).toBe(0);
+  await notice.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect.poll(() => loads).toBe(1);
+  const events = await page.evaluate(() => window.dataLayer.map(event => Array.from(event)));
+  expect(events).toContainEqual(['config', tag, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false }]);
+  expect(events.find(event => event[1] === 'page_view')[2].page_location).toBe(origin + '/home');
+});
+
+test('statistics refreshes period totals and sorts workspace results', async ({ page }) => {
+  await page.route('**/api/admin/statistics?days=*', route => {
+    const days = Number(new URL(route.request().url()).searchParams.get('days'));
+    return route.fulfill({ json: {
+      totals: { visitors: days, users: 10, pages: 5, published: 4, reactions: 3, views: 80, searches: 9, growth: 20, newUsers: 2, activeUsers: 5 },
+      history: [{ day: '2026-12-11', visitors: days, views: 80, users: 10, publications: 1 }],
+      moods: { happy: 2, sad: 1 }, pages: [{ id: 1, title: 'Guide', total: 20 }], best: [], worst: [],
+      searches: [{ term: 'guide', total: 9, empty: 2 }],
+      workspaces: [{ name: 'Main', pages: 3, published: 2, views: 70 }, { name: 'Alpha', pages: 2, published: 2, views: 10 }],
+    } });
+  });
+  await page.goto(origin + '/admin/statistics');
+  await expect(page.locator('.tx-stat-summary dd').first()).toHaveText('30');
+  await page.getByRole('combobox', { name: 'Period' }).selectOption('7');
+  await expect(page.locator('.tx-stat-summary dd').first()).toHaveText('7');
+  await expect(page.locator('[data-workspaces] tr').first()).toContainText('Alpha');
+  await page.getByRole('button', { name: 'Views' }).click();
+  await expect(page.locator('[data-workspaces] tr').first()).toContainText('Main');
+  await expect(page.getByRole('heading', { name: 'Searches Without Results' })).toBeVisible();
+  const search = page.getByRole('region', { name: 'Search Analytics' });
+  const total = search.getByRole('heading', { name: 'Total Searches' }).locator('..');
+  const popular = search.getByRole('heading', { name: 'Popular Searches' }).locator('..');
+  const empty = search.getByRole('heading', { name: 'Searches Without Results' }).locator('..');
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    const totalBox = await total.boundingBox();
+    const popularBox = await popular.boundingBox();
+    const emptyBox = await empty.boundingBox();
+    expect(popularBox.y - totalBox.y - totalBox.height).toBeGreaterThanOrEqual(12);
+    if (width === 320) expect(emptyBox.y - popularBox.y - popularBox.height).toBeGreaterThanOrEqual(12);
+    else expect(emptyBox.x - popularBox.x - popularBox.width).toBeGreaterThanOrEqual(12);
+  }
+});
+
+test('Overview retries failed loads and preserves the cards on refresh failure', async ({ page }) => {
+  let revision = 0;
+  await page.route('**/api/admin/dashboard*', route => {
+    revision++;
+    if (revision !== 2) return route.fulfill({ status: 500, json: { error: 'Dashboard unavailable' } });
+    return route.fulfill({ json: { visibility: 'unknown', totals: { visitors: null, users: 3, pages: 2 } } });
+  });
+  await page.goto(origin + '/admin');
+  await expect(page.locator('#adminContent [role="alert"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: 'General Statistics' })).toBeVisible();
+  await expect(page.locator('.tx-overview-bars strong').first()).toHaveText('—');
+  const refresh = page.getByRole('button', { name: 'Refresh status' });
+  await refresh.click();
+  await expect(page.locator('.Toastify__toast')).toBeVisible();
+  await expect(refresh).toBeEnabled();
+  await expect(page.getByRole('heading', { name: 'General Statistics' })).toBeVisible();
+});
+
+test('admin home opens Overview with grouped navigation and site overview', async ({ page }) => {
   await page.goto(`${origin}/admin`);
   await expect(page.locator('link[href*="/authentication"]')).toHaveCount(0);
-  await expect(page.locator('#adminPanel h1')).toHaveText('Dashboard');
+  await expect(page.locator('#adminPanel h1')).toHaveText('Overview');
   await expect(page.locator('#footerCopyright')).toHaveText(/^© \d{4} Teralth Wiki$/);
   await expect(page.locator('.admin-brand')).toContainText('Teralth Wiki');
   await expect(page.locator('.admin-brand')).toBeVisible();
   expect((await page.locator('.admin-brand').boundingBox()).y).toBeLessThan(45);
   await expect(page.locator('#adminNavigation .admin-nav-group')).toHaveCount(6);
   await expect(page.locator('#adminNavigation [data-tab="dashboard"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('#adminTopbarContext')).toBeVisible();
-  await expect(page.locator('#adminViewWiki')).toHaveAttribute('target', '_blank');
-  await expect(page.locator('#breadcrumbs')).toContainText('Administration');
-  await expect(page.locator('.dashboard-metric')).toHaveCount(3);
-  await expect(page.locator('.dashboard-chart-panel')).toContainText('Site activity');
-  await expect(page.locator('.dashboard-chart-legend')).toBeVisible();
-  await expect(page.locator('.dashboard-reaction-total')).toHaveCount(0);
+  await expect(page.locator('.topbar')).toBeHidden();
+  await expect(page.locator('#sidebar').getByRole('link', { name: 'View Wiki' })).toHaveAttribute('href', '/');
+  await expect(page.locator('.tx-overview-bars > div')).toHaveCount(6);
+  await expect(page.getByRole('heading', { name: 'General Statistics' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'System Health' })).toBeVisible();
   await expect(page.locator('#dashboardUpdateStatus')).toContainText('unavailable for this role');
 });
 
@@ -630,7 +860,7 @@ for (const width of [1440, 390]) {
     await page.goto(`${origin}/admin/pages`);
     await expect(page.locator('#pageRows .edit-page')).toBeVisible();
     if (width < 680) await page.locator('#openSidebar').click();
-    await expect(page.locator('#adminNavigation [data-tab]')).toHaveCount(20);
+    await expect(page.locator('#adminNavigation [data-tab]')).toHaveCount(25);
     await expect(page.locator('#adminNavigation [data-tab="jobs"]')).toBeVisible();
     await expect(page.locator('#spacePicker')).toBeHidden();
     await expect(page.locator('#searchInput')).toBeHidden();
@@ -736,7 +966,7 @@ test('administration navigation respects permissions', async ({ page }) => {
       json: { user: { username: 'Editor', permissions: ['admin.view', 'pages.create_edit'] }, csrfToken: 'test' },
     }));
     await page.goto(`${origin}/admin/pages`);
-    await expect(page.locator('#adminNavigation [data-tab]')).toHaveCount(2);
+    await expect(page.locator('#adminNavigation [data-tab]')).toHaveCount(3);
     await expect(page.locator('#adminNavigation [data-tab="dashboard"]')).toBeVisible();
     await expect(page.locator('#adminNavigation [data-tab="pages"]')).toBeVisible();
     await expect(page.locator('#adminNavigation [data-tab="jobs"]')).toHaveCount(0);
@@ -744,33 +974,118 @@ test('administration navigation respects permissions', async ({ page }) => {
 });
 
 test('general settings and languages retain their existing controls', async ({ page }) => {
-    await page.goto(`${origin}/admin/pages`);
-    await page.locator('#adminNavigation [data-tab="settings"]').click({ timeout: 5000 });
-    await expect(page.locator('#siteName')).toBeVisible();
-    await expect(page.locator('#saveSettings')).toBeVisible();
-    await page.locator('#adminNavigation [data-tab="languages"]').click({ timeout: 5000 });
-    await expect(page.locator('#addLanguage')).toBeVisible();
-    await expect(page.locator('#saveLanguages')).toBeVisible();
-});
-
-test('administration header stays inside the right column and scrolls with settings', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 700 });
+  await page.route('**/api/admin/site-access', route => route.fulfill({ json: { mode: 'public' } }));
   await page.goto(`${origin}/admin/pages`);
   await page.locator('#adminNavigation [data-tab="settings"]').click();
-  await expect(page.locator('#siteName')).toBeVisible();
-  const header = page.locator('.topbar');
-  const headerBox = await header.boundingBox();
-  const sidebarBox = await page.locator('#sidebar').boundingBox();
-  expect(headerBox.x).toBeGreaterThanOrEqual(sidebarBox.x + sidebarBox.width);
-  await expect(header).toHaveCSS('position', 'relative');
-  await expect(header).toHaveCSS('border-radius', '0px');
-  const readingArea = page.locator('.reading-layout');
-  await readingArea.evaluate(element => { element.scrollTop = 500; });
-  await expect.poll(() => readingArea.evaluate(element => element.scrollTop)).toBeGreaterThan(300);
-  expect((await header.boundingBox()).y).toBeLessThan(headerBox.y - 300);
-  await readingArea.evaluate(element => { element.scrollTop = 0; });
-  await page.locator('#accountLink').click();
-  await expect(page.locator('#userMenu')).toBeVisible();
+  await expect(page.locator('#siteTimeZone')).toBeVisible();
+  await expect(page.locator('[data-visibility]')).toBeEnabled();
+  await expect(page.locator('#saveSettings')).toBeVisible();
+  await expect(page.locator('.admin-section').filter({ has: page.locator('#siteTimeZone') }).locator('#saveSettings')).toBeVisible();
+  await page.locator('#adminNavigation [data-tab="languages"]').click();
+  await expect(page.locator('#addLanguage')).toBeVisible();
+  await expect(page.locator('#saveLanguages')).toBeVisible();
+});
+
+test('administration navigation and profile controls stay in the sidebar', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await page.goto(`${origin}/admin`);
+  await expect(page.locator('.topbar')).toBeHidden();
+  const appearance = page.locator('#sidebar details[data-group="appearance"] > summary');
+  await expect(appearance).toHaveClass(/admin-nav-item/);
+  await expect(appearance).toHaveCSS('border-radius', '9px');
+  await appearance.click();
+  await expect(page.locator('#sidebar [data-tab="personalization"]')).toBeHidden();
+  await appearance.press('Enter');
+  await expect(page.locator('#sidebar [data-tab="personalization"]')).toBeVisible();
+  await page.locator('#adminSidebarProfile summary').click();
+  for (const name of ['Settings', 'Administration', 'View Profile']) {
+    await expect(page.locator('#adminSidebarProfile').getByRole('link', { name })).toBeVisible();
+  }
+  await expect(page.locator('#adminSidebarProfile').getByRole('button', { name: 'Logout' })).toBeVisible();
+  const account = page.locator('#adminSidebarProfile summary');
+  const actions = page.locator('.admin-profile-actions');
+  const bounds = await actions.boundingBox();
+  const trigger = await account.boundingBox();
+  expect(bounds.y).toBeGreaterThanOrEqual(0);
+  expect(bounds.y + bounds.height).toBeLessThan(trigger.y);
+  await page.screenshot({ path: test.info().outputPath('overview-profile.png') });
+  await actions.getByRole('link', { name: 'View Profile' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeHidden();
+  await expect(account).toBeFocused();
+  const analytics = page.locator('#adminNavigation details[data-group="analytics"]');
+  const analyticsToggle = analytics.locator('summary');
+  const statistics = analytics.locator('[data-tab="statistics"]');
+  await expect(analyticsToggle).toHaveClass(/admin-nav-disclosure/);
+  await expect(statistics).toBeVisible();
+  await analyticsToggle.click();
+  await expect(statistics).toBeHidden();
+  await analyticsToggle.press('Enter');
+  await expect(statistics).toBeVisible();
+});
+
+test('Layout cards and profile menu fit at 320px in both themes', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 660 });
+  await page.addInitScript(() => localStorage.setItem('wiki-theme', 'dark'));
+  await page.route('**/api/config', route => route.fulfill({ json: {
+    site: { name: 'Teralth Wiki' }, spaces: [{ slug: 'main', name: 'Documentation' }],
+    languages: ['en', 'es'], languageCatalog: [], captcha: { enabled: false },
+  } }));
+  await page.goto(`${origin}/admin/layout`);
+  const content = page.locator('#adminContent');
+  const navigation = content.getByRole('heading', { name: 'Navigation' });
+  await expect(navigation).toBeVisible();
+  const cards = content.locator(':scope > .admin-section');
+  const first = await cards.nth(0).boundingBox();
+  const second = await cards.nth(1).boundingBox();
+  expect(second.y - (first.y + first.height)).toBeGreaterThanOrEqual(12);
+  expect(first.x + first.width).toBeLessThanOrEqual(320);
+  await page.screenshot({ path: test.info().outputPath('layout-mobile.png') });
+  const title = await page.getByRole('heading', { name: 'Layout', exact: true }).boundingBox();
+  const theme = await page.locator('#themeToggle').boundingBox();
+  expect(theme.x).toBeGreaterThan(title.x);
+  expect(theme.y).toBeLessThan(title.y + title.height);
+  await page.locator('#themeToggle').click();
+  await expect(page.locator('body')).toHaveClass(/light/);
+  await page.locator('#openSidebar').click();
+  const profile = page.locator('#adminSidebarProfile');
+  const brand = page.locator('#sidebar .admin-brand');
+  const mark = await brand.locator('.admin-brand-initials').boundingBox();
+  const siteTitle = await brand.locator('strong').boundingBox();
+  expect(siteTitle.x).toBeGreaterThan(mark.x + mark.width);
+  expect(siteTitle.y).toBeLessThan(mark.y + mark.height);
+  const language = profile.locator('.admin-profile-actions #languageButton');
+  await expect(language).toBeHidden();
+  await profile.locator('summary').click();
+  const logout = profile.getByRole('button', { name: 'Logout' });
+  await expect(logout).toBeInViewport();
+  await logout.click({ trial: true });
+  await page.screenshot({ path: test.info().outputPath('profile-mobile-light.png') });
+  await language.click();
+  const spanish = profile.locator('[data-lang="es"]');
+  await expect(spanish).toBeInViewport();
+  await language.press('Escape');
+  await expect(language).toBeFocused();
+  await expect(spanish).toBeHidden();
+  await language.click();
+  await spanish.click();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('wiki-language'))).toBe('es');
+  await expect(page.getByRole('heading', { name: 'Diseño', exact: true })).toBeVisible();
+});
+
+test('the public password prompt fits a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 660 });
+  await page.route(origin + '/', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('<html ', '<html data-site-access="password" ');
+    await route.fulfill({ response, status: 403, body });
+  });
+  await page.goto(origin);
+  const prompt = page.getByRole('main');
+  await expect(prompt.getByLabel('Password', { exact: true })).toBeVisible();
+  await expect(prompt.getByRole('button', { name: 'Submit' })).toBeVisible();
+  expect(await prompt.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.screenshot({ path: test.info().outputPath('password-prompt-mobile.png') });
 });
 
 for (const permission of ['settings.identity', 'settings.support', 'settings.seo']) {
@@ -779,7 +1094,7 @@ for (const permission of ['settings.identity', 'settings.support', 'settings.seo
       json: { user: { username: 'Editor', permissions: ['admin.view', permission] }, csrfToken: 'test' },
     }));
     await page.goto(`${origin}/admin/pages`);
-    await page.locator(permission === 'settings.support' ? '#adminNavigation [data-tab="support-card"]' : '#adminNavigation [data-tab="settings"]').click();
+    await page.goto(origin + '/admin/' + ({ 'settings.support': 'support-card', 'settings.identity': 'personalization', 'settings.seo': 'seo' })[permission]);
     await expect(page.locator('#siteName')).toBeVisible({ visible: permission === 'settings.identity' });
     await expect(page.locator('#supportTitleInput')).toBeVisible({ visible: permission === 'settings.support' });
     await expect(page.locator('#seoDescription')).toBeVisible({ visible: permission === 'settings.seo' });
@@ -912,21 +1227,25 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${origin}/admin/pages`);
     if (width < 680) await page.locator('#openSidebar').click();
-    await page.locator('#adminNavigation [data-tab="settings"]').click();
-    const nameField = await page.locator('#siteName').boundingBox();
-    const zoneField = await page.locator('#siteTimeZone').boundingBox();
-    if (width > 700) expect(Math.abs(nameField.y-zoneField.y)).toBeLessThan(2);
-    else expect(zoneField.y-nameField.y-nameField.height).toBeGreaterThanOrEqual(18);
-    expect(Math.abs(nameField.height-zoneField.height)).toBeLessThan(2);
-    const logo = page.locator('#siteLogoFile'), favicon = page.locator('#faviconFile');
+    await page.locator('#adminNavigation [data-tab="personalization"]').click();
+    await expect(page.locator('#siteName')).toBeVisible();
+    const light = page.locator('#siteLogoFile'), dark = page.locator('#siteLogoDarkFile');
+    const logo = light, favicon = page.locator('#faviconFile');
+    await expect(dark).toBeAttached();
+    const lightControl = light.locator('xpath=following-sibling::div[contains(@class,"tx-photo-upload")]');
+    const darkControl = dark.locator('xpath=following-sibling::div[contains(@class,"tx-photo-upload")]');
+    await expect(lightControl).toBeVisible();
+    await expect(darkControl).toBeVisible();
+    const lightBox = await lightControl.boundingBox(), darkBox = await darkControl.boundingBox();
+    if (width > 700) expect(Math.abs(lightBox.y - darkBox.y)).toBeLessThan(2);
+    else expect(darkBox.y).toBeGreaterThan(lightBox.y);
     const styles = async element => element.evaluate(el => {
       const style = getComputedStyle(el);
       return { height: style.minHeight, border: style.borderStyle, background: style.backgroundColor };
     });
     expect(await styles(logo)).toEqual(await styles(favicon));
-    const group = page.locator('.settings-group').filter({ has: logo });
-    await expect(group.getByRole('heading', { name: 'Visual identity' })).toBeVisible();
-    await expect(group.locator('#faviconFile')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Basics' })).toBeVisible();
+    await expect(favicon).toBeAttached();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.locator('#themeToggle').click();
     expect(await styles(logo)).toEqual(await styles(favicon));
@@ -1024,18 +1343,24 @@ test('support translations and SEO settings are saved and applied', async ({ pag
     config = { ...config, site: { ...config.site, ...submitted } };
     return route.fulfill({ json: { ok: true } });
   });
-  await page.goto(`${origin}/admin/pages`);
-  await page.locator('#adminNavigation [data-tab="settings"]').click();
-  await expect(page.locator('#pageTitle')).toHaveCount(0);
-  await expect(page.locator('#faviconFile')).toBeVisible();
+  await page.goto(`${origin}/admin/personalization`);
+  await expect(page.locator('#faviconFile')).toBeAttached();
   await page.locator('#siteName').fill('Example');
+  await page.locator('#saveSettings').click();
+  await expect.poll(() => submitted?.name).toBe('Example');
+  await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+  await page.goto(`${origin}/admin/layout`);
   await page.locator('#sidebarLabelInput').fill('Footer label');
+  await page.locator('#saveSettings').click();
+  await expect.poll(() => submitted?.sidebarLabel).toBe('Footer label');
+  await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+  await page.goto(`${origin}/admin/seo`);
   await page.locator('#seoDescription').fill('Site description');
   await page.locator('#seoCanonical').fill('https://example.test/docs');
   await page.locator('#seoIndexable').uncheck();
   await page.locator('#saveSettings').click();
   await expect.poll(() => submitted?.seo).toMatchObject({ description: 'Site description', canonicalBase: 'https://example.test/docs', indexable: false });
-  await page.locator('#adminNavigation [data-tab="support-card"]').click();
+  await page.goto(`${origin}/admin/support-card`);
   await page.locator('#supportTitleInput').fill('Help');
   await page.locator('#supportButtonInput').fill('Contact');
   await expect(page.locator('#supportPreviewTitle')).toHaveText('Help');
@@ -1071,7 +1396,7 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${origin}/admin/pages`);
     if (width < 680) await page.locator('#openSidebar').click();
-    await page.locator('#adminNavigation [data-tab="support-card"]').click();
+    await page.goto(`${origin}/admin/support-card`);
     await expect(page.locator('#supportPreviewCard')).toBeVisible();
     const form = await page.locator('.support-editor-fields').boundingBox();
     const preview = await page.locator('.support-preview').boundingBox();
@@ -1084,7 +1409,7 @@ for (const width of [1440, 390]) {
 }
 
 test('light theme keeps the administration and editor usable', async ({ page }) => {
-await page.goto(origin+'/admin/pages');await expect(page.locator('#sidebar')).toHaveCSS('background-color','rgb(17, 17, 17)');await page.locator('#themeToggle').click();await expect(page.locator('body')).toHaveClass(/light/);await expect(page.locator('#sidebar')).toHaveCSS('background-color','rgb(250, 250, 250)');await page.locator('#accountLink').click();await expect(page.locator('#userMenu')).toBeVisible();await page.locator('#accountLink').click();await page.locator('#newPage').click();await expect(page.locator('#pageEditor')).toBeVisible();await expect(page.locator('#savePage')).toBeEnabled();await page.locator('#cancelEditor').click();await expect(page.locator('#pageRows')).toBeVisible();
+await page.goto(origin+'/admin/pages');await expect(page.locator('#sidebar')).toHaveCSS('background-color','rgb(17, 17, 17)');await page.locator('#themeToggle').click();await expect(page.locator('body')).toHaveClass(/light/);await expect(page.locator('#sidebar')).toHaveCSS('background-color','rgb(250, 250, 250)');await page.locator('#adminSidebarProfile summary').click();await expect(page.locator('.admin-profile-actions')).toBeVisible();await page.locator('#adminSidebarProfile summary').click();await page.locator('#newPage').click();await expect(page.locator('#pageEditor')).toBeVisible();await expect(page.locator('#savePage')).toBeEnabled();await page.locator('#cancelEditor').click();await expect(page.locator('#pageRows')).toBeVisible();
 });
 
 test('editor back confirms unsaved changes and creation keeps its fields',async({page})=>{

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, EyeOff, FilePen, FilePlus, MessageSquare, Pe
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
-import { toUser, type Post, type User } from "@/data/users";
+import { profileName, toUser, type Post, type User } from "@/data/users";
 import { EmptyState, ErrorState, PageLink, RoleBadge, Spinner, UserAvatar } from "@/components/common/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@wiki-client/api";
@@ -23,9 +23,10 @@ export const TABS = [
 
 export function useProfile(id: string) {
   const { me, ready } = usePrefs();
+  const eligible = /^@?[\p{L}\p{N}_-]{1,60}$/u.test(id);
   const query = useQuery({
     queryKey: ["public-profile", id],
-    enabled: ready && /^\d+$/.test(id),
+    enabled: ready && eligible,
     queryFn: () => readPublicProfile<{ profile: Record<string, unknown> }>(id),
     retry: false,
   });
@@ -33,7 +34,7 @@ export function useProfile(id: string) {
   const own = Boolean(user?.isOwner || me?.id === id);
   return {
     user, own, available: Boolean(user), ownerPreview: Boolean(own && user && !user.publicProfile),
-    loading: !ready || query.isPending && /^\d+$/.test(id),
+    loading: !ready || query.isPending && eligible,
     failed: Boolean(query.error && !(query.error instanceof ApiError && [403, 404].includes(query.error.status))),
   };
 }
@@ -234,7 +235,7 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-3">
                   <UserAvatar user={a} size={40} />
                   <div className="min-w-0">
-                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Link to="/profile/$id" params={{ id: a.id }} className="font-semibold hover:underline">{a.name}</Link><time dateTime={p.date} className="text-xs text-muted-foreground">{formatDate(p.date, lang, true, timeZone)}</time></p>
+                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Link to="/profile/$id" params={{ id: profileName(a.username, a.id) }} className="font-semibold hover:underline">{a.name}</Link><time dateTime={p.date} className="text-xs text-muted-foreground">{formatDate(p.date, lang, true, timeZone)}</time></p>
                     <p className="mt-1 text-[0.94rem] break-words">{p.text}</p>
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><MessageSquare className="size-3.5" aria-hidden />{p.replies.length} {t("respuestas")}</p>
                     {canPost ? <Button type="button" variant="ghost" size="sm" onClick={() => setReply({ id: p.id, text: "" })}>{t("Responder")}</Button> : null}
@@ -246,7 +247,7 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
                     {p.replies.map(r => { const ra = r.author; return (
                       <li key={r.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2.5">
                         <UserAvatar user={ra} size={28} />
-                        <div className="min-w-0"><p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Reply className="size-3 text-muted-foreground" aria-hidden /><Link to="/profile/$id" params={{ id: ra.id }} className="font-semibold hover:underline">{ra.name}</Link><time dateTime={r.date} className="text-xs text-muted-foreground">{formatDate(r.date, lang, true, timeZone)}</time></p><p className="text-sm break-words">{r.text}</p></div>{me && (own || ra.id === me.id) ? <Button type="button" size="icon" variant="ghost" aria-label={t("Eliminar")} onClick={() => setDel(r.id)}><Trash2 aria-hidden /></Button> : null}
+                        <div className="min-w-0"><p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Reply className="size-3 text-muted-foreground" aria-hidden /><Link to="/profile/$id" params={{ id: profileName(ra.username, ra.id) }} className="font-semibold hover:underline">{ra.name}</Link><time dateTime={r.date} className="text-xs text-muted-foreground">{formatDate(r.date, lang, true, timeZone)}</time></p><p className="text-sm break-words">{r.text}</p></div>{me && (own || ra.id === me.id) ? <Button type="button" size="icon" variant="ghost" aria-label={t("Eliminar")} onClick={() => setDel(r.id)}><Trash2 aria-hidden /></Button> : null}
                       </li>
                     ); })}
                   </ul>
@@ -312,7 +313,7 @@ export function ProfilePeople({ user, own, kind }: { user: User; own: boolean; k
         const u = toUser(row);
         return <li key={u.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3.5 py-3">
           <UserAvatar user={u} size={40} />
-          <div className="min-w-0"><Link to="/profile/$id" params={{ id: u.id }} className="block truncate text-sm font-semibold hover:underline">{u.name}</Link><p className="truncate text-xs text-muted-foreground">@{u.username}</p></div>
+          <div className="min-w-0"><Link to="/profile/$id" params={{ id: profileName(u.username, u.id) }} className="block truncate text-sm font-semibold hover:underline">{u.name}</Link><p className="truncate text-xs text-muted-foreground">@{u.username}</p></div>
         </li>;
       })}
     </ul>

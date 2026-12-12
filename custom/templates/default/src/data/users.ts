@@ -63,3 +63,8 @@ export function toUser(value: Record<string, unknown>): User {
 }
 export type Post = { id: string; author: User; date: string; text: string; replies: Post[] };
 export type Activity = { id: string; date: string; verb: "edited" | "created" | "commented" | "followed"; target: string; to?: string };
+
+export function profileName(username: string, fallback: string) {
+  if (!/^[\p{L}\p{N}_-]{2,60}$/u.test(username)) return fallback;
+  return /^\d+$/.test(username) ? "@" + username : username;
+}

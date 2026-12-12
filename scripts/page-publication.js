@@ -42,7 +42,7 @@ async function publicPage(page, query, safePageContent) {
   }
   return { ...page, tags: normalizeTags(parse(page.tags) || []), titles: parse(page.titles), content: safePageContent(content), updated_by_avatar: page.updated_by_avatar || '' };
 }
-function registerPublicationRoutes(app, { query, auth, requirePermission, activeSpace, safePageContent, safeEditorContent = (req, value) => safePageContent(value) }) {
+function registerPublicationRoutes(app, { recordSearch, query, auth, requirePermission, activeSpace, safePageContent, safeEditorContent = (req, value) => safePageContent(value) }) {
   app.get('/api/admin/pages', auth, requirePermission('admin.view'), async (req, res, next) => {
     try {
       const space = activeSpace(req);
@@ -80,6 +80,7 @@ function registerPublicationRoutes(app, { query, auth, requirePermission, active
         results.push({ slug: row.slug, title, tags: rowTags, excerpt: text.slice(offset, offset+180), isWip: Boolean(Number(row.is_wip)) });
         if (results.length >= 50) break;
       }
+      if (term && recordSearch && req.get('X-TxWiki-Search-Commit') === '1') recordSearch(term, results.length === 0);
       res.set('Cache-Control', 'private, no-store').json({ results, tags });
     } catch (error) { next(error); }
   });

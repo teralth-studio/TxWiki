@@ -290,5 +290,5 @@ test('integrated page settings retain preview state and leaving a page disposes 
   await expect(page.locator('.wiki-editor-tabs')).toHaveCount(0);await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();
   await expect(page.locator('.wiki-editor-preview')).toBeVisible();await expect(page.locator('#editContent')).toBeVisible();
   await expect(page.locator('#editContent')).toContainText('Draft text');
-  await page.locator('#savePage').click();await expect(page.locator('.Toastify__toast')).toContainText('Page saved');await page.locator('#adminNavigation [data-tab=pages]').click();await expect(page.locator('#pageEditor')).toHaveCount(0);expect(await page.evaluate(()=>(window as any).tinymce.get('editContent'))).toBeNull();await expect(page.locator('.topbar')).toBeVisible();
+  await page.locator('#savePage').click();await expect(page.locator('.Toastify__toast')).toContainText('Page saved');await page.locator('#adminNavigation [data-tab=pages]').click();await expect(page.locator('#pageEditor')).toHaveCount(0);expect(await page.evaluate(()=>(window as any).tinymce.get('editContent'))).toBeNull();await expect(page.locator('.topbar')).toBeHidden();
 });

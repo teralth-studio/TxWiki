@@ -819,7 +819,7 @@ test('password and registration forms validate fields before using authenticated
   assert.match(source, /if \(!passwordValid\(f\.pw\)\)/);
   assert.match(source, /if \(f\.pw !== f\.pw2/);
   assert.match(source, /if \(!terms\)/);
-  assert.match(source, /await registerAccount\(\{ body:/);
+  assert.match(source, /await registerAccount(?:<[^>]+>)?\(\{ body:/);
   assert.doesNotMatch(source, /contraseña-demo|sessionState/);
 });
 

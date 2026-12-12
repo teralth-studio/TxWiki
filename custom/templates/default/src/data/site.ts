@@ -38,6 +38,12 @@ export const configQuery = { queryKey: ["config"], queryFn: () => readConfig<Con
 export function useSite(lang = document.documentElement.lang) {
   const { data, isPending, isError } = useQuery(configQuery);
   const site = data?.site || {};
+  const appearance = (site["appearance"] || {}) as Record<string, unknown>;
+  const layout = (site["layout"] || {}) as {
+    pagination?: boolean; reactions?: boolean; announcement?: { enabled: boolean; message: string; url: string; label: string; style: string };
+    links?: { url: string; titles: Record<string, string> }[]; social?: { url: string; network: string }[];
+  };
+  const analytics = (site["analytics"] || {}) as { enabled?: boolean; measurementId?: string };
   const support = (site["supportCard"] || site["support"] || {}) as Record<string, unknown>;
   const copies = support["translations"] as Record<string, Record<string, unknown>> | undefined;
   const copy = copies?.[lang] || copies?.[lang.split("-")[0] || lang] || {};
@@ -55,7 +61,11 @@ export function useSite(lang = document.documentElement.lang) {
   });
   return {
     name, links, spaces: data?.spaces || [], loading: isPending, failed: isError,
-    logo: localImage(site["logo"]), languages: data?.languages || ["en"],
+    logo: localImage(site["logo"]), appearance, layout,
+    logoLight: typeof appearance["logoLight"] === "string" ? localImage(appearance["logoLight"]) : undefined,
+    logoDark: typeof appearance["logoDark"] === "string" ? localImage(appearance["logoDark"]) : undefined,
+    measurementId: analytics.enabled ? text(analytics.measurementId) : "",
+    languages: data?.languages || ["en"],
     enabledLanguages: [...new Set((data?.languages || ["en"]).filter(validLang))].map(code => ({
       code, name: data?.languageCatalog?.find(language => language.code === code)?.name || LANGS.find(language => language.code === code)?.name || code,
     })),

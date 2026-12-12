@@ -166,6 +166,10 @@ export function signOut<T>(options?: RequestOptions) {
   return api<T>("/api/auth/logout", { ...options, method: "POST" });
 }
 
+export function unlockSite(password: string) {
+  return api("/api/site-access", { method: "POST", body: { password } });
+}
+
 export function readUpdateProgress<T>(options?: RequestOptions) {
   return api<T>("/api/updates/progress", options);
 }

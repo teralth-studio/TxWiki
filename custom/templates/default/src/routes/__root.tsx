@@ -7,6 +7,7 @@ import "react-toastify/ReactToastify.css";
 import { useEffect, useState } from "react";
 import { readUpdateProgress } from "@wiki-client/endpoints";
 import { OperatorTheme } from "@/components/common/operator-theme";
+import { SiteAccess } from "@/components/common/site-access";
 import { ErrorScreen } from "@/components/common/error-page";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -23,11 +24,12 @@ function RootError({ code }: { code: string }) {
 function Root() {
   const { queryClient } = Route.useRouteContext();
   const code = document.documentElement.dataset["wikiError"];
+  const restricted = document.documentElement.dataset["siteAccess"];
   return (
     <QueryClientProvider client={queryClient}>
       <PrefsProvider>
         {!code ? <OperatorTheme /> : null}
-        {code === "maintenance" ? <UpdateMaintenance /> : code ? <ErrorScreen code={code} /> : <Outlet />}
+        {restricted ? <SiteAccess mode={restricted} /> : code === "maintenance" ? <UpdateMaintenance /> : code ? <ErrorScreen code={code} /> : <Outlet />}
         <FeedbackToasts />
         <Toaster position="bottom-right" duration={2000} closeButton={false} offset={{ bottom: 60, right: 16 }} mobileOffset={{ bottom: 96 }} />
       </PrefsProvider>

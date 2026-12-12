@@ -267,7 +267,7 @@ test('pending-session API guard permits only challenge, logout and bootstrap', (
 
 test('existing sessions cannot bypass newly enabled or replaced 2FA', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
-  const marker = "app.use('/api', async (req, res, next) => {\n  if (!req.session.user) return next();";
+  const marker = "app.use('/', async (req, res, next) => {\n  if (!req.session.user) return next();";
   const start = source.indexOf(marker);
   const end = source.indexOf('\nconst mustRotate', start);
   let guard, current;

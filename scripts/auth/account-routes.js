@@ -2,7 +2,7 @@
 
 function registerAccountRoutes(app, {
   DUMMY_HASH, TWO_FACTOR_LIFETIME, auth, backupTimeZone, baseUrl, bcrypt, credentialBinding, emailTemplate,
-  enqueueMail, hash, invalidateUserSessions, json, loginAccountLimiter, loginLimiter, mailer,
+  enqueueMail, hash, invalidateUserSessions, json, loginAccountLimiter, loginLimiter, getMailer, registrationValidation,
   notifyPasswordReset, notifySecurityChange, notifySuccessfulLogin, persistAuthenticatedSession, pool, publicUserView,
   query, restoreExpiredTemporaryPassword, session, token, twoFactorBinding, userView, validEmailAddress, verifyCaptcha,
 }) {
@@ -47,10 +47,7 @@ function registerAccountRoutes(app, {
       );
       if (!registrationSetting[0] || !Boolean(json(registrationSetting[0].setting_value)))
         return res.status(403).json({ error: 'Los registros públicos están deshabilitados.' });
-      if (!mailer)
-        return res
-          .status(503)
-          .json({ error: 'El registro estará disponible cuando se configure el servidor SMTP.' });
+      const requiresValidation = await registrationValidation();
       const email = String(req.body.email || '')
           .trim()
           .toLowerCase(),
@@ -75,6 +72,11 @@ function registerAccountRoutes(app, {
       const passwordHash = await bcrypt.hash(password, 12);
       conn = await pool.getConnection();
       await conn.beginTransaction();
+      if (!requiresValidation) {
+        await conn.execute('INSERT INTO users (email,username,password_hash,verified_at) VALUES (?,?,?,NOW())', [email, username, passwordHash]);
+        await conn.commit();
+        return res.status(201).json({ ok: true });
+      }
       const result = await conn.execute('INSERT INTO users (email,username,password_hash) VALUES (?,?,?)', [
         email,
         username,
@@ -130,7 +132,7 @@ function registerAccountRoutes(app, {
         return res.status(401).json({ error: 'Inicia sesión para continuar.' });
       if (!(await verifyCaptcha(req, 'verify')))
         return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-      if (!mailer) return res.status(503).json({ error: 'La verificación requiere que SMTP esté configurado.' });
+      if (!getMailer()) return res.status(503).json({ error: 'La verificación requiere que SMTP esté configurado.' });
       conn = await pool.getConnection();
       await conn.beginTransaction();
       const [rows] = await conn.execute('SELECT id,email,username,verified_at FROM users WHERE id=? FOR UPDATE', [req.session.pendingVerification]);
@@ -307,7 +309,7 @@ function registerAccountRoutes(app, {
       const captchaValid = await verifyCaptcha(req, 'forgot');
       if (!captchaValid)
         return res.status(400).json({ error: 'Completa la verificación CAPTCHA e inténtalo de nuevo.' });
-      if (!mailer)
+      if (!getMailer())
         return res.status(503).json({ error: 'El restablecimiento requiere que SMTP esté configurado.' });
       const email = String(req.body.email || '').trim().toLowerCase();
       const [u] =
@@ -317,7 +319,7 @@ function registerAccountRoutes(app, {
               [email],
             )
           : [null];
-      if (u && mailer && validEmailAddress(u.email)) {
+      if (u && getMailer() && validEmailAddress(u.email)) {
         const raw = token(),
           conn = await pool.getConnection();
         try {
