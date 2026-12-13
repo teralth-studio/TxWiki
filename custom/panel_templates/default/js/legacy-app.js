@@ -2582,7 +2582,8 @@ async function adminView(tab = 'dashboard', { replaceUrl = false, editor = null 
     const links = items.map(([key, label]) =>
       `<button type="button" data-tab="${key}" class="admin-nav-item${tab === key ? ' active' : ''}"${tab === key ? ' aria-current="page"' : ''}><i class="fa-solid fa-${icons[key]}" aria-hidden="true"></i><span>${esc(label)}</span></button>`).join('');
     if (!group) return `<section class="admin-nav-group">${title ? `<h2>${esc(title)}</h2>` : ''}${links}</section>`;
-    return `<details class="admin-nav-group" data-group="${group}"${!groupsInitialized || keys.includes(tab) || openGroups.has(group) ? ' open' : ''}>
+    const open = keys.includes(tab) || openGroups.has(group) || (!groupsInitialized && group !== 'analytics');
+    return `<details class="admin-nav-group" data-group="${group}"${open ? ' open' : ''}>
       <summary class="admin-nav-item admin-nav-disclosure"><i class="fa-solid fa-${groupIcons[group]}" aria-hidden="true"></i><span>${esc(title)}</span></summary>
       ${links}</details>`;
   }).join('');
@@ -5235,7 +5236,6 @@ async function openEditor(root, page, { replaceUrl = false } = {}) {
     const saveButton = event.currentTarget,
       finishLoading = beginButtonLoading(saveButton);
     try {
-      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
       instance?.wikiCheckA11y?.({silent:true,links:true}).catch(()=>{});
       draftTitles[language.value] = $('#editTitle').value.trim();
       draftContent[language.value] = editorContentHtml(content);

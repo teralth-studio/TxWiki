@@ -91,9 +91,65 @@ await page.goto(origin+'/admin/dashboard');await expect(page).toHaveURL(origin+'
 
 for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
   test(`table controls insert without leaking into content at ${width}px in ${theme}`, async ({ page }) => {
-await page.setViewportSize({width,height:900});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await page.goto(origin+'/admin/pages');await page.locator('.edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await page.evaluate(()=>{const editor=window.tinymce.get('editContent');editor.setContent('<p>Before</p><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></tbody></table><p>After</p>');});const content=page.locator('#editContent');const command=async name=>page.evaluate(name=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('th'));editor.execCommand(name);},name);await command('mceTableInsertColBefore');await expect(content.locator('tr').first().locator('th')).toHaveCount(3);await command('mceTableInsertColAfter');await expect(content.locator('tr').first().locator('th')).toHaveCount(4);await command('mceTableInsertRowBefore');await command('mceTableInsertRowAfter');await expect(content.locator('tr')).toHaveCount(5);await expect(content.locator('tbody')).toContainText('One');await page.screenshot({path:test.info().outputPath('table-controls.png')});const saved=page.waitForRequest(request=>['POST','PUT'].includes(request.method())&&/\/api\/admin\/pages(?:\/[^/]+)?$/.test(new URL(request.url()).pathname)&&Boolean(request.postDataJSON()?.content));await page.route('**/api/admin/pages/**',route=>['POST','PUT'].includes(route.request().method())?route.fulfill({json:{ok:true}}):route.continue());await page.locator('#savePage').click();const stored=(await saved).postDataJSON().content.en;expect(stored).not.toMatch(/data-mce-|editor-table|data-table-action|scroll-active|<button/);expect(stored).toContain('One');
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await page.goto(origin + '/admin/pages');
+    await page.locator('.edit-page').click();
+    const save = page.locator('#savePage');
+    await expect(save).toBeEnabled();
+    await page.evaluate(() => {
+      window.tinymce.get('editContent').setContent(
+        '<p>Before</p><table><thead><tr><th>A</th><th>B</th></tr></thead>' +
+        '<tbody><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></tbody></table><p>After</p>',
+      );
+    });
+
+    const content = page.locator('#editContent');
+    const command = name => page.evaluate(name => {
+      const editor = window.tinymce.get('editContent');
+      editor.selection.select(editor.getBody().querySelector('th'));
+      editor.execCommand(name);
+    }, name);
+    await command('mceTableInsertColBefore');
+    await expect(content.locator('tr').first().locator('th')).toHaveCount(3);
+    await command('mceTableInsertColAfter');
+    await expect(content.locator('tr').first().locator('th')).toHaveCount(4);
+    await command('mceTableInsertRowBefore');
+    await command('mceTableInsertRowAfter');
+    await expect(content.locator('tr')).toHaveCount(5);
+    await expect(content.locator('tbody')).toContainText('One');
+    await page.screenshot({ path: test.info().outputPath('table-controls.png') });
+
+    const [response] = await Promise.all([
+      page.waitForResponse(response => response.url() === origin + '/api/admin/pages/home' &&
+        response.request().method() === 'PUT'),
+      save.click(),
+    ]);
+    expect(response.ok()).toBe(true);
+    const stored = response.request().postDataJSON().content.en;
+    expect(stored).not.toMatch(/data-mce-|editor-table|data-table-action|scroll-active|<button/);
+    expect(stored).toContain('One');
+    await expect(page.getByText('Page saved.', { exact: true })).toBeVisible();
 });
 }
+
+test('saving a draft does not require a browser animation frame', async ({ page }) => {
+  await page.goto(origin + '/admin/pages');
+  await page.locator('.edit-page').click();
+  const draft = page.locator('#saveDraft');
+  await expect(draft).toBeEnabled();
+  await draft.evaluate(button => {
+    const requestFrame = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+    try {
+      button.click();
+    } finally {
+      window.requestAnimationFrame = requestFrame;
+    }
+  });
+
+  await expect(page.getByText('Page saved.', { exact: true })).toBeVisible();
+});
 
 for (const theme of ['dark', 'light']) {
   test(`code blocks are legible in the ${theme} page editor`, async ({ page }) => {
@@ -249,7 +305,11 @@ for (const width of [390, 1440]) {
       await page.goto(origin + '/settings');
       await expect(page.getByRole('region', { name: 'Summary' })).toContainText('reader@example.test');
       await page.goto(origin + '/settings/notifications');
-      await expect(page.getByRole('switch')).toBeVisible();
+      const notifications = page.getByRole('region', { name: 'Email notifications' });
+      await expect(notifications.getByRole('switch')).toHaveCount(4);
+      for (const name of [/^New sign-ins/, /^New follower/, /^New post on your feed/, /^New reply on your feed/]) {
+        await expect(notifications.getByRole('switch', { name })).toBeVisible();
+      }
       const save = page.getByRole('button', { name: 'Save', exact: true });
       expect((await save.boundingBox()).width).toBeLessThan(250);
       await page.goto(origin + '/settings/connections');
@@ -727,6 +787,7 @@ test('statistics refreshes period totals and sorts workspace results', async ({ 
     } });
   });
   await page.goto(origin + '/admin/statistics');
+  await expect(page.locator('#adminNavigation details[data-group="analytics"]')).toHaveAttribute('open', '');
   await expect(page.locator('.tx-stat-summary dd').first()).toHaveText('30');
   await page.getByRole('combobox', { name: 'Period' }).selectOption('7');
   await expect(page.locator('.tx-stat-summary dd').first()).toHaveText('7');
@@ -1017,11 +1078,11 @@ test('administration navigation and profile controls stay in the sidebar', async
   const analyticsToggle = analytics.locator('summary');
   const statistics = analytics.locator('[data-tab="statistics"]');
   await expect(analyticsToggle).toHaveClass(/admin-nav-disclosure/);
-  await expect(statistics).toBeVisible();
-  await analyticsToggle.click();
   await expect(statistics).toBeHidden();
-  await analyticsToggle.press('Enter');
+  await analyticsToggle.click();
   await expect(statistics).toBeVisible();
+  await analyticsToggle.press('Enter');
+  await expect(statistics).toBeHidden();
 });
 
 test('Layout cards and profile menu fit at 320px in both themes', async ({ page }) => {

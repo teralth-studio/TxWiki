@@ -14,6 +14,23 @@ async function ensureStatisticsSchema(pool) {
   for (const sql of schema) await pool.query(sql);
 }
 
+function normalizeSearchTerm(term) {
+  if (term.length > 200) return '';
+  let normalized = '';
+  let spacePending = false;
+  for (const character of term.normalize('NFC').toLowerCase()) {
+    if (!character.trim()) {
+      spacePending = normalized.length > 0;
+      continue;
+    }
+    if (character !== '_' && character !== '-' && !/[\p{L}\p{M}]/u.test(character)) return '';
+    normalized += (spacePending ? ' ' : '') + character;
+    if (normalized.length > 80) return '';
+    spacePending = false;
+  }
+  return normalized;
+}
+
 function createStatistics({ query, timeZone, secret }) {
   const day = (offset = 0) => {
     const date = new Intl.DateTimeFormat('en-CA', {
@@ -47,10 +64,8 @@ function createStatistics({ query, timeZone, secret }) {
     await prune();
   }
   async function searched(term, noResults) {
-    const normalized = term.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
-    const shareable = normalized.length <= 80 && /^[\p{L}\p{M} _-]+$/u.test(normalized);
     await query('INSERT INTO site_search_totals (visit_day,term,total,empty_total) VALUES (?,?,1,?) ON DUPLICATE KEY UPDATE total=total+1,empty_total=empty_total+VALUES(empty_total)',
-      [day(), shareable ? normalized : '', Number(noResults)]);
+      [day(), normalizeSearchTerm(term), Number(noResults)]);
   }
   async function published(id, execute = query) {
     await execute('INSERT IGNORE INTO site_publications (page_id,publication_day) VALUES (?,?)', [id, day()]);

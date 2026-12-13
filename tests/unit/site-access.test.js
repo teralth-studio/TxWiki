@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const bcrypt = require('bcryptjs');
 const { registerSiteAccess } = require('../../scripts/site/site-access');
 
 function fixture() {
@@ -16,10 +17,7 @@ function fixture() {
       stored = JSON.parse(args[0]);
     },
     json: value => value,
-    bcrypt: {
-      hash: async password => 'hash:' + password,
-      compare: async (password, hash) => 'hash:' + password === hash,
-    },
+    bcrypt,
     token: (() => { let revision = 0; return () => String(++revision); })(),
     auth() {}, limiter() {}, requirePermission() {},
     canUser: async (id, permission) => id === 1 && permission === 'site.view_private',
@@ -73,10 +71,12 @@ test('changing the site password invalidates previously unlocked sessions', asyn
   await configure({ mode: 'password', password: 'initial-password' });
   const session = {};
   const unlock = password => call('/api/site-access', { method: 'POST', session, route: true, body: { password } });
+  assert.equal((await unlock('wrong-password')).status, 403);
   assert.equal((await unlock('initial-password')).status, 200);
   assert.equal((await call('/guide', { session })).allowed, true);
   await configure({ mode: 'password', password: 'replacement-password' });
   assert.equal((await call('/guide', { session })).status, 403);
+  assert.equal((await unlock('initial-password')).status, 403);
   assert.equal((await unlock('replacement-password')).status, 200);
   assert.equal((await call('/guide', { session })).allowed, true);
 });

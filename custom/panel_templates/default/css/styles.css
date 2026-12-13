@@ -14859,6 +14859,7 @@ body.light #adminContent[data-update-panel] .tx-health-status[data-status="offli
   padding-block-start: .85rem;
   border-top: 1px solid var(--line);
 }
+#adminContent .support-settings > .admin-update-actions { justify-content: flex-start; }
 #adminContent[data-update-panel] [data-layout-list] { display: grid; gap: .75rem; }
 #adminContent[data-update-panel] [data-layout-list]:empty, #adminContent[data-update-panel] .admin-image-path:empty { display: none; }
 #adminContent[data-update-panel] .admin-image-path { display: block; margin-top: .4rem; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
