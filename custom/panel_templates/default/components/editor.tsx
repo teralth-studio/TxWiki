@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent } from "react";
 import type { Editor } from "tinymce";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -319,7 +320,7 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
       return;
     }
     if (spec.name === "Revisión de accesibilidad" || spec.name === "Revisión de enlaces") {
-      const doc = new DOMParser().parseFromString(html, "text/html");
+      const doc = new DOMParser().parseFromString(DOMPurify.sanitize(html), "text/html");
       if (spec.name === "Revisión de accesibilidad") {
         const missing = doc.querySelectorAll("img:not([alt])").length;
         setTool({ name: spec.name, result: missing ? t("{count} imágenes sin texto alternativo.").replace("{count}", String(missing))
@@ -371,7 +372,7 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
     const fixedToolbar = toolbar.current;
     if (!target || !fixedToolbar) return;
     let cancelled = false;
-    target.innerHTML = records.toEditor(latest.current);
+    target.innerHTML = DOMPurify.sanitize(records.toEditor(latest.current));
     void loadClassicRuntime().then(async tiny => {
       if (cancelled) return;
       tiny.addI18n("es", tinySpanish);
@@ -500,4 +501,3 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
     </Dialog>}
   </div>;
 }
-

@@ -161,7 +161,7 @@ export function AccountSection() {
           {photo && photo !== "none" ? <img src={photo} alt={t("Vista previa de la foto")} className="size-16 rounded-full object-cover" /> : <UserAvatar user={me} size={64} hidePhoto={photo === "none"} />}
           <div className="space-y-1.5">
             <div className="flex flex-wrap gap-2">
-              <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setUpload(file);setPhoto(URL.createObjectURL(file));} }} /></label></Button>
+              <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setUpload(file);setPhoto(previewableImageTypes.has(file.type)?URL.createObjectURL(file):undefined);} }} /></label></Button>
               <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" onClick={() => {setUpload(undefined);setPhoto("none");}} disabled={photo === "none"}><Trash2 aria-hidden />{t("Quitar")}</Button>
             </div>
             <p className="text-xs text-muted-foreground">{t("JPG o PNG, mínimo 256 × 256 px.")}</p>
@@ -209,6 +209,7 @@ export function AccountSection() {
 
 /* ---------- /settings/public ---------- */
 const VIS: [keyof Visibility, string][] = [["name", "Nombre"], ["email", "Correo electrónico"], ["avatar", "Avatar"], ["role", "Rol"], ["joined", "Fecha de registro"], ["lastActive", "Última actividad"], ["followers", "Seguidores"], ["activity", "Actividad"]];
+const previewableImageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 export function PublicSection() {
   const t = useT();
   const me = useMe();
@@ -223,7 +224,7 @@ export function PublicSection() {
   const [bannerVersion,setBannerVersion]=useState(0);
   const [preview,setPreview]=useState("");
   useEffect(()=>{
-    if(!banner){setPreview("");return;}
+    if(!banner || !previewableImageTypes.has(banner.type)){setPreview("");return;}
     const next=URL.createObjectURL(banner);
     setPreview(next);
     return ()=>URL.revokeObjectURL(next);

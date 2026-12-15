@@ -13,6 +13,13 @@ const identifier = "data-tx-id";
 const slotAttribute = "data-tx-slot";
 const validIdentifier = /^(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|legacy-\d{1,10})$/;
 const attrEscapes: Record<string, string> = { "<": "\\u003c", ">": "\\u003e", "&": "\\u0026" };
+const editorialSanitizeOptions = {USE_PROFILES:{html:true},ADD_TAGS:["iframe"],
+  ADD_ATTR:["allow","allowfullscreen","sandbox","referrerpolicy","loading",attribute,identifier,slotAttribute],
+  FORBID_TAGS:["form","textarea","button","style"],FORBID_ATTR:["srcdoc","formaction"]};
+DOMPurify.addHook("uponSanitizeAttribute", (_node, data) => {
+  if (data.attrName === attribute)
+    data.attrValue = data.attrValue.replace(/[<>&]/g, character => attrEscapes[character] ?? character);
+});
 
 function cleanBlockAttributes(html: string) {
   if (!html.includes(attribute)) return html;
@@ -60,9 +67,8 @@ function safeImage(value:string) {
 }
 
 export function splitEditorial(html: string) {
-  const safe = DOMPurify.sanitize(cleanBlockAttributes(html), {USE_PROFILES:{html:true},ADD_TAGS:["iframe"],
-    ADD_ATTR:["allow","allowfullscreen","sandbox","referrerpolicy","loading"],
-    FORBID_TAGS:["form","textarea","button","style"],FORBID_ATTR:["srcdoc","formaction"]});
+  const sanitized = DOMPurify.sanitize(html, editorialSanitizeOptions);
+  const safe = cleanBlockAttributes(sanitized);
   const fragment = document.createElement("template");
   fragment.innerHTML=safe;
   for(const frame of fragment.content.querySelectorAll("iframe")){

@@ -178,7 +178,8 @@ async function importArchive(encoded) {
       const html = /\.md$/i.test(name) ? importRichMarkdown(source).html : source;
       const resources = new Set();
       const converted = parsePage(html, (value, attr) => {
-        if (/^(?:https?:\/\/|mailto:|#)/i.test(value)) return value;
+        const scheme = value.slice(0, 8).toLowerCase();
+        if (scheme === 'https://' || scheme.startsWith('http://') || value.slice(0, 7).toLowerCase() === 'mailto:' || value.startsWith('#')) return value;
         if (value.startsWith('/') || value.includes('\\')) return '';
         let relative;
         try { relative = decodeURIComponent(value.split(/[?#]/, 1)[0]); } catch { return ''; }

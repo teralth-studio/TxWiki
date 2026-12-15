@@ -22,7 +22,7 @@ test('website imports require explicit HTTPS origin configuration', async () => 
 
 test('ZIP previews retain relative page links and expose only referenced images to the importer', async () => {
   const archive = await encodeArchive([
-    ['index.html', '<main><h1>Start</h1><a href="guide/next.md">Next</a><img src="images/logo.png" alt="Logo"></main>'],
+    ['index.html', '<main><h1>Start</h1><a href="guide/next.md">Next</a><a href="http://example.test/page">HTTP</a><a href="mailto:team@example.test">Email</a><img src="images/logo.png" alt="Logo"></main>'],
     ['guide/next.md', '## Next steps'],
     ['images/logo.png', Buffer.from([137, 80, 78, 71])],
     ['misc/data.txt', 'ignored'],
@@ -30,6 +30,8 @@ test('ZIP previews retain relative page links and expose only referenced images 
   const result = await importArchive(archive);
   assert.deepEqual(result.pages.map(page => page.path), ['guide/next.md', 'index.html']);
   assert.match(result.pages[1].html, /href="#wiki-b-import-1"/);
+  assert.match(result.pages[1].html, /href="http:\/\/example\.test\/page"/);
+  assert.match(result.pages[1].html, /href="mailto:team@example\.test"/);
   assert.match(result.pages[1].html, /src="\/uploads\/txwiki-import-resource\/images%2Flogo.png"/);
   assert.deepEqual(result.pages[1].resources, ['images/logo.png']);
   assert.equal(result.files['images/logo.png'].mime, 'image/png');

@@ -1,3 +1,4 @@
+import DOMPurify from "dompurify";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Baseline, Bold, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MoreHorizontal, Redo2, Table2, Underline, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -10,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 
 const SWATCHES = ["--foreground", "--danger", "--warning", "--success", "--info", "--link"];
 const BG_SWATCHES = ["--syn-mark", "--danger-soft", "--success-soft", "--info-soft", "--tint", "--background"];
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
 function TB({ label, onClick, pressed, disabled, children, className }: { label: string; onClick?: () => void; pressed?: boolean; disabled?: boolean | undefined; children: ReactNode; className?: string }) {
   return (
@@ -35,7 +37,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
   const [img, setImg] = useState<string | undefined>();
 
   useEffect(() => {
-    if (ref.current && !loading) ref.current.innerHTML = initial;
+    if (ref.current && !loading) ref.current.innerHTML = DOMPurify.sanitize(initial);
     // initial content is set once per mount / load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
@@ -48,7 +50,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
     return () => document.removeEventListener("selectionchange", onSel);
   }, []);
 
-  const emit = () => onChange?.(ref.current?.innerHTML ?? "");
+  const emit = () => onChange?.(DOMPurify.sanitize(ref.current?.innerHTML ?? ""));
   const exec = (cmd: string, value?: string) => {
     ref.current?.focus();
     document.execCommand("styleWithCSS", false, "true");
@@ -77,6 +79,24 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
     setDialog(d);
   };
   const insertTable = () => exec("insertHTML", "<table><tbody><tr><th>Columna 1</th><th>Columna 2</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p></p>");
+  const insertImage = (src: string, alternative: string) => {
+    restoreSel();
+    const editor = ref.current;
+    const selection = document.getSelection();
+    if (!editor || !selection?.rangeCount || !editor.contains(selection.anchorNode)) return;
+    const image = document.createElement("img");
+    image.src = src;
+    image.alt = alternative;
+    image.style.maxWidth = "100%";
+    const selectedRange = selection.getRangeAt(0);
+    selectedRange.deleteContents();
+    selectedRange.insertNode(image);
+    selectedRange.setStartAfter(image);
+    selectedRange.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(selectedRange);
+    emit();
+  };
   const onFile = (file: File | undefined) => {
     if (!file) return;
     setFileErr(undefined);
@@ -84,7 +104,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
     setUploading(true);
     window.setTimeout(() => {
       setUploading(false);
-      if (!file.type.startsWith("image/")) return setFileErr("El archivo no es una imagen compatible (PNG, JPG, WebP o GIF).");
+      if (!IMAGE_TYPES.has(file.type)) return setFileErr("El archivo no es una imagen compatible (PNG, JPG, WebP o GIF).");
       if (file.size > 1024 * 1024) return setFileErr("La imagen supera el límite de 1 MB. Elige un archivo más pequeño.");
       setImg(URL.createObjectURL(file));
     }, 700);
@@ -150,14 +170,14 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
           <div className="space-y-3">
             <label className={cn("flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground hover:border-border-strong", fileErr && "border-danger")}>
               {uploading ? <><Spinner />{t("Subiendo…")}</> : img ? <img src={img} alt="" className="max-h-28 rounded" /> : <><ImagePlus className="size-5" aria-hidden />{t("Elegir un archivo")}</>}
-              <input type="file" accept="image/*" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
             </label>
             {fileErr ? <p role="alert" className="flex items-start gap-1.5 text-xs text-danger"><AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />{t(fileErr)}</p> : null}
             <TextField label={t("Texto alternativo")} value={alt} onChange={(e) => setAlt(e.target.value)} hint={t("Describe la imagen para quien no pueda verla.")} />
           </div>
           <DialogFooter className="mt-2 gap-2 sm:space-x-0">
             <Button type="button" size="sm" variant="outline" onClick={() => setDialog(null)}>{t("Cancelar")}</Button>
-            <Button type="button" size="sm" disabled={!img} onClick={() => { const src = img; setDialog(null); window.setTimeout(() => { restoreSel(); if (src) exec("insertHTML", `<img src="${src}" alt="${alt.replace(/"/g, "&quot;")}" style="max-width:100%">`); }, 50); }}>{t("Insertar")}</Button>
+            <Button type="button" size="sm" disabled={!img} onClick={() => { const src = img; setDialog(null); window.setTimeout(() => { if (src) insertImage(src, alt); }, 50); }}>{t("Insertar")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

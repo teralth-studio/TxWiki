@@ -34,7 +34,6 @@ const documents = new Map([
   ['/installer.html', 'installer.html'],
   ['/already_installed.html', 'already_installed.html'],
 ]);
-const adminPath = /^\/admin(?:\/|$)/;
 const noCache = { 'Cache-Control': 'no-store, no-cache, must-revalidate' };
 
 function sendPublicHtml(file, transformHtml) {
@@ -42,7 +41,8 @@ function sendPublicHtml(file, transformHtml) {
     throw new Error('Unknown document');
   return async (req, res, next) => {
     try {
-      const target = file === 'index.html' && adminPath.test(req.path) ? 'admin.html' : file;
+      const isAdminPath = req.path === '/admin' || req.path.startsWith('/admin/');
+      const target = file === 'index.html' && isAdminPath ? 'admin.html' : file;
       let html = target === 'index.html'
         ? wikiDocument()
         : await fs.promises.readFile(publicFile(target), 'utf8');

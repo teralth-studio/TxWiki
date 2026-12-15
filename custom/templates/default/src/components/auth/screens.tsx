@@ -123,8 +123,16 @@ function useSignIn() {
   const navigate = useNavigate();
   return async (result: SessionResponse) => {
     const candidate = new URLSearchParams(window.location.search).get("next") || sessionStorage.getItem("txwiki.return");
-    const next = candidate?.startsWith("/") && !candidate.startsWith("//") && !candidate.includes("\\") &&
-      !/[\u0000-\u001f\u007f]/.test(candidate) ? candidate : "/";
+    let next = "/";
+    if (candidate?.startsWith("/") && !candidate.startsWith("//") && !candidate.includes("\\") &&
+        !/[\u0000-\u001f\u007f]/.test(candidate)) {
+      try {
+        const target = new URL(candidate, window.location.origin);
+        if (target.origin === window.location.origin) next = target.pathname + target.search + target.hash;
+      } catch {
+        next = "/";
+      }
+    }
     if (result.pendingTwoFactor || result.pendingVerification || result.user?.["mustChangePassword"]) {
       sessionStorage.setItem("txwiki.return",next);
     }
