@@ -1,3 +1,4 @@
+import {openPagePreview} from '../helpers/editor-tools';
 import{test,expect}from'@playwright/test';import{startWikiEditorServer}from'../helpers/wiki-editor-server';
 let fixture:any;test.beforeAll(async()=>{fixture=await startWikiEditorServer();});test.afterAll(async()=>fixture.close());
 test('OpenAPI rejects prototype keys, remote references, aliases and oversized documents without network access',async({page})=>{
@@ -18,6 +19,6 @@ test('active HTML and injected block attributes remain inert after server previe
   const html='<div class="wiki-callout custom" data-callout="custom" data-color="red; background:url(https://evil.invalid)"><div class="hint-body"><details ontoggle="window.__xss=1"><summary>Summary</summary><img src="x" onerror="window.__xss=1"><svg onload="window.__xss=1"><foreignObject><script>window.__xss=1</script></foreignObject></svg><iframe srcdoc="<script>parent.__xss=1</script>" src="https://evil.invalid"></iframe><a href="javascript:window.__xss=1">Link</a></details></div></div>';
   const response=await page.request.post(fixture.origin+'/api/admin/pages/preview',{data:{html}});expect(response.ok()).toBe(true);const clean=(await response.json()).html;expect(clean).not.toMatch(/onerror|ontoggle|onload|javascript:|srcdoc|<script|<svg|data-color=/);
   await page.evaluate(html=>{const editor=(window as any).tinymce.get('editContent');editor.setContent(html);editor.dispatch('change');},clean);
-  const frame=page.locator('.wiki-editor-preview');await expect(frame.locator('article')).toContainText('Summary');
+  const frame=await openPagePreview(page);await expect(frame.locator('article')).toContainText('Summary');
   expect(await frame.locator('body').evaluate(()=>(window as any).__xss)).toBeUndefined();expect(await page.evaluate(()=>(window as any).__xss)).toBeUndefined();
 });

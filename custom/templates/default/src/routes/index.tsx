@@ -1,4 +1,3 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LiveArticle } from "@/components/wiki/page";
-
-export const Route = createFileRoute("/")({ component: () => <LiveArticle /> });
+import { LivePage } from "@/components/wiki/live-page";
+export const Route = createFileRoute("/")({ component: LivePage });

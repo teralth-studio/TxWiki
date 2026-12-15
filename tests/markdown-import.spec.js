@@ -1,3 +1,4 @@
+import {clickEditorTool} from './helpers/editor-tools';
 const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/public-scripts');
 import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import pagePolicy from '../scripts/page-html-policy.js';
@@ -146,9 +147,7 @@ for (const mode of ['new', 'edit']) {
         await page.locator('#editTitle').fill('Imported guide');
       }
 
-      const fileMenu = page.locator('.wiki-tinymce-toolbar .tox-mbtn').filter({ hasText: 'File' });
-      await fileMenu.click();
-      await page.getByRole('menuitem', { name: 'Import Markdown', exact: true }).click();
+      await clickEditorTool(page, 'Markdown');
       const popup = page.locator('.tx-dialog');
       await expect(popup.getByRole('heading')).toHaveText('Import Markdown');
       const file = popup.getByLabel('Markdown file', { exact: true });
@@ -181,7 +180,7 @@ for (const mode of ['new', 'edit']) {
       await expect(page.locator('#editContent pre code')).toContainText(
         'const example = "<script>";',
       );
-      await expect(page.locator('.wiki-editor-preview')).toContainText('Configuration');
+      await expect(page.locator('#editContent')).toContainText('Configuration');
       expect(await page.evaluate(() => !!window.mdExecuted)).toBe(false);
       await page.locator('#editLanguage').selectOption('es');
       await expect(page.locator('#editContent')).toContainText('Texto conservado');

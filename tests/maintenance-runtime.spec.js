@@ -5,6 +5,7 @@ import { wikiDocument, isWikiAsset } from '../scripts/public-frontend.js';
 import { createUpdateMaintenance } from '../scripts/updates/update-maintenance.js';
 
 test('maintenance screen uses the new design and updates progress through the existing API', async ({ page }) => {
+  await page.addInitScript(()=>localStorage.setItem('txwiki.lang','en'));
   const app = express();
   const maintenance = createUpdateMaintenance({ page: wikiDocument('maintenance'), publicAsset: isWikiAsset });
   maintenance.set('preparing', 1);
@@ -21,6 +22,8 @@ test('maintenance screen uses the new design and updates progress through the ex
     await expect(progress).toHaveAttribute('value', '1');
     maintenance.set('staging', 56, 34);
     await expect(progress).toHaveAttribute('value', '56');
+    maintenance.set('complete',100);
+    await expect(page.getByRole('button',{name:'Reload'})).toBeVisible();
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));

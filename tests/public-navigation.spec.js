@@ -30,6 +30,106 @@ async function open(page,{width=1440,theme='light',slug='',closed=false}={}){
   if (width < 1024) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
 }
 const navigation = page => page.getByRole('navigation', { name: 'Pages in this space' });
+
+test('old section links still lead to a heading after its anchor is renamed', async ({ page }) => {
+  const article = { ...pages[0], content: { en: `
+    <p><a href="#wiki-h-installation">Read the setup guide</a></p>
+    ${'<p>Documentation between the link and the destination.</p>'.repeat(45)}
+    <h2 id="wiki-h-setup-guide" data-heading-anchor="true" data-anchor-aliases="wiki-h-installation">Setup guide</h2>` } };
+  await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: {
+    categories, pages, page: article, homePageSlug: article.slug,
+  } }));
+  await page.goto(fixture.origin);
+  await page.getByRole('link', { name: 'Read the setup guide' }).click();
+  await expect(page).toHaveURL(/#wiki-h-installation$/);
+  await expect(page.locator('#wiki-h-setup-guide')).toBeFocused();
+  await expect(page.locator('#wiki-h-setup-guide')).toBeInViewport();
+  await page.reload();
+  await expect(page.locator('#wiki-h-setup-guide')).toBeInViewport();
+});
+
+test('published search fields open wiki search and drawings render', async ({ page }) => {
+  const article = { ...pages[0], content: { en: `
+    <p><span class="wiki-inline-search" data-wiki-search="true">Find a guide</span></p>
+    <figure class="wiki-drawing" data-drawing='{"width":320,"height":160,"shapes":[{"type":"arrow","x":3,"y":3,"toX":70,"toY":80}]}'>
+      <figcaption>Workflow drawing</figcaption>
+    </figure>` } };
+  await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: {
+    categories, pages, page: article, homePageSlug: article.slug,
+  } }));
+  await page.route('**/api/search?*', route => route.fulfill({ json: {
+    results: [{ slug: 'quick', title: 'Quick start', excerpt: 'Getting started' }], tags: [],
+  } }));
+  await page.goto(fixture.origin);
+  await expect(page.locator('figure.wiki-drawing canvas')).toBeVisible();
+  await expect(page.getByText('Workflow drawing')).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Find a guide' });
+  await search.fill('quick');
+  await search.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Search the documentation' });
+  await expect(dialog.getByRole('combobox')).toHaveValue('quick');
+  await expect(dialog.getByText('Quick start')).toBeVisible();
+});
+
+test('published reusable content reads the selected space and links to its source', async ({ page }) => {
+  const article = { ...pages[0], content: { en:
+    '<aside class="wiki-page-embed" data-page-id="41" data-embed-space="handbook">Linked page</aside>',
+  } };
+  await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: {
+    categories, pages, page: article, homePageSlug: article.slug,
+  } }));
+  await page.route('**/api/page-embed/41?*', route => {
+    expect(route.request().headers()['x-wiki-space']).toBe('handbook');
+    return route.fulfill({ json: { page: { slug: 'source', title: 'Source page', excerpt: 'Published excerpt.' } } });
+  });
+  await page.goto(fixture.origin);
+  const embed = page.locator('.wiki-page-embed');
+  await expect(embed.getByRole('link', { name: 'Source page' })).toHaveAttribute('href', '/handbook/source');
+  await expect(embed).toContainText('Published excerpt.');
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`published callouts keep their accent and disclosure in ${theme} mode`, async ({ page }) => {
+    await page.addInitScript(theme => {
+      localStorage.setItem('wiki-theme', theme);
+      document.cookie = 'teralth_cookie_consent=accepted;path=/';
+    }, theme);
+    const article = {
+      ...pages[0],
+      content: { en: `
+        <div class="hint wiki-callout success" data-callout="success" data-icon="fa-book" data-color="#319c78">
+          <div class="wiki-callout-heading"><strong class="wiki-callout-title">Server update</strong></div>
+          <div class="hint-body"><p>Java players can use the new textures.</p><p>Bedrock support is still being prepared.</p></div>
+        </div>
+        <details data-callout="warning"><summary>Maintenance</summary><div class="hint-body">Scheduled for Monday.</div></details>
+        <div class="hint error"><p>Service unavailable.</p></div>
+        <blockquote>Original quotation.</blockquote>
+      ` },
+    };
+    await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: {
+      categories, pages, page: article, homePageSlug: article.slug,
+    } }));
+    await page.goto(fixture.origin);
+    const reader = page.getByRole('article');
+    const success = reader.locator('[data-callout="success"]');
+    const icon = success.locator('.wiki-callout-heading > .hint-icon');
+    await expect(success).toHaveCSS('border-inline-start-width', '4px');
+    await expect(success).toHaveCSS('border-inline-start-color', 'rgb(49, 156, 120)');
+    await expect(icon).toHaveClass(/fa-book/);
+    await expect(icon).toHaveAttribute('aria-hidden', 'true');
+    await expect.poll(() => icon.evaluate(node => getComputedStyle(node, '::before').content)).not.toBe('none');
+    await expect(success.locator('.hint-body > p')).toHaveCount(2);
+
+    const warning = reader.locator('[data-callout="warning"]');
+    await expect(warning).toHaveCSS('border-inline-start-width', '4px');
+    await expect(warning.getByText('Scheduled for Monday.')).toBeHidden();
+    await warning.getByText('Maintenance', { exact: true }).click();
+    await expect(warning.getByText('Scheduled for Monday.')).toBeVisible();
+    await expect(reader.locator('[data-callout="error"] > .hint-icon')).toHaveClass(/fa-circle-xmark/);
+    await expect(reader.locator('blockquote')).not.toHaveClass(/tx-published-callout/);
+  });
+}
+
 for (const width of [320, 390, 768, 1024, 1440]) for (const theme of ['light', 'dark']) {
   test(`nested public categories fit ${width}px in ${theme}`, async ({ page }) => {
     await open(page, { width, theme });
@@ -113,4 +213,55 @@ test('a homepage outside categories shows its workspace and title, with a copyri
   const footer = page.getByRole('contentinfo');
   await expect(footer).toContainText(/© \d{4} Wiki/);
   await expect(footer).not.toContainText('Site loaded in');
+});
+
+test('previous and next follow the sidebar order across categories', async ({ page }) => {
+  const orderedCategories = [
+    { id: 30, parent_id: null, sort_order: 0, is_open: 1, names: { en: 'Guides' } },
+    { id: 10, parent_id: null, sort_order: 1, is_open: 1, names: { en: 'Reference' } },
+    { id: 20, parent_id: 30, sort_order: 2, is_open: 0, names: { en: 'Advanced' } },
+  ];
+  const inApiOrder = [
+    { id: 1, slug: 'welcome', category_id: null, titles: { en: 'Welcome' } },
+    { id: 2, slug: 'reference', category_id: 10, titles: { en: 'Reference page' } },
+    { id: 3, slug: 'advanced', category_id: 20, titles: { en: 'Advanced guide' } },
+    { id: 6, slug: 'start', category_id: 30, sort_order: 0, titles: { en: 'Start here' } },
+    { id: 5, slug: 'draft', category_id: 30, sort_order: 1, publication_status: 'draft', titles: { en: 'Draft' } },
+    { id: 4, slug: 'install', category_id: 30, sort_order: 2, titles: { en: 'Installation' } },
+  ];
+  await page.addInitScript(() => { document.cookie = 'teralth_cookie_consent=accepted;path=/'; });
+  await page.route('**/api/config', route => route.fulfill({ json: {
+    site: { name: 'Wiki' }, spaces: [{ slug: 'main', name: 'Docs' }, { slug: 'handbook', name: 'Handbook' }],
+    languages: ['en'],
+  } }));
+  await page.route(/\/api\/pages(?:\?.*)?$/, route => {
+    expect(route.request().headers()['x-wiki-space']).toBe('handbook');
+    const slug = new URL(route.request().url()).searchParams.get('slug') || 'welcome';
+    return route.fulfill({ json: {
+      categories: orderedCategories, pages: inApiOrder,
+      page: inApiOrder.find(item => item.slug === slug) || null, homePageSlug: 'welcome',
+    } });
+  });
+  const pagination = page.getByRole('navigation', { name: 'Previous and next page' });
+  const previous = pagination.getByRole('link', { name: /^Previous/ });
+  const next = pagination.getByRole('link', { name: /^Next/ });
+  await page.goto(fixture.origin + '/handbook');
+  await expect(pagination).toBeVisible();
+  await expect(previous).toHaveCount(0);
+
+  for (const [slug, title, previousPath] of [
+    ['start', 'Start here', '/handbook'],
+    ['install', 'Installation', '/handbook/start'],
+    ['advanced', 'Advanced guide', '/handbook/install'],
+    ['reference', 'Reference page', '/handbook/advanced'],
+  ]) {
+    await expect(next).toHaveAttribute('href', '/handbook/' + slug);
+    await next.click();
+    await expect(page).toHaveURL(fixture.origin + '/handbook/' + slug);
+    await expect(page.getByRole('article', { name: title, exact: true })).toBeVisible();
+    await expect(previous).toHaveAttribute('href', previousPath);
+  }
+  await expect(next).toHaveCount(0);
+  await previous.click();
+  await expect(page).toHaveURL(fixture.origin + '/handbook/advanced');
 });

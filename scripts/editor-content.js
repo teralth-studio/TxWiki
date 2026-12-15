@@ -3,13 +3,17 @@ const sanitizeHtml = require('sanitize-html');
 const { parseDocument } = require('htmlparser2');
 const { getOuterHTML, removeElement, appendChild, prepend, textContent } = require('domutils');
 const basePolicy = require('./page-html-policy');
-const settings = require(require('./project-layout').publicFile('wiki-editor-settings.js'));
-const blockSchema = require(require('./project-layout').publicFile('wiki-block-schema.js'));
+const settings = require('./editor-contract/frame-policy');
+const blockSchema = require('./editor-contract/block-schema');
 function hasInternalNotes(value) {
   const stack = [parseDocument(String(value || ''))];
   while (stack.length) {
     const node = stack.pop();
     if (node.attribs && Object.hasOwn(node.attribs, 'data-internal')) return true;
+    const encoded = node.attribs?.['data-tx-block'];
+    if (encoded && encoded.length <= 65000) {
+      try { const value = JSON.parse(encoded); if (typeof value?.[0] === 'string' && value[0].startsWith('Nota interna')) return true; } catch {}
+    }
     for (const child of node.children || []) stack.push(child);
   }
   return false;
@@ -103,6 +107,15 @@ function cleanContent(value, options = {}) {
     if (++nodes > 50000 || depth > 50)
       throw Object.assign(Error('The document has too many elements or nesting levels.'), { status: 413 });
     for (const child of [...(node.children || [])]) {
+      const encodedBlock = child.attribs?.['data-tx-block'];
+      if (encodedBlock) {
+        let value;
+        try { if (encodedBlock.length <= 65000) value = JSON.parse(encodedBlock); } catch {}
+        if (child.name !== 'div' || !Array.isArray(value) || value.length !== 2 || typeof value[0] !== 'string' ||
+          value[0].length > 100 || !value[1] || typeof value[1] !== 'object' || Array.isArray(value[1]) ||
+          Object.entries(value[1]).length > 18 || Object.entries(value[1]).some(([name, field]) => name.length > 80 || typeof field !== 'string' || field.length > 30000)) delete child.attribs['data-tx-block'];
+        else if (value[0].startsWith('Nota interna')) child.attribs['data-internal'] = 'true';
+      }
       if (child.attribs && Object.hasOwn(child.attribs, 'data-internal')) {
         if (!options.internalNotes) {
           removeElement(child);
@@ -203,6 +216,13 @@ function assertFrameChanges(previous, incoming, allowed) {
     for (const html of Object.values(contentMap(value))) {
       const walk = (node) => {
         if (node.name === 'iframe') found.push(getOuterHTML(node));
+        const block = node.attribs?.['data-tx-block'];
+        if (block) {
+          const [name, fields] = JSON.parse(block);
+          if (fields.URL && fields['Restringir incrustación'] !== 'true' && (
+            name === 'YouTube' || validFrameUrl(fields.URL)
+          )) found.push(JSON.stringify([name, fields.URL]));
+        }
         for (const child of node.children || []) walk(child);
       };
       walk(parseDocument(html));

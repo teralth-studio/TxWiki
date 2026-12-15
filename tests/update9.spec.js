@@ -134,12 +134,10 @@ for (const width of [390, 1440]) for (const theme of ['light', 'dark']) {
     await page.locator('#addPageTag').click();
     await expect(page.locator('.tag-chip')).toContainText('Preview tag');
     await page.locator('#editContent').fill('Previewed content');
-    await expect(page.locator('.wiki-editor-preview')).toContainText('Previewed content');
+    await expect(page.locator('#editContent')).toContainText('Previewed content');
+    await expect(page.locator('.wiki-editor-preview')).toHaveCount(0);
 
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-    if (width === 1440) {
-      await expect(page.locator('.wiki-live-reader')).toBeVisible();
-    }
     await page.locator('#pageEditorSettingsPanel').scrollIntoViewIfNeeded();
     await page.screenshot({path:test.info().outputPath(`txwiki-update9-${width}-${theme}.png`),fullPage:true});
   });
@@ -241,7 +239,8 @@ test('installed updates paginate five at a time and keep the current version', a
   await page.locator('.update-history-pagination').getByRole('button',{name:'Page 3',exact:true}).click();
   await expect(page.locator('.update-history-row')).toHaveCount(2);
   await expect(page.locator('#updateVersionBadge')).toContainText('1.7.8');
-  await expect(page.locator('.update-install-section')).not.toContainText('The ZIP SSH key must match');
+  await expect(page.locator('#adminContent input[type="file"]')).toHaveCount(0);
+  await expect(page.locator('#updateReleaseStatus')).toContainText('Your system is up to date.');
 });
 
 test('space dialogs keep localized names and validate shared slugs', async ({page}) => {

@@ -1,4 +1,4 @@
-import {clickEditorTool,closeEditorToolbarOverflow} from '../helpers/editor-tools';
+import {clickEditorTool,closeEditorPalette,openEditorPalette,openPagePreview} from '../helpers/editor-tools';
 import {test,expect}from'@playwright/test';
 import fs from'node:fs/promises';
 import{startWikiEditorServer,fixturePage}from'../helpers/wiki-editor-server';
@@ -8,15 +8,15 @@ test.beforeEach(async({page})=>{await page.addInitScript(()=>{document.cookie='t
 const code=(name='sample.yaml',language='yaml',text='name: example\nactive: true')=>'<div class="wiki-code-group"><div class="wiki-code-file" data-filename="'+name+'" data-language="'+language+'" data-collapsed="auto" data-wrap="auto" data-line-numbers="true" data-highlight="2"><p class="wiki-code-label">'+name+'</p><pre><code class="language-'+language+'">'+text+'</code></pre></div></div>';
 async function edit(page){await page.goto(fixture.origin+'/admin/pages/edit/1?space=main');await expect(page.locator('#savePage')).toBeEnabled();}
 async function setHtml(page,html){await page.evaluate(html=>{const editor=(window as any).tinymce.get('editContent');editor.setContent(html);editor.dispatch('change');},html);}
-async function preview(page){await expect(page.locator('.wiki-editor-preview')).toBeVisible();return page.locator('.wiki-editor-preview');}
+const preview = openPagePreview;
 for(const theme of['dark','light'])for(const width of[390,1440])test(`nested mandatory blocks render and round-trip at ${width} ${theme}`,async({page})=>{
   await page.setViewportSize({width,height:900});await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);await edit(page);
   const html='<h1>🌍 Café guide</h1><div class="hint wiki-callout custom" data-callout="custom" data-color="#ffffff" data-icon="fa-lightbulb"><div class="wiki-callout-heading"><strong class="wiki-callout-title">A custom callout</strong></div><div class="hint-body"><blockquote><details class="wiki-spoiler" data-open="true" open><summary>Nested details</summary><div class="spoiler-body"><h2>✨ Nested heading</h2>'+code()+'<table><tr><th colspan="2">Header</th></tr><tr><td>One</td><td>Two</td></tr></table></div></details></blockquote></div></div><h2>✨ Nested heading</h2><details class="wiki-api" data-method="POST" data-path="/api/items/{id}" data-base-url="https://example.com" data-open="true" open><summary><span class="wiki-api-method">POST</span><code class="wiki-api-path">/api/items/{id}</code><strong class="wiki-api-title">Create item</strong></summary><div class="wiki-api-body"><h3>Request body</h3><p>Describe the request.</p>'+code('request.json','json','{&quot;active&quot;:true}')+'</div></details><div class="wiki-card-grid" data-columns="3"><a class="external-link-card wiki-linkcard" href="https://example.com" target="_blank" rel="noopener noreferrer"><span><strong>External resource</strong><small>Description</small></span></a><a class="external-link-card wiki-linkcard" href="/home"><span><strong>Internal page</strong></span></a></div>';
   await setHtml(page,html);
-  await expect(page.locator('.wiki-editor-preview')).toContainText('✨ Nested heading');
   const ids=await page.locator('#editContent h1,#editContent h2,#editContent h3').evaluateAll(nodes=>nodes.map(node=>node.id));expect(new Set(ids).size).toBe(ids.length);expect(ids[0]).toBe('wiki-h-cafe-guide');
   const originalEditor=await page.evaluate(()=>(window as any).tinymce.get('editContent').id);
   const frame=await preview(page);
+  await expect(frame).toContainText('✨ Nested heading');
   await expect(frame.locator('.wiki-callout')).toBeVisible();await expect(frame.locator('.wiki-spoiler')).toHaveAttribute('open','');await expect(frame.locator('.wiki-api')).toContainText('POST');
   await expect(frame.locator('.wiki-code-heading')).toHaveCount(2);await expect(frame.locator('.wiki-code-marker.is-highlighted').first()).toBeVisible();
   const color=await frame.locator('.wiki-callout').evaluate(node=>getComputedStyle(node).getPropertyValue('--wiki-callout-color'));expect(color.trim()).not.toBe('');
@@ -40,9 +40,30 @@ test('code tabs copy and download complete diff text while collapsed, with safe 
   await frame.getByRole('tab',{name:'main.js',exact:true}).click();await expect(frame.locator('.wiki-code-file').nth(1)).toBeVisible();await expect(frame.locator('.wiki-code-file').first()).toBeHidden();
 });
 test('native callout, spoiler and link-card dialogs edit content and cancel reliably',async({page})=>{
-  await edit(page);await clickEditorTool(page,'Custom callout');const dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Custom title');await dialog.getByRole('textbox',{name:'Search icons',exact:true}).fill('light');await dialog.getByRole('combobox',{name:'Icon',exact:true}).selectOption('lightbulb');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(page.locator('#editContent [data-callout="custom"]')).toContainText('Custom title');
-  await clickEditorTool(page,"Spoiler");await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Details');await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);
-  await page.getByRole('button',{name:'Link card',exact:true}).click();await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Resource');await dialog.getByRole('textbox',{name:'URL',exact:true}).fill('https://example.com');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(page.locator('#editContent .external-link-card')).toHaveAttribute('rel','noopener noreferrer');
+  await edit(page);await clickEditorTool(page,'Hint');const dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Custom title');await dialog.getByRole('textbox',{name:'Search icons',exact:true}).fill('light');await dialog.getByRole('combobox',{name:'Icon',exact:true}).selectOption('lightbulb');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(page.locator('#editContent [data-callout="custom"]')).toContainText('Custom title');
+  await clickEditorTool(page,"Expandable");await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Details');await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);
+  await clickEditorTool(page,'Link card');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Resource');await dialog.getByRole('textbox',{name:'URL',exact:true}).fill('https://example.com');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(page.locator('#editContent .external-link-card')).toHaveAttribute('rel','noopener noreferrer');
+});
+
+for (const width of [390, 1440]) test(`insert dialogs group related fields and fit ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await edit(page);
+  await clickEditorTool(page, 'Hint');
+  const dialog = page.getByRole('dialog', { name: 'Edit callout' });
+  await expect(dialog.getByText('Appearance', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Behavior', { exact: true })).toBeVisible();
+  const type = await dialog.getByRole('combobox', { name: 'Type', exact: true }).boundingBox();
+  const title = await dialog.getByRole('textbox', { name: 'Title', exact: true }).boundingBox();
+  expect(title!.y).toBeGreaterThanOrEqual(type!.y - 2);
+  if (width < 540) expect(title!.y).toBeGreaterThan(type!.y + type!.height);
+  else expect(title!.x).toBeGreaterThan(type!.x + type!.width);
+  const bounds = (await dialog.boundingBox())!;
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+  await page.screenshot({ path: test.info().outputPath('insert-callout.png') });
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 });
 test('preset callouts insert immediately; only Custom callout opens its editor',async({page})=>{
   await edit(page);
@@ -51,44 +72,23 @@ test('preset callouts insert immediately; only Custom callout opens its editor',
     await expect(page.locator('.tox-dialog')).toHaveCount(0);
     await expect(page.locator(`#editContent .hint.${type}`)).toHaveCount(1);
   }
-  await clickEditorTool(page,'Custom callout');
+  await clickEditorTool(page,'Hint');
   await expect(page.locator('.tox-dialog')).toBeVisible();
   await page.locator('.tox-dialog').getByRole('button',{name:'Cancel',exact:true}).click();
 });
-test('Insert dropdown omits blocks already available on the main toolbar',async({page})=>{
+test('insertion and editor tools share a single searchable palette', async ({ page }) => {
   await edit(page);
-  const reveal=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});
-  if(await reveal.isVisible())await reveal.click();
-  const promoted=['Success','Info','Warning','Error','Custom callout','Spoiler','Link card','Card grid','Page embed','Diagram','Columns','FAQ','Attachment','Code files','API endpoint','Math formula'];
-  for(const name of promoted)
-    await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
-  for(const name of ['Card grid','Diagram','Columns'])
-    await expect(page.getByRole('button',{name,exact:true}).locator('svg')).toHaveCount(1);
-
-  await clickEditorTool(page,'Insert');
-  const menu=page.getByRole('menu');
-  for(const name of promoted)
-    await expect(menu.getByRole('menuitem',{name,exact:true})).toHaveCount(0);
-  for(const name of ['File tree','Import OpenAPI','Image hotspots'])
-    await expect(menu.getByRole('menuitem',{name,exact:true})).toBeVisible();
-  await expect(menu.getByRole('menuitem',{name:'Keyboard key',exact:true}).locator('svg')).toHaveCount(1);
-
-  await page.keyboard.press('Escape');
-  await page.locator('.tox-menubar .tox-mbtn').filter({hasText:'Insert'}).click();
-  const nativeInsertMenu=page.getByRole('menu');
-  for(const name of ['Special character','Emojis'])
-    await expect(nativeInsertMenu.getByRole('menuitem',{name,exact:true})).toHaveCount(0);
-  await page.getByRole('menuitem',{name:'Wiki blocks',exact:true}).hover();
-  const blocksMenu=page.getByRole('menu').last();
-  for(const name of promoted)
-    await expect(blocksMenu.getByRole('menuitem',{name,exact:true})).toHaveCount(0);
-  for(const name of ['File tree','Import OpenAPI','Image hotspots'])
-    await expect(blocksMenu.getByRole('menuitem',{name,exact:true})).toBeVisible();
+  const palette = await openEditorPalette(page);
+  for (const name of ['Basic blocks', 'Advanced blocks', 'Reusable content', 'Quickstarts', 'Inline', 'Import', 'Formatting', 'Editing'])
+    await expect(palette.locator('.wiki-block-palette-results > strong').getByText(name, { exact: true })).toHaveCount(1);
+  await palette.getByRole('searchbox').fill('/mermaid');
+  await expect(palette.getByRole('button', { name: 'Mermaid', exact: true })).toBeVisible();
+  await expect(page.locator('.wiki-tinymce-toolbar, .tox-menubar')).toHaveCount(0);
 });
 for(const theme of ['dark','light'])test(`image upload dialog uses ${theme} theme surfaces`,async({page})=>{
   await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
   await edit(page);
-  await clickEditorTool(page,'Insert/edit image');
+  await clickEditorTool(page,'Insert images…');
   const dialog=page.locator('.tox-dialog');
   await dialog.getByRole('tab',{name:'Upload',exact:true}).click();
   const dropzone=dialog.locator('.tox-dropzone');
@@ -119,27 +119,26 @@ for(const theme of ['dark','light'])test(`image upload dialog uses ${theme} them
   expect(colors.buttonBackground).toBe(colors.panel);
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
 });
-for(const theme of ['dark','light'])test(`block format previews follow ${theme} theme and fit their text`,async({page})=>{
-  await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
+test('formatting from the palette preserves the selected text and can be undone', async ({ page }) => {
   await edit(page);
-  const reveal=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});
-  if(await reveal.isVisible())await reveal.click();
-  const selector=page.locator('.tox-tbtn--select[aria-label="Block Paragraph"]');
-  await selector.click();
-  const previews=await page.locator('.tox-collection--list .tox-collection__item').evaluateAll(items=>items.flatMap(item=>{
-    const preview=item.querySelector('.tox-collection__item-label > :is(p,h1,h2,h3,h4,h5,h6,pre)');
-    if(!preview)return[];
-    const label=item.querySelector('.tox-collection__item-label');
-    return[{text:preview.textContent,background:getComputedStyle(preview).backgroundColor,color:getComputedStyle(preview).color,itemHeight:item.getBoundingClientRect().height,labelHeight:label.getBoundingClientRect().height,textHeight:preview.getBoundingClientRect().height}];
-  }));
-  const expectedTextColor=await page.evaluate(()=>getComputedStyle(document.body).color);
-  expect(previews.length).toBeGreaterThan(0);
-  for(const preview of previews){
-    expect(preview.background).toBe('rgba(0, 0, 0, 0)');
-    expect(preview.color).toBe(expectedTextColor);
-    expect(preview.labelHeight).toBeGreaterThanOrEqual(preview.textHeight);
-    expect(preview.itemHeight).toBeGreaterThanOrEqual(preview.labelHeight);
-  }
+  await setHtml(page, '<p>Format this text</p>');
+  const paragraph = page.locator('#editContent p');
+  await paragraph.click();
+  await paragraph.evaluate(node => {
+    const selection = window.getSelection()!;
+    selection.selectAllChildren(node);
+  });
+  await clickEditorTool(page, 'Bold');
+  await expect(paragraph.locator('strong')).toHaveText('Format this text');
+  await clickEditorTool(page, 'Undo');
+  await expect(paragraph).toHaveText('Format this text');
+  await expect(paragraph.locator('strong')).toHaveCount(0);
+  await paragraph.evaluate(node => window.getSelection()!.selectAllChildren(node));
+  await clickEditorTool(page, 'Text color');
+  const color = page.getByRole('dialog', { name: 'Text color' });
+  await color.getByRole('textbox', { name: 'Text color' }).fill('#bb4455');
+  await color.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(paragraph.locator('span')).toHaveCSS('color', 'rgb(187, 68, 85)');
 });
 for(const theme of ['dark','light'])test(`inline code is readable in ${theme} admin editor`,async({page})=>{
   await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
@@ -208,7 +207,7 @@ for(const theme of ['dark','light'])test(`callout info color matches between edi
 for(const theme of ['dark','light'])test(`character and emoji dialogs follow the ${theme} theme`,async({page})=>{
   await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
   await edit(page);
-  for(const tool of ['Special character','Emojis']){
+  for(const tool of ['Special character','Emoji']){
     await clickEditorTool(page,tool);
     const dialog=page.locator('.tox-dialog');
     await expect(dialog).toBeVisible();
@@ -225,7 +224,7 @@ for(const theme of ['dark','light'])test(`callout type selector follows the ${th
   await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
   await edit(page);
   await clickEditorTool(page,'Info');
-  await closeEditorToolbarOverflow(page);const heading=page.locator('#editContent .wiki-callout-heading');await heading.evaluate(element=>element.scrollIntoView({block:'center'}));await heading.dblclick();
+  await closeEditorPalette(page);const heading=page.locator('#editContent .wiki-callout-heading');await heading.evaluate(element=>element.scrollIntoView({block:'center'}));await heading.dblclick();
   const dialog=page.locator('.tox-dialog');
   await expect(dialog).toBeVisible();
   const typeSelector=dialog.locator('.tox-form__group').first().locator('select,button,[role="combobox"]');
@@ -240,17 +239,6 @@ for(const theme of ['dark','light'])test(`callout type selector follows the ${th
   });
   expect(selectorColors).toEqual(expectedColors);
 });
-for(const theme of ['dark','light'])test(`TinyMCE menu titles use a subtle ${theme} focus state`,async({page})=>{
-  await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
-  await edit(page);
-  const viewMenu=page.locator('.wiki-tinymce-toolbar .tox-mbtn').filter({hasText:'View'});
-  await viewMenu.focus();
-  const colors=await viewMenu.evaluate(node=>({background:getComputedStyle(node).backgroundColor,color:getComputedStyle(node).color,shadow:getComputedStyle(node).boxShadow}));
-  const textColor=await page.locator('html > body').evaluate(node=>getComputedStyle(node).color);
-  expect(colors.background).not.toBe('rgb(255, 255, 255)');
-  expect(colors.color).toBe(textColor);
-  expect(colors.shadow).toBe('none');
-});
 for(const theme of ['dark','light'])test(`selected character categories use an underline in ${theme} mode`,async({page})=>{
   await page.addInitScript(theme=>localStorage.setItem('wiki-theme',theme),theme);
   await edit(page);
@@ -262,19 +250,40 @@ for(const theme of ['dark','light'])test(`selected character categories use an u
   expect(styles.background).toBe('rgba(0, 0, 0, 0)');
   expect(styles.decoration).toContain('underline');
 });
+test('OpenAPI imports parameters, schemas and examples as editable content', async ({ page }) => {
+  await edit(page);
+  await clickEditorTool(page, 'OpenAPI');
+  const dialog = page.locator('.tox-dialog');
+  const spec = { openapi: '3.0.3', paths: { '/items': { post: {
+    parameters: [{ in: 'query', name: 'limit', description: 'Maximum item count' }],
+    requestBody: { content: { 'application/json': { schema: { type: 'object' }, example: { title: 'New item' } } } },
+    responses: { '201': { description: 'Created', content: { 'application/json': { example: { id: 1 } } } } },
+  } } } };
+  await dialog.getByRole('textbox', { name: 'JSON or YAML', exact: true }).fill(JSON.stringify(spec));
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(dialog).toContainText('Select endpoints');
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  const endpoint = page.locator('#editContent .wiki-api');
+  await expect(endpoint).toContainText('Maximum item count');
+  await expect(endpoint.locator('pre')).toHaveCount(3);
+  await expect(endpoint.locator('pre').nth(0)).toContainText('"type": "object"');
+  await expect(endpoint.locator('pre').nth(1)).toContainText('"title": "New item"');
+  await expect(endpoint.locator('pre').nth(2)).toContainText('"id": 1');
+});
+
 test('OpenAPI JSON and YAML import previews selected endpoints without resolving references',async({page})=>{
-  await edit(page);await clickEditorTool(page,'Insert');await page.getByRole('menuitem',{name:'Import OpenAPI',exact:true}).click();const dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'JSON or YAML',exact:true}).fill('openapi: 3.0.3\npaths:\n  /items:\n    get:\n      tags: [Items]\n      summary: List items\n      responses:\n        "200":\n          description: Success\n    post:\n      tags: [Items]\n      summary: Create item\n');await dialog.getByRole('button',{name:'Continue',exact:true}).click();await expect(dialog).toContainText('Select endpoints');await dialog.getByText('POST /items — Create item',{exact:true}).click();await expect(dialog.getByRole('checkbox',{name:'POST /items — Create item',exact:true})).not.toBeChecked();await dialog.getByRole('button',{name:'Import',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(page.locator('#editContent .wiki-api')).toHaveCount(1);await expect(page.locator('#editContent .wiki-api')).toHaveAttribute('data-method','GET');
+  await edit(page);await clickEditorTool(page, 'OpenAPI');const dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'JSON or YAML',exact:true}).fill('openapi: 3.0.3\npaths:\n  /items:\n    get:\n      tags: [Items]\n      summary: List items\n      responses:\n        "200":\n          description: Success\n    post:\n      tags: [Items]\n      summary: Create item\n');await dialog.getByRole('button',{name:'Continue',exact:true}).click();await expect(dialog).toContainText('Select endpoints');await dialog.getByText('POST /items — Create item',{exact:true}).click();await expect(dialog.getByRole('checkbox',{name:'POST /items — Create item',exact:true})).not.toBeChecked();await dialog.getByRole('button',{name:'Import',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(page.locator('#editContent .wiki-api')).toHaveCount(1);await expect(page.locator('#editContent .wiki-api')).toHaveAttribute('data-method','GET');
   const parsed=await page.evaluate(()=>(window as any).tinymce.get('editContent').wikiParseOpenApi('{"swagger":"2.0","paths":{"/legacy":{"get":{"summary":"Legacy"}}}}'));expect(parsed[0].path).toBe('/legacy');
 });
 test('native code-file dialog adds files and keeps per-file options',async({page})=>{
-  await edit(page);await clickEditorTool(page,"Code files");const dialog=page.locator('.tox-dialog');
+  await edit(page);await clickEditorTool(page,"Code block");const dialog=page.locator('.tox-dialog');
   await dialog.getByRole('textbox',{name:'File name',exact:true}).fill('../../first.yaml');await dialog.getByRole('combobox',{name:'Language',exact:true}).selectOption('yaml');await dialog.getByRole('textbox',{name:'Code',exact:true}).fill('key: value');
   await dialog.getByRole('button',{name:'Add file',exact:true}).click();await dialog.getByRole('textbox',{name:'File name',exact:true}).fill('second.js');await dialog.getByRole('combobox',{name:'Language',exact:true}).selectOption('javascript');await dialog.getByRole('textbox',{name:'Code',exact:true}).fill('console.log("Hello")');await dialog.getByRole('combobox',{name:'Line wrapping',exact:true}).selectOption('true');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(dialog).toHaveCount(0);
   await expect(page.locator('#editContent .wiki-code-file')).toHaveCount(2);await expect(page.locator('#editContent .wiki-code-file').first()).toHaveAttribute('data-filename','first.yaml');await expect(page.locator('#editContent .wiki-code-file').nth(1)).toHaveAttribute('data-wrap','true');
 });
 test('slash menu inserts native blocks with keyboard navigation',async({page})=>{
   await edit(page);await setHtml(page,'<p></p>');await page.locator('#editContent').click();await page.keyboard.type('/spoiler');
-  const spoiler=page.getByRole('menuitem',{name:'Spoiler',exact:true});
+  const spoiler=page.getByRole('menuitem',{name:'Expandable',exact:true});
   await expect(spoiler).toBeVisible();
   await expect(page.getByRole('menuitem',{name:'Success',exact:true})).toHaveCount(0);
   await expect(page.getByRole('menuitem',{name:'Image hotspots',exact:true})).toHaveCount(0);
@@ -285,10 +294,25 @@ test('slash menu inserts native blocks with keyboard navigation',async({page})=>
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(dialog).toHaveCount(0);
 });
+
+test('Markdown shortcuts format headings and dividers while typing', async ({ page }) => {
+  await edit(page);
+  await setHtml(page, '<p></p>');
+  const content = page.locator('#editContent');
+  await content.locator('p').click();
+  await page.keyboard.type('## Heading from Markdown');
+  await expect(content.locator('h2')).toHaveText('Heading from Markdown');
+  await setHtml(page, '<h2>Heading from Markdown</h2><p></p>');
+  await content.locator('p').click();
+  await page.keyboard.type('---');
+  await expect(content.locator('p')).toHaveText('---');
+  await page.keyboard.press('Enter');
+  await expect(content.locator('hr')).toHaveCount(1);
+});
 test('integrated page settings retain preview state and leaving a page disposes the old editor',async({page})=>{
   await edit(page);await setHtml(page,'<h2>Draft heading</h2><p>Draft text</p>');await preview(page);
   await expect(page.locator('.wiki-editor-tabs')).toHaveCount(0);await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();
-  await expect(page.locator('.wiki-editor-preview')).toBeVisible();await expect(page.locator('#editContent')).toBeVisible();
+  await expect(page.locator('.wiki-editor-preview')).toBeVisible();await page.getByRole('button', { name: 'Back to editor' }).click();await expect(page.locator('#editContent')).toBeVisible();
   await expect(page.locator('#editContent')).toContainText('Draft text');
   await page.locator('#savePage').click();await expect(page.locator('.Toastify__toast')).toContainText('Page saved');await page.locator('#adminNavigation [data-tab=pages]').click();await expect(page.locator('#pageEditor')).toHaveCount(0);expect(await page.evaluate(()=>(window as any).tinymce.get('editContent'))).toBeNull();await expect(page.locator('.topbar')).toBeHidden();
 });

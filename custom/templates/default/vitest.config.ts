@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import path from "node:path";
 
 export default defineConfig({
-  root: path.resolve(__dirname),
+  root: __dirname,
   plugins: [react()],
   test: {
     environment: "jsdom",
@@ -12,6 +12,6 @@ export default defineConfig({
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
   },
   resolve: {
-    alias: { "@": path.resolve(__dirname, "./src"), "@wiki-client": path.resolve(__dirname, "../../../scripts/wiki-client") },
+    alias: { "@/components/admin": path.resolve(__dirname, "../../panel_templates/default/components"), "@": path.resolve(__dirname, "./src"), "@wiki-client": path.resolve(__dirname, "../../../scripts/wiki-client") },
   },
 });

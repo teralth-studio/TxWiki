@@ -1,1 +1,0 @@
-import{Wn as e}from"./ui-B_kLFZrI.js";import{u as t}from"./index-B1T4h5YU.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`maintenance`});export{r as component};

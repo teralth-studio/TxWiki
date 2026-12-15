@@ -1,21 +1,24 @@
-import { profileName } from "@/data/users";
+import { useLiveCaptcha } from "@/components/auth/live-captcha";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@wiki-client/api";
+import {
+  readAccount, saveAccount, changePassword, requestEmailChange, confirmProfileEmail, updateAvatar, readPublicSettings, savePublicSettings, updateBanner,
+  saveNotifications, linkProvider, unlinkProvider, listPasskeys, deletePasskey,
+  setupSecondFactor, activateSecondFactor, disableSecondFactor, regenerateRecoveryCodes,
+} from "@wiki-client/endpoints";
+import { registerPasskey } from "@wiki-client/webauthn";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, Download, Eye, EyeOff, ExternalLink, Fingerprint, ImagePlus, Info, KeyRound, Lock, MailCheck, Plug, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { formatDate, usePrefs, useT } from "@/lib/prefs";
-import { type Lang } from "@/lib/i18n";
-import { useSite, type Provider } from "@/data/site";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { localImage, safeLink, text } from "@/lib/presentation";
-import { readAccount, confirmProfileEmail, saveAccount, updateAvatar, requestEmailChange, readPublicSettings, savePublicSettings, updateBanner, saveNotifications, linkProvider, unlinkProvider, changePassword, listPasskeys, setupSecondFactor, activateSecondFactor, disableSecondFactor, regenerateRecoveryCodes, deletePasskey } from "@wiki-client/endpoints";
-import { registerPasskey } from "@wiki-client/webauthn";
-import { CaptchaWidget, useCaptcha } from "@/components/auth/captcha";
-import { toUser } from "@/data/users";
+import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
+import { LANGS, type Lang } from "@/lib/i18n";
+import { SITE } from "@/data/site";
+import type { User, Visibility } from "@/data/users";
 import { CopyButton, EmptyState, PasswordDialog, PasswordField, Pill, RoleBadge, Spinner, TextField, UserAvatar } from "@/components/common/ui";
-import { ProviderIcon } from "@/components/common/icons";
-import { CodeInput, PasswordRules, passwordValid } from "@/components/auth/screens";
+import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
+import { Captcha, CodeInput, PasswordRules, passwordValid } from "@/components/auth/screens";
 import { BioEditor } from "@/components/editor/bio-editor";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -38,31 +41,22 @@ function useSaver() {
   const [busy, setBusy] = useState(false);
   return {
     busy,
-    async save(action: () => Promise<void>, msg?: string) {
-      if (busy) return;
+    save: (operation: () => Promise<unknown>, done?: () => void, msg?: string) => {
       setBusy(true);
-      try { await action(); toast.success(msg || t("Cambios guardados.")); }
-      catch (error) { toast.error(t(error instanceof Error ? error.message : "No se pudo completar la solicitud.")); }
-      finally { setBusy(false); }
+      void operation().then(() => { done?.(); toast.success(msg ?? t("Cambios guardados.")); })
+        .catch(error => toast.error(error instanceof Error ? error.message : String(error)))
+        .finally(() => setBusy(false));
     },
   };
 }
-const notificationOptions = [
-  ["loginNotifications", "Nuevos inicios de sesión", "Te avisamos cuando alguien entra en tu cuenta desde un dispositivo nuevo."],
-  ["followerNotifications", "Nuevo seguidor", "Te avisamos cuando alguien empieza a seguirte."],
-  ["feedPostNotifications", "Nuevo mensaje en tu feed", "Te avisamos cuando alguien publica en tu perfil."],
-  ["feedReplyNotifications", "Nueva respuesta en tu feed", "Te avisamos cuando alguien responde a una publicación de tu perfil."],
-] as const;
-type NotificationPreferences = Partial<Record<(typeof notificationOptions)[number][0], boolean>>;
-
-type Profile = {
-  user: Record<string, unknown>;
-  profile: NotificationPreferences & { fullName?: string; avatar?: string; preferredLanguage?: string; timeZone?: string | null; usernameChangeAvailableAt?: number };
-  timeZones?: string[];
-  connections: { provider: Provider; name: string; linked: { displayName: string } | null }[];
+type AccountData = {
+  profile: { fullName?: string; preferredLanguage?: Lang; timeZone?: string; usernameChangeAvailableAt?: number;
+    loginNotifications?: boolean; followerNotifications?: boolean; feedPostNotifications?: boolean; feedReplyNotifications?: boolean };
+  timeZones: string[];
+  connections: { provider: string; name: string; linked: { displayName: string } | null }[];
 };
-export function useAccount() {
-  return useQuery({ queryKey: ["profile-account"], queryFn: () => readAccount<Profile>(), staleTime: 15_000 });
+function useAccountData() {
+  return useQuery({ queryKey: ["account-details"], queryFn: ({signal}) => readAccount<AccountData>({signal}), retry: false });
 }
 function SaveBar({ dirty, busy, onSave, onCancel, label }: { dirty: boolean; busy: boolean; onSave: () => void; onCancel: () => void; label?: string }) {
   const t = useT();
@@ -82,26 +76,23 @@ function ToggleRow({ label, desc, checked, onChange, disabled }: { label: string
     </label>
   );
 }
-function useMe() {
+const useMe = (): User => {
   const { me } = usePrefs();
-  const { data } = useAccount();
-  if (!me || !data) throw new Error("Settings need a signed-in user");
-  return toUser({ ...data.user, ...data.profile });
-}
+  if (!me) throw new Error("Settings need a signed-in user");
+  return me;
+};
 
 /* ---------- /settings/summary ---------- */
 export function SummarySection() {
-  const { t, lang, timeZone } = usePrefs();
+  const { t, lang,timeZone } = usePrefs();
   const me = useMe();
-  const { enabledLanguages } = useSite(lang);
-  const { data } = useAccount();
   const rows: [string, ReactNode][] = [
     [t("Usuario"), <span key="u" className="font-mono text-[0.9em]">@{me.username}</span>],
     [t("Nombre"), me.name],
     [t("Correo electrónico"), me.email],
-    [t("Miembro desde"), formatDate(me.joined, lang, false, timeZone)],
-    [t("Idioma"), enabledLanguages.find(l => l.code === lang)?.name],
-    [t("Autenticación"), <span key="a" className="flex flex-wrap gap-1.5"><Pill tone="success"><ShieldCheck className="size-3" aria-hidden />{t(data?.user["twoFactorEnabled"] ? "2FA activa" : "Desactivada")}</Pill><Pill>{t("Contraseña")}</Pill>{data?.connections.filter(entry => entry.linked).map(entry => <Pill key={entry.provider}>{entry.name}</Pill>)}</span>],
+    [t("Miembro desde"), me.joined ? formatDate(me.joined,lang,false,timeZone) : "—"],
+    [t("Idioma"), LANGS.find((l) => l.code === lang)?.name],
+    [t("Autenticación"), <span key="a" className="flex flex-wrap gap-1.5"><Pill>{t(me.twoFactorEnabled ? "2FA activa" : "Desactivada")}</Pill><Pill>{t("Contraseña")}</Pill></span>],
   ];
   return (
     <Block title={t("Resumen")} desc={t("Tu identidad y el estado de tu cuenta.")}>
@@ -115,7 +106,7 @@ export function SummarySection() {
         ))}
       </dl>
       <div className="flex flex-wrap gap-2">
-        <Button asChild size="sm" variant="outline"><Link to="/profile/$id" params={{ id: profileName(me.username, me.id) }}><ExternalLink aria-hidden />{t("Ver perfil público")}</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link to="/profile/$id" params={{ id: me.id }}><ExternalLink aria-hidden />{t("Ver perfil público")}</Link></Button>
         <Button asChild size="sm" variant="outline"><Link to="/settings/$section" params={{ section: "security" }}><Lock aria-hidden />{t("Seguridad")}</Link></Button>
       </div>
     </Block>
@@ -123,110 +114,86 @@ export function SummarySection() {
 }
 
 /* ---------- /settings/settings ---------- */
-function useAccountPermission(key: string) {
-  return usePrefs().me?.permissions?.includes("account." + key) ?? true;
-}
-
 export function AccountSection() {
-  const { t, lang, setLang, refreshSession, timeZone } = usePrefs();
+  const { t, lang, timeZone, setLang, refreshSession } = usePrefs();
+  const account = useAccountData();
+  const [upload, setUpload] = useState<File>();
+  const [zone, setZone] = useState("");
   const me = useMe();
-  const client = useQueryClient();
-  const { enabledLanguages, timezone: siteTimeZone } = useSite(lang);
-  const account = useAccount().data!;
-  const preferred = enabledLanguages.find(item => item.code === account.profile.preferredLanguage)?.code || lang;
-  const canUploadAvatar = useAccountPermission("avatar");
-  const canChangeUsername = useAccountPermission("username");
-  const canChangeName = useAccountPermission("full_name");
-  const canChangeEmail = useAccountPermission("email");
-  const cooldown = Number(account.profile.usernameChangeAvailableAt);
-  const locked = cooldown > Date.now();
+  const state = useViewState();
+  const availableAt=account.data?.profile.usernameChangeAvailableAt || 0;
+  const locked=availableAt>Date.now();
   const saver = useSaver();
-  const [photo, setPhoto] = useState<File | null | undefined>();
-  const [f, setF] = useState({ username: me.username, name: account.profile.fullName || "", lang: preferred, zone: account.profile.timeZone || "" });
+  const [photo, setPhoto] = useState<string | "none" | undefined>();
+  const [f, setF] = useState({ username: me.username, name: me.name, lang });
   const [err, setErr] = useState<string | undefined>();
-  const profileChanged = f.username !== me.username || f.name !== (account.profile.fullName || "") ||
-    f.lang !== preferred || f.zone !== (account.profile.timeZone || "");
-  const dirty = photo !== undefined || profileChanged;
-  const reset = () => { setPhoto(undefined); setF({ username: me.username, name: account.profile.fullName || "", lang: preferred, zone: account.profile.timeZone || "" }); setErr(undefined); };
+  const dirty = upload !== undefined || zone !== (account.data?.profile.timeZone || "") || photo !== undefined || f.username !== me.username || f.name !== me.name || f.lang !== lang;
+  useEffect(() => { setZone(account.data?.profile.timeZone || ""); }, [account.data]);
+  const reset = () => { setZone(account.data?.profile.timeZone || ""); setUpload(undefined); setPhoto(undefined); setF({ username: me.username, name: me.name, lang }); setErr(undefined); };
 
   const [email, setEmail] = useState("");
   const [emailErr, setEmailErr] = useState<string | undefined>();
   const [ask, setAsk] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
-
   useEffect(() => {
     const url = new URL(location.href);
     const token = url.searchParams.get("email-token");
     if (!token) return;
     url.searchParams.delete("email-token");
     history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-    void confirmProfileEmail({ body: { token } })
-      .then(() => location.assign("/login"))
-      .catch(error => setEmailErr(t(error instanceof Error ? error.message : "No se pudo completar la solicitud.")));
-  }, []);
-
-  const photoPreview = photo
-    ? <div role="status" className="flex size-16 items-center justify-center rounded-full bg-muted text-muted-foreground"><ImagePlus className="size-6" aria-hidden /><span className="sr-only">{t("Foto seleccionada")}</span></div>
-    : <UserAvatar user={me} size={64} hidePhoto={photo === null} />;
+    void confirmProfileEmail({body:{token}}).then(refreshSession).catch(error => toast.error(error.message));
+  }, [refreshSession]);
 
   return (
     <>
-      <Block title={t("Perfil de la cuenta")} desc={t("Foto, nombre de usuario, nombre, idioma y zona horaria.")}
+      <Block title={t("Perfil de la cuenta")} desc={t("Foto, nombre de usuario, nombre e idioma.")}
         footer={<SaveBar dirty={dirty} busy={saver.busy} onCancel={reset} onSave={() => {
-          if (f.username !== me.username && f.username.trim().length < 3) return setErr(t("Usa al menos 3 caracteres."));
+          if (f.username.trim().length < 3) return setErr(t("Usa al menos 3 caracteres."));
           setErr(undefined);
-          void saver.save(async () => {
-            if (profileChanged)
-              await saveAccount({ body: { username: f.username, fullName: f.name, preferredLanguage: f.lang, timeZone: f.zone || null } });
-            if (photo !== undefined) {
-              const body = new FormData();
-              if (photo) body.append("avatar", photo);
-              await updateAvatar(photo ? { method: "POST", body } : { method: "DELETE" });
-            }
-            await client.invalidateQueries({ queryKey: ["profile-account"] });
-            await refreshSession();
-            setLang(f.lang);
-            setPhoto(undefined);
-          });
+          saver.save(async () => {
+            await saveAccount({body:{username:f.username,fullName:f.name,preferredLanguage:f.lang,timeZone:zone||null}});
+            if(photo==="none") await updateAvatar({method:"DELETE"});
+            if(upload){const body=new FormData();body.set("avatar",upload);await updateAvatar({method:"POST",body});}
+            await Promise.all([refreshSession(),account.refetch()]);
+          },()=>{setLang(f.lang);setPhoto(undefined);setUpload(undefined);});
         }} />}>
         <div className="flex flex-wrap items-center gap-4">
-          {photoPreview}
+          {photo && photo !== "none" ? <img src={photo} alt={t("Vista previa de la foto")} className="size-16 rounded-full object-cover" /> : <UserAvatar user={me} size={64} hidePhoto={photo === "none"} />}
           <div className="space-y-1.5">
             <div className="flex flex-wrap gap-2">
-              {canUploadAvatar ? <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) setPhoto(file); }} /></label></Button> : null}
-              <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" onClick={() => setPhoto(null)} disabled={photo === null}><Trash2 aria-hidden />{t("Quitar")}</Button>
+              <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setUpload(file);setPhoto(URL.createObjectURL(file));} }} /></label></Button>
+              <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" onClick={() => {setUpload(undefined);setPhoto("none");}} disabled={photo === "none"}><Trash2 aria-hidden />{t("Quitar")}</Button>
             </div>
             <p className="text-xs text-muted-foreground">{t("JPG o PNG, mínimo 256 × 256 px.")}</p>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField label={t("Usuario")} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} disabled={locked || !canChangeUsername} error={err}
-            hint={locked ? `${t("Cambiaste tu usuario hace poco. Podrás cambiarlo de nuevo el")} ${formatDate(new Date(cooldown).toISOString(), lang, false, timeZone)}.` : t("Solo puedes cambiarlo una vez cada 30 días.")} />
-          <TextField label={t("Nombre completo")} value={f.name} disabled={!canChangeName} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <TextField label={t("Usuario")} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} disabled={locked} error={err}
+            hint={locked ? `${t("Cambiaste tu usuario hace poco. Podrás cambiarlo de nuevo el")} ${formatDate(new Date(availableAt).toISOString(),lang,false,timeZone)}.` : t("Solo puedes cambiarlo una vez cada 30 días.")} />
+          <TextField label={t("Nombre completo")} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
           <div className="space-y-1.5">
             <Label htmlFor="set-lang">{t("Idioma")}</Label>
             <Select value={f.lang} onValueChange={(v) => setF({ ...f, lang: v as Lang })}>
               <SelectTrigger id="set-lang" className="bg-card"><SelectValue /></SelectTrigger>
-              <SelectContent>{enabledLanguages.map((l) => <SelectItem key={l.code} value={l.code}>{l.name}</SelectItem>)}</SelectContent>
+              <SelectContent>{LANGS.map((l) => <SelectItem key={l.code} value={l.code}>{l.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="set-time-zone">{t("Zona horaria")}</Label>
-            <select id="set-time-zone" value={f.zone} onChange={e => setF({ ...f, zone: e.target.value })}
-              className="block h-9 w-full rounded-md border border-input bg-card px-3 text-sm">
-              <option value="">{t("Usar la zona horaria del sitio")} ({siteTimeZone})</option>
-              {account.timeZones?.map(zone => <option key={zone} value={zone}>{zone}</option>)}
-            </select>
-          </div>
         </div>
+        <label className="block space-y-1 text-sm">
+          <span>{t("Zona horaria")}</span>
+          <select className="w-full rounded-md border bg-card p-2" value={zone} onChange={event=>setZone(event.target.value)}>
+            <option value="">{t("Predeterminada")}</option>
+            {account.data?.timeZones.map(item=><option value={item} key={item}>{item}</option>)}
+          </select>
+        </label>
       </Block>
 
       <Block title={t("Correo electrónico")} desc={t("Para cambiarlo confirmaremos tu contraseña y la nueva dirección.")}>
         <p className="text-sm">{t("Correo actual")}: <strong className="break-all">{me.email}</strong></p>
-        {!canChangeEmail ? null : pending ? (
+        {pending ? (
           <div role="status" className="flex items-start gap-2.5 rounded-md border border-info/35 bg-info-soft px-3 py-2.5 text-sm text-info">
             <MailCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <div className="min-w-0 space-y-1"><p>{t("Hemos enviado un enlace de confirmación a")} <strong className="break-all">{pending}</strong>. {t("El cambio se aplicará cuando lo abras.")}</p></div>
+            <div className="min-w-0 space-y-1"><p>{t("Hemos enviado un enlace de confirmación a")} <strong className="break-all">{pending}</strong>. {t("El cambio se aplicará cuando lo abras.")}</p><button type="button" className="underline underline-offset-2" onClick={() => { setPending(null); toast(t("Cambio de correo cancelado.")); }}>{t("Cancelar el cambio")}</button></div>
           </div>
         ) : (
           <form noValidate className="flex flex-wrap items-start gap-2" onSubmit={(e) => { e.preventDefault(); if (!/^\S+@\S+\.\S+$/.test(email)) return setEmailErr(t("Escribe un correo válido.")); setEmailErr(undefined); setAsk(true); }}>
@@ -234,97 +201,84 @@ export function AccountSection() {
             <Button type="submit" size="sm" className="mt-[1.65rem]" disabled={!email}>{t("Cambiar correo")}</Button>
           </form>
         )}
-        <PasswordDialog open={ask} onOpenChange={setAsk} title={t("Confirmar cambio de correo")} description={`${t("Nuevo correo")}: ${email}`} confirmLabel={t("Enviar confirmación")} onConfirm={async password => { await requestEmailChange({ body: { email, password } }); setPending(email); setEmail(""); toast.success(t("Te hemos enviado un correo de confirmación.")); }} />
+        <PasswordDialog open={ask} onOpenChange={setAsk} title={t("Confirmar cambio de correo")} description={`${t("Nuevo correo")}: ${email}`} confirmLabel={t("Enviar confirmación")} onConfirm={async password => { await requestEmailChange({body:{email,password}}); setPending(email); setEmail(""); toast.success(t("Te hemos enviado un correo de confirmación.")); }} />
       </Block>
     </>
   );
 }
 
 /* ---------- /settings/public ---------- */
-const VIS = [
-  ["show_name", "Nombre"], ["show_email", "Correo electrónico"], ["show_avatar", "Avatar"],
-  ["show_role", "Rol"], ["show_joined", "Fecha de registro"], ["show_presence", "Última actividad"],
-  ["show_followers", "Seguidores"], ["show_activity", "Actividad"],
-] as const;
-type PublicSettings = Record<string, unknown>;
+const VIS: [keyof Visibility, string][] = [["name", "Nombre"], ["email", "Correo electrónico"], ["avatar", "Avatar"], ["role", "Rol"], ["joined", "Fecha de registro"], ["lastActive", "Última actividad"], ["followers", "Seguidores"], ["activity", "Actividad"]];
 export function PublicSection() {
   const t = useT();
-  const query = useQuery({ queryKey: ["profile-public-settings"], queryFn: () => readPublicSettings<{ settings: PublicSettings }>() });
-  if (query.isPending) return <SettingsSkeleton />;
-  if (query.error || !query.data) return <p role="alert">{t("No se pudo completar la solicitud.")}</p>;
-  return <PublicForm settings={query.data.settings} />;
-}
-function PublicForm({ settings }: { settings: PublicSettings }) {
-  const canEditBiography = useAccountPermission("biography");
-  const t = useT();
   const me = useMe();
+  const state = useViewState();
   const saver = useSaver();
-  const client = useQueryClient();
-  const [htmlMode, setHtmlMode] = useState(false);
-  const canEditHtml = Boolean(me.permissions?.includes("admin.view") || me.role === "Administrador");
-  const [banner, setBanner] = useState<File | null | undefined>();
-  const init = {
-    on: Boolean(settings["is_public"]),
-    vis: Object.fromEntries(VIS.map(([key]) => [key, Boolean(settings[key])])),
-    feed: text(settings["feed_policy"]) || "nobody", bio: text(settings["biography"]),
-  };
+  const profile = useQuery({ queryKey: ["public-profile-settings"], queryFn: ({signal})=>readPublicSettings<{settings:Record<string,unknown>}>({signal}), retry:false });
+  const columns = { name:"show_name",email:"show_email",avatar:"show_avatar",role:"show_role",joined:"show_joined",lastActive:"show_presence",followers:"show_followers",activity:"show_activity" } as const;
+  const init = { on: false, vis: me.visibility, cover: me.cover as string | undefined, feed: "nobody", bio: "" };
   const [f, setF] = useState(init);
+  const [baseline,setBaseline]=useState(init);
+  const [banner,setBanner]=useState<File|null>(null);
+  const [bannerVersion,setBannerVersion]=useState(0);
+  const [preview,setPreview]=useState("");
+  useEffect(()=>{
+    if(!banner){setPreview("");return;}
+    const next=URL.createObjectURL(banner);
+    setPreview(next);
+    return ()=>URL.revokeObjectURL(next);
+  },[banner]);
+  useEffect(()=>{
+    const settings=profile.data?.settings;
+    if (!settings) return;
+    const feed=settings["feed_policy"];
+    const value={
+      on:Boolean(Number(settings["is_public"])),
+      vis:Object.fromEntries(Object.entries(columns).map(([key,column])=>[key,Boolean(Number(settings[column]))])) as Visibility,
+      cover:typeof settings["banner"]==="string"?settings["banner"]:undefined,feed:feed==="following"?"followers":feed==="everyone"?"everyone":"nobody",
+      bio:typeof settings["biography"]==="string"?settings["biography"]:"",
+    };
+    setF(value);setBaseline(value);setResetKey(key=>key+1);
+  },[profile.data]);
   const [dirty, setDirty] = useState(false);
   const [resetKey, setResetKey] = useState(0);
-  const upd = (patch: Partial<typeof init>) => { setF(value => ({ ...value, ...patch })); setDirty(true); };
-  const hasSavedCover = Boolean(localImage(settings["banner"]));
-  const hasCover = banner === null ? false : Boolean(banner || hasSavedCover);
-  const save = () => void saver.save(async () => {
-    const result = await savePublicSettings<{ biography: string }>({ body: {
-      is_public: f.on, ...f.vis, feed_policy: f.feed, biography: f.bio, ...(htmlMode ? { biographyHtml: f.bio } : {}),
-    } });
-    if (banner !== undefined) {
-      const body = new FormData();
-      if (banner) body.append("image", banner);
-      await updateBanner(banner ? { method: "POST", body } : { method: "DELETE" });
-    }
-    await client.invalidateQueries({ queryKey: ["profile-public-settings"] });
-    await client.invalidateQueries({ queryKey: ["public-profile"] });
-    setBanner(undefined);
-    setF({ ...f, bio: result.biography });
-    setResetKey(key => key + 1);
-    setDirty(false);
-  });
+  const upd = (p: Partial<typeof init>) => { setF((s) => ({ ...s, ...p })); setDirty(true); };
   return (
     <>
       <Block title={t("Perfil público")} desc={t("Decide si otras personas pueden ver tu perfil y qué datos muestra.")}
-        footer={<SaveBar dirty={dirty || banner !== undefined} busy={saver.busy} onCancel={() => { setF(init); setBanner(undefined); setDirty(false); setResetKey((k) => k + 1); }} onSave={save} />}>
+        footer={<SaveBar dirty={dirty} busy={saver.busy} onCancel={() => { setF(baseline); setBanner(null); setDirty(false); setResetKey((k) => k + 1); }} onSave={() => saver.save(async()=>{
+          await savePublicSettings({body:{is_public:f.on,feed_policy:f.feed==="followers"?"following":f.feed,biography:f.bio,
+            ...Object.fromEntries(Object.entries(columns).map(([key,column])=>[column,f.vis[key as keyof Visibility]]))}});
+          if(banner){const body=new FormData();body.set("image",banner);await updateBanner({method:"POST",body});setBannerVersion(version=>version+1);}
+          else if(baseline.cover&&!f.cover)await updateBanner({method:"DELETE"});
+          await profile.refetch();
+        },()=>{setBanner(null);setDirty(false);})} />}>
         <ToggleRow label={t("Activar perfil público")} desc={f.on ? t("Tu perfil es visible para cualquier visitante.") : t("Tu perfil es privado: solo tú puedes verlo.")} checked={f.on} onChange={(v) => upd({ on: v })} />
         <p className="flex flex-wrap items-center gap-2 text-sm">
           {f.on ? <Pill tone="success"><Eye className="size-3" aria-hidden />{t("Público")}</Pill> : <Pill><EyeOff className="size-3" aria-hidden />{t("Privado")}</Pill>}
-          <Link to="/profile/$id" params={{ id: profileName(me.username, me.id) }} className="font-medium text-link underline underline-offset-4">{f.on ? t("Ver perfil público") : t("Ver vista previa privada")}</Link>
-          <span className="font-mono text-xs text-muted-foreground">/profile/{profileName(me.username, me.id)}</span>
+          <Link to="/profile/$id" params={{ id: me.id }} className="font-medium text-link underline underline-offset-4">{f.on ? t("Ver perfil público") : t("Ver vista previa privada")}</Link>
+          <span className="font-mono text-xs text-muted-foreground">/profile/{me.id}</span>
         </p>
         <fieldset disabled={!f.on} className={cn("rounded-md border px-3.5", !f.on && "opacity-60")}>
           <legend className="tx-label px-1.5">{t("Datos visibles")}</legend>
           <div className="grid divide-y sm:grid-cols-2 sm:gap-x-8 sm:divide-y-0">
-            {VIS.map(([k, label]) => <ToggleRow key={k} label={t(label)} checked={Boolean(f.vis[k])} disabled={!f.on} onChange={(v) => upd({ vis: { ...f.vis, [k]: v } })} />)}
+            {VIS.map(([k, label]) => <ToggleRow key={k} label={t(label)} checked={f.vis[k]} disabled={!f.on} onChange={(v) => upd({ vis: { ...f.vis, [k]: v } })} />)}
           </div>
         </fieldset>
 
         <div className="space-y-2">
           <p className="text-sm font-medium">{t("Portada")}</p>
-          <div role="status" className="flex h-28 items-center justify-center gap-2 rounded-md border border-dashed text-sm text-muted-foreground sm:h-36">
-            <ImagePlus className="size-5" aria-hidden />
-            {banner ? t("Portada seleccionada") : hasSavedCover && banner !== null ? t("Portada configurada") : t("Sin portada")}
-            {banner ? <span className="truncate">{banner.name}</span> : null}
-          </div>
+          {preview||f.cover ? <img src={preview||f.cover+"?v="+bannerVersion} alt={t("Vista previa de la portada")} className="h-28 w-full rounded-md object-cover sm:h-36"/>:
+            <div className="flex h-28 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground sm:h-36">{t("Sin portada")}</div>}
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Subir portada")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if (file) setBanner(file); }} /></label></Button>
-            <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" disabled={!hasCover} onClick={() => setBanner(null)}><Trash2 aria-hidden />{t("Eliminar")}</Button>
+            <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Subir portada")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setBanner(file);setDirty(true);} }} /></label></Button>
+            <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" disabled={!f.cover&&!banner} onClick={() => {setBanner(null);upd({ cover: undefined });}}><Trash2 aria-hidden />{t("Eliminar")}</Button>
           </div>
         </div>
 
         <div className="space-y-2">
           <p className="text-sm font-medium">{t("Biografía")}</p>
-          {canEditHtml && canEditBiography ? <Button type="button" size="sm" variant="outline" aria-pressed={htmlMode} onClick={() => setHtmlMode(!htmlMode)}>HTML</Button> : null}
-          {htmlMode ? <textarea aria-label="HTML" className="w-full rounded border bg-background p-2 font-mono" rows={8} maxLength={30000} value={f.bio} onChange={event => upd({ bio: event.target.value })} />
-            : <BioEditor key={resetKey} initial={f.bio} onChange={(html) => upd({ bio: html })} disabled={saver.busy || !canEditBiography} />}
+          <BioEditor key={resetKey} initial={f.bio} onChange={(html) => upd({ bio: html })} loading={state === "bio-loading"} disabled={state === "bio-disabled" || saver.busy} />
           <p className="text-xs text-muted-foreground">{t("Se publica con los mismos estilos que los artículos.")}</p>
         </div>
 
@@ -332,7 +286,7 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
           <Label htmlFor="set-feed">{t("Quién puede publicar en tu feed")}</Label>
           <Select value={f.feed} onValueChange={(v) => upd({ feed: v })}>
             <SelectTrigger id="set-feed" className="bg-card"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="everyone">{t("Cualquier usuario con sesión")}</SelectItem><SelectItem value="following">{t("Solo mis seguidores")}</SelectItem><SelectItem value="nobody">{t("Solo yo")}</SelectItem></SelectContent>
+            <SelectContent><SelectItem value="everyone">{t("Cualquier usuario con sesión")}</SelectItem><SelectItem value="followers">{t("Solo mis seguidores")}</SelectItem><SelectItem value="nobody">{t("Solo yo")}</SelectItem></SelectContent>
           </Select>
         </div>
       </Block>
@@ -341,55 +295,49 @@ function PublicForm({ settings }: { settings: PublicSettings }) {
 }
 
 /* ---------- /settings/notifications ---------- */
+const NOTIF = [
+  ["loginNotifications", "Nuevos inicios de sesión"],
+  ["followerNotifications", "Nuevos seguidores"],
+  ["feedPostNotifications", "Nueva publicación en tu perfil"],
+  ["feedReplyNotifications", "Respuestas"],
+] as const;
 export function NotificationsSection() {
   const t = useT();
-  const client = useQueryClient();
-  const saver = useSaver();
-  const profile = useAccount().data?.profile;
-  const [edits, setEdits] = useState<NotificationPreferences>({});
-  const initial = (key: keyof NotificationPreferences) => profile?.[key] ?? true;
-  const dirty = notificationOptions.some(([key]) => edits[key] !== undefined && edits[key] !== initial(key));
-  const save = () => void saver.save(async () => {
-    await saveNotifications({ body: Object.fromEntries(notificationOptions
-      .map(([key]) => [key, edits[key]] as const)
-      .filter(([key, value]) => value !== undefined && value !== initial(key))) });
-    await client.invalidateQueries({ queryKey: ["profile-account"] });
-    setEdits({});
-  });
-  return <Block title={t("Notificaciones por correo")} desc={t("Elige qué avisos quieres recibir en tu correo.")} footer={<SaveBar dirty={dirty} busy={saver.busy} onCancel={() => setEdits({})} onSave={save} />}>
-    <div className="divide-y">
-      {notificationOptions.map(([key, label, desc]) => <ToggleRow key={key} label={t(label)} desc={t(desc)}
-        checked={edits[key] ?? initial(key)} onChange={value => setEdits(previous => ({ ...previous, [key]: value }))} disabled={!profile || saver.busy} />)}
-    </div>
+  const saver=useSaver();
+  const account=useAccountData();
+  const [changes,setChanges]=useState<Partial<Record<typeof NOTIF[number][0],boolean>>>({});
+  const dirty=Object.keys(changes).length>0;
+  return <Block title={t("Notificaciones por correo")} desc={t("Elige qué avisos quieres recibir en tu correo.")}
+    footer={<SaveBar dirty={dirty} busy={saver.busy} onCancel={()=>setChanges({})} onSave={()=>saver.save(async()=>{await saveNotifications({body:changes});await account.refetch();},()=>setChanges({}))}/>}>
+    {NOTIF.map(([key,label])=><ToggleRow key={key} label={t(label)} disabled={!account.data}
+      checked={changes[key]??account.data?.profile[key]??false} onChange={value=>setChanges({...changes,[key]:value})}/>)}
   </Block>;
 }
-
 /* ---------- /settings/connections ---------- */
 export function ConnectionsSection() {
-  const canLink = useAccountPermission("connections");
   const t = useT();
-  const client = useQueryClient();
-  const providers = useAccount().data?.connections || [];
-  const [ask, setAsk] = useState<{ id: string; name: string; link: boolean } | null>(null);
+  const state = useViewState();
+  const account=useAccountData();
+  const [ask, setAsk] = useState<{ id: string; link: boolean } | null>(null);
+  const providers = state === "empty" ? [] : account.data?.connections || [];
   return (
     <Block title={t("Conexiones")} desc={t("Vincula proveedores externos para iniciar sesión con ellos.")}>
       {providers.length === 0 ? (
         <EmptyState title={t("No hay proveedores configurados")} text={t("El administrador del sitio aún no ha activado el acceso con cuentas externas.")} />
       ) : (
         <ul className="grid gap-3">
-          {providers.map(({ provider: p, linked, name }) => {
-            const identity = linked?.displayName;
-            const as = identity && (p === "discord" || p === "github") ? "@" + identity.replace(/^@/, "") : identity;
-            const [linkedPrefix, linkedSuffix] = t("Conectado como {name}").split("{name}");
+          {providers.map(connection => {
+            const p=connection.provider;
+            const as=connection.linked?.displayName;
             return (
               <li key={p} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 rounded-md border p-3.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
                 <span className="flex size-10 items-center justify-center rounded-md border bg-background"><ProviderIcon id={p} className="size-5" /></span>
                 <div className="min-w-0">
-                  <p className="flex flex-wrap items-center gap-2 font-medium">{name}{linked ? <Pill tone="success"><Check className="size-3" aria-hidden />{t("Conectado")}</Pill> : <Pill>{t("Disponible")}</Pill>}</p>
-                  <p className="text-sm text-muted-foreground">{as ? <>{linkedPrefix}<strong className="font-semibold">{as}</strong>{linkedSuffix}</> : t("Sin vincular")}</p>
+                  <p className="flex flex-wrap items-center gap-2 font-medium">{connection.name}{as ? <Pill tone="success"><Check className="size-3" aria-hidden />{t("Conectado")}</Pill> : <Pill>{t("Disponible")}</Pill>}</p>
+                  <p className="text-sm text-muted-foreground">{as ? <>{t("Conectado como")} <strong className="break-all text-foreground">{as}</strong></> : t("Sin vincular")}</p>
                 </div>
-                <Button type="button" size="sm" variant={linked ? "outline" : "default"} className={cn("col-span-2 sm:col-span-1", linked && "text-danger hover:text-danger")} disabled={!linked && !canLink} onClick={() => setAsk({ id: p, name, link: !linked })}>
-                  {linked ? t("Desvincular") : <><Plug aria-hidden />{t("Vincular")}</>}
+                <Button type="button" size="sm" variant={as ? "outline" : "default"} className={cn("col-span-2 sm:col-span-1", as && "text-danger hover:text-danger")} onClick={() => setAsk({ id: p, link: !as })}>
+                  {as ? t("Desvincular") : <><Plug aria-hidden />{t("Vincular")}</>}
                 </Button>
               </li>
             );
@@ -397,34 +345,33 @@ export function ConnectionsSection() {
         </ul>
       )}
       <PasswordDialog open={ask !== null} onOpenChange={(o) => !o && setAsk(null)} destructive={ask ? !ask.link : false}
-        title={ask?.link ? `${t("Vincular")} ${ask.name}` : `${t("Desvincular")} ${ask?.name ?? ""}`}
+        title={ask?.link ? `${t("Vincular")} ${PROVIDER_NAME[ask.id] ?? ""}` : `${t("Desvincular")} ${PROVIDER_NAME[ask?.id ?? ""] ?? ""}`}
         description={ask?.link ? t("Confirma tu contraseña para vincular esta cuenta.") : t("Ya no podrás iniciar sesión con esta cuenta.")}
         confirmLabel={ask?.link ? t("Vincular") : t("Desvincular")}
         onConfirm={async password => {
           if (!ask) return;
           if (ask.link) {
-            const { url } = await linkProvider<{ url: string }>(ask.id, { body: { password } });
-            const target = safeLink(url, ["https:"]);
-            if (!target.startsWith("https://")) throw new Error("No se pudo completar la solicitud.");
-            location.assign(target);
-            return;
+            const {url}=await linkProvider<{url:string}>(ask.id,{body:{password}});
+            window.location.assign(url);
+          } else {
+            await unlinkProvider(ask.id,{body:{password}});
+            await account.refetch();
+            toast.success(t("Cuenta desvinculada."));
           }
-          await unlinkProvider(ask.id, { body: { password } });
-          await client.invalidateQueries({ queryKey: ["profile-account"] });
-          toast.success(t("Cuenta desvinculada."));
         }} />
     </Block>
   );
 }
 
+/* ---------- /settings/security ---------- */
+type Passkey = { id: string; name: string; created: string; used: string };
+
 export function PasswordSection() {
-  const { t, refreshSession } = usePrefs();
-  const client = useQueryClient();
-  const saver = useSaver();
+  const t=useT();
+  const saver=useSaver();
+  const challenge=useLiveCaptcha();
   const [pw, setPw] = useState({ cur: "", next: "", again: "" });
   const [pwErr, setPwErr] = useState<Record<string, string>>({});
-  const captcha = useCaptcha();
-  const [attempt, setAttempt] = useState(0);
   const savePw = () => {
     const n: Record<string, string> = {};
     if (!pw.cur) n["cur"] = t("Escribe tu contraseña actual.");
@@ -432,84 +379,57 @@ export function PasswordSection() {
     if (pw.next !== pw.again || !pw.again) n["again"] = t("Las contraseñas no coinciden.");
     setPwErr(n);
     if (Object.keys(n).length) return;
-    void saver.save(async () => {
-      try {
-        await changePassword({ body: { password: pw.next, currentPassword: pw.cur, captchaToken: await captcha.getToken("change") } });
-        setPw({ cur: "", next: "", again: "" });
-        await refreshSession();
-        await client.invalidateQueries({ queryKey: ["profile-account"] });
-      } finally { setAttempt(count => count + 1); }
-    }, t("Contraseña actualizada."));
+    saver.save(async () => changePassword({body:{currentPassword:pw.cur,password:pw.next,captchaToken:await challenge.get("change")}}),() => setPw({ cur: "", next: "", again: "" }),t("Contraseña actualizada."));
   };
   const pwDirty = !!(pw.cur || pw.next || pw.again);
 
-  return (
-    <Block title={t("Contraseña")} desc={t("Usa una contraseña larga que no repitas en otros sitios.")} footer={<SaveBar dirty={pwDirty} busy={saver.busy} label={t("Cambiar contraseña")} onCancel={() => { setPw({ cur: "", next: "", again: "" }); setPwErr({}); }} onSave={savePw} />}>
-      <div className="max-w-sm space-y-4">
-        <PasswordField label={t("Contraseña actual")} value={pw.cur} onChange={(e) => setPw({ ...pw, cur: e.target.value })} error={pwErr["cur"]} autoComplete="current-password" />
-        <PasswordField label={t("Nueva contraseña")} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} error={pwErr["next"]} autoComplete="new-password" />
-        <PasswordRules value={pw.next} />
-        <PasswordField label={t("Confirmar contraseña")} value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} error={pwErr["again"]} autoComplete="new-password" />
-        <CaptchaWidget captcha={captcha} attempt={attempt} />
-      </div>
-    </Block>
-  );
+  return <Block title={t("Contraseña")} desc={t("Usa una contraseña larga que no repitas en otros sitios.")} footer={<SaveBar dirty={pwDirty} busy={saver.busy} label={t("Cambiar contraseña")} onCancel={() => { setPw({ cur: "", next: "", again: "" }); setPwErr({}); }} onSave={savePw} />}>
+        <div className="max-w-sm space-y-4">
+          <PasswordField label={t("Contraseña actual")} value={pw.cur} onChange={(e) => setPw({ ...pw, cur: e.target.value })} error={pwErr["cur"]} autoComplete="current-password" />
+          <PasswordField label={t("Nueva contraseña")} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} error={pwErr["next"]} autoComplete="new-password" />
+          <PasswordRules value={pw.next} />
+          <PasswordField label={t("Confirmar contraseña")} value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} error={pwErr["again"]} autoComplete="new-password" />
+          {challenge.view}
+        </div>
+      </Block>;
 }
 
-/* ---------- /settings/security ---------- */
-type Passkey = { id: string; name: string; created_at: string; last_used_at?: string };
-
 export function SecuritySection() {
-  const canEnableTwoFactor = useAccountPermission("two_factor");
-  const canAddPasskey = useAccountPermission("passkeys");
-  const { t, lang, refreshSession, timeZone } = usePrefs();
-  const account = useAccount();
-  const client = useQueryClient();
+  const { t, lang,timeZone } = usePrefs();
+  const state = useViewState();
   const saver = useSaver();
-  const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
-  const tfa = account.data?.user["twoFactorEnabled"] ? "on" : setup ? "setup" : "off";
+  // 2FA
+  const me=useMe();
+  const {refreshSession}=usePrefs();
+  const [tfa,setTfa]=useState<"off"|"setup"|"on">(me.twoFactorEnabled?"on":"off");
+  const [setup,setSetup]=useState<{secret:string;qr:string}>();
+  const keyQuery=useQuery({queryKey:["profile-passkeys"],queryFn:({signal})=>listPasskeys<{available:boolean;passkeys:{id:string;name:string;created_at:string;last_used_at?:string}[]}>({signal}),retry:false});
   const [code, setCode] = useState("");
   const [codeErr, setCodeErr] = useState<string | undefined>();
   const [codes, setCodes] = useState<string[]>([]);
   const [showCodes, setShowCodes] = useState(false);
   const [ask, setAsk] = useState<null | "off" | "regen" | "addkey" | { del: string }>(null);
-  const keyQuery = useQuery({ queryKey: ["profile-passkeys"], queryFn: () => listPasskeys<{ available: boolean; passkeys: Passkey[] }>() });
-  const keys = keyQuery.data?.passkeys || [];
+  // passkeys
+  const keys=keyQuery.data?.passkeys.map(key=>({id:String(key.id),name:key.name,created:key.created_at,used:key.last_used_at}))||[];
   const [naming, setNaming] = useState(false);
   const [keyName, setKeyName] = useState("");
-  const unsupported = !keyQuery.data?.available || !window.PublicKeyCredential?.parseCreationOptionsFromJSON;
-  const refresh = async () => {
-    await refreshSession();
-    await client.invalidateQueries({ queryKey: ["profile-account"] });
-  };
+  const unsupported = state === "unsupported" || keyQuery.data?.available === false;
   const secret = setup?.secret || "";
-  const start = () => void saver.save(async () => {
-    setSetup(await setupSecondFactor());
-    setCode("");
-  }, t("Escanea el código con tu aplicación de autenticación o introduce la clave manualmente."));
+
   return (
     <>
       <Block title={t("Verificación en dos pasos (2FA)")} desc={t("Añade un código de tu aplicación de autenticación al iniciar sesión.")}>
         <p className="flex flex-wrap items-center gap-2 text-sm">{t("Estado")}: {tfa === "on" ? <Pill tone="success"><ShieldCheck className="size-3" aria-hidden />{t("Activa")}</Pill> : tfa === "setup" ? <Pill tone="warning">{t("Configuración pendiente")}</Pill> : <Pill>{t("Desactivada")}</Pill>}</p>
-        {tfa === "off" ? <Button type="button" size="sm" disabled={saver.busy || !canEnableTwoFactor} onClick={start}><ShieldCheck aria-hidden />{t("Activar 2FA")}</Button> : null}
+        {tfa === "off" ? <Button type="button" size="sm" onClick={() => { void setupSecondFactor<{secret:string;qr:string}>().then(value=>{setSetup(value);setTfa("setup");setCode("");}).catch(error=>toast.error(error.message)); }}><ShieldCheck aria-hidden />{t("Activar 2FA")}</Button> : null}
         {tfa === "setup" ? (
           <div className="mx-auto flex max-w-sm flex-col items-center gap-4 rounded-md border p-5 text-center">
-            {setup?.qr.startsWith("data:image/png;base64,") ? <img src={setup.qr} alt={t("Código QR")} className="size-40 rounded-md border bg-card p-2" /> : null}
+            {setup?.qr && <img src={setup.qr} alt={t("Código QR")} className="size-40 rounded-md border" />}
             <p className="text-sm text-muted-foreground">{t("Escanea el código con tu aplicación de autenticación o introduce la clave manualmente.")}</p>
             <div className="flex max-w-full items-center gap-2 rounded-md border bg-background py-1.5 pr-1.5 pl-3"><code className="min-w-0 font-mono text-sm break-all">{secret}</code><CopyButton text={secret.replace(/ /g, "")} label={t("Copiar clave manual")} /></div>
-            <form noValidate className="w-full space-y-3" onSubmit={async e => {
-              e.preventDefault();
-              if (code.length < 6) { setCodeErr(t("Escribe los seis dígitos.")); return; }
-              try {
-                const result = await activateSecondFactor<{ codes: string[] }>({ body: { code } });
-                setSetup(null); setCodes(result.codes); setShowCodes(true); setCodeErr(undefined);
-                await refresh();
-                toast.success(t("2FA activada. Guarda tus códigos de respaldo."));
-              } catch (error) { setCodeErr(t(error instanceof Error ? error.message : "No se pudo completar la solicitud.")); }
-            }}>
+            <form noValidate className="w-full space-y-3" onSubmit={(e) => { e.preventDefault(); if (code.length < 6) return setCodeErr(t("Escribe los seis dígitos.")); void activateSecondFactor<{codes:string[]}>({body:{code}}).then(async value=>{setCodes(value.codes);setSetup(undefined);setCode("");setTfa("on");setShowCodes(true);await refreshSession();}).catch(error=>setCodeErr(error.message)); }}>
               <CodeInput value={code} onChange={(v) => { setCode(v); setCodeErr(undefined); }} invalid={!!codeErr} label={t("Código de seis dígitos")} />
               {codeErr ? <p role="alert" className="flex items-center justify-center gap-1.5 text-xs text-danger"><AlertCircle className="size-3.5" aria-hidden />{codeErr}</p> : null}
-              <div className="flex justify-center gap-2"><Button type="button" size="sm" variant="outline" onClick={() => { setSetup(null); setCode(""); setCodeErr(undefined); }}>{t("Cancelar")}</Button><Button type="submit" size="sm">{t("Confirmar y activar")}</Button></div>
+              <div className="flex justify-center gap-2"><Button type="button" size="sm" variant="outline" onClick={() => setTfa("off")}>{t("Cancelar")}</Button><Button type="submit" size="sm">{t("Confirmar y activar")}</Button></div>
             </form>
           </div>
         ) : null}
@@ -519,8 +439,8 @@ export function SecuritySection() {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2.5">
                 <p className="text-sm font-medium">{t("Códigos de respaldo")}</p>
                 <div className="flex flex-wrap gap-1.5">
-                  <Button type="button" size="sm" variant="ghost" disabled={!codes.length} onClick={() => setShowCodes((s) => !s)} aria-expanded={showCodes}>{showCodes ? <><EyeOff aria-hidden />{t("Ocultar")}</> : <><Eye aria-hidden />{t("Ver")}</>}</Button>
-                  <Button type="button" size="sm" variant="ghost" disabled={!codes.length} onClick={() => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([codes.join("\n")], { type: "text/plain" })); a.download = "txwiki-codigos-de-respaldo.txt"; a.click(); window.setTimeout(() => URL.revokeObjectURL(a.href), 0); toast.success(t("Códigos guardados en un archivo.")); }}><Download aria-hidden />{t("Guardar")}</Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setShowCodes((s) => !s)} disabled={!codes.length} aria-expanded={showCodes}>{showCodes ? <><EyeOff aria-hidden />{t("Ocultar")}</> : <><Eye aria-hidden />{t("Ver")}</>}</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={!codes.length} onClick={() => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([codes.join("\n")], { type: "text/plain" })); a.download = "txwiki-codigos-de-respaldo.txt"; a.click(); toast.success(t("Códigos guardados en un archivo.")); }}><Download aria-hidden />{t("Guardar")}</Button>
                   <Button type="button" size="sm" variant="ghost" onClick={() => setAsk("regen")}><RefreshCw aria-hidden />{t("Regenerar")}</Button>
                 </div>
               </div>
@@ -546,13 +466,13 @@ export function SecuritySection() {
             {keys.map((k) => (
               <li key={k.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-3">
                 <Fingerprint className="size-5 text-muted-foreground" aria-hidden />
-                <div className="min-w-0"><p className="truncate text-sm font-medium">{k.name}</p><p className="text-xs text-muted-foreground">{t("Creada el")} {formatDate(k.created_at, lang, false, timeZone)} · {t("Último uso")}: {formatDate(k.last_used_at || "", lang, false, timeZone)}</p></div>
+                <div className="min-w-0"><p className="truncate text-sm font-medium">{k.name}</p><p className="text-xs text-muted-foreground">{t("Creada el")} {formatDate(k.created, lang)} · {t("Último uso")}: {k.used ? formatDate(k.used, lang) : "—"}</p></div>
                 <Button type="button" size="icon" variant="ghost" className="size-8 text-danger hover:text-danger" aria-label={`${t("Eliminar")} ${k.name}`} onClick={() => setAsk({ del: k.id })}><Trash2 aria-hidden /></Button>
               </li>
             ))}
           </ul>
         )}
-        <Button type="button" size="sm" variant="outline" disabled={unsupported || !canAddPasskey} onClick={() => { setKeyName(""); setNaming(true); }}><KeyRound aria-hidden />{t("Añadir llave de acceso")}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={unsupported} onClick={() => { setKeyName(""); setNaming(true); }}><KeyRound aria-hidden />{t("Añadir llave de acceso")}</Button>
         <p className="flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2.5 text-sm text-muted-foreground"><Info className="mt-0.5 size-4 shrink-0" aria-hidden />{t("Con 2FA activa, la contraseña y el acceso con proveedores externos piden un código. Una llave de acceso válida completa el inicio de sesión sin pedir un segundo código.")}</p>
       </Block>
 
@@ -560,7 +480,7 @@ export function SecuritySection() {
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>{t("Añadir llave de acceso")}</DialogTitle><DialogDescription>{t("Ponle un nombre para reconocerla después.")}</DialogDescription></DialogHeader>
           <form onSubmit={(e) => { e.preventDefault(); if (!keyName.trim()) return; setNaming(false); setAsk("addkey"); }}>
-            <TextField wrapClass="max-w-xs" label={t("Nombre de la llave")} value={keyName} onChange={(e) => setKeyName(e.target.value)} maxLength={64} autoFocus />
+            <TextField wrapClass="max-w-xs" label={t("Nombre de la llave")} value={keyName} onChange={(e) => setKeyName(e.target.value)} placeholder="iPhone de Marta" autoFocus />
             <DialogFooter className="mt-5 gap-2 sm:space-x-0"><Button type="button" size="sm" variant="outline" onClick={() => setNaming(false)}>{t("Cancelar")}</Button><Button type="submit" size="sm" disabled={!keyName.trim()}>{t("Continuar")}</Button></DialogFooter>
           </form>
         </DialogContent>
@@ -570,21 +490,10 @@ export function SecuritySection() {
         description={ask === "off" ? t("Tu cuenta quedará protegida solo por la contraseña.") : ask === "regen" ? t("Los códigos anteriores dejarán de funcionar.") : ask === "addkey" ? t("Vuelve a autenticarte para registrar la llave.") : t("Vuelve a autenticarte para eliminar la llave.")}
         confirmLabel={ask === "off" ? t("Desactivar") : ask === "regen" ? t("Regenerar") : ask === "addkey" ? t("Registrar llave") : t("Eliminar")}
         onConfirm={async password => {
-          if (ask === "off") {
-            await disableSecondFactor({ body: { password } });
-            setCodes([]); setShowCodes(false); await refresh(); toast.success(t("2FA desactivada."));
-          } else if (ask === "regen") {
-            const result = await regenerateRecoveryCodes<{ codes: string[] }>({ body: { password } });
-            setCodes(result.codes); setShowCodes(true); toast.success(t("Códigos regenerados."));
-          } else if (ask === "addkey") {
-            await registerPasskey(password, keyName.trim());
-            await client.invalidateQueries({ queryKey: ["profile-passkeys"] });
-            toast.success(t("Llave de acceso añadida."));
-          } else if (ask) {
-            await deletePasskey(ask.del, { body: { password } });
-            await client.invalidateQueries({ queryKey: ["profile-passkeys"] });
-            toast.success(t("Llave de acceso eliminada."));
-          }
+          if (ask === "off") { await disableSecondFactor({body:{password}});setTfa("off");setCodes([]);await refreshSession(); }
+          else if (ask === "regen") { const result=await regenerateRecoveryCodes<{codes:string[]}>({body:{password}});setCodes(result.codes);setShowCodes(true); }
+          else if (ask === "addkey") { await registerPasskey(password,keyName.trim());await keyQuery.refetch(); }
+          else if (ask) { await deletePasskey(ask.del,{body:{password}});await keyQuery.refetch(); }
         }} />
     </>
   );

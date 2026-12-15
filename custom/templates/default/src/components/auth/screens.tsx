@@ -1,38 +1,35 @@
+import { useLiveCaptcha } from "./live-captcha";
+import { useQuery } from "@tanstack/react-query";
+import { listProviders } from "@wiki-client/endpoints";
+import { getSession, type SessionResponse } from "@wiki-client/api";
+import { authenticatePasskey } from "@wiki-client/webauthn";
+import { signInWithPassword, registerAccount, startOAuth, verifySecondFactor, requestPasswordReset, resetPassword, changePassword, confirmEmail, resendVerification, readResetAccount } from "@wiki-client/endpoints";
+const requestError = (error: unknown) => error instanceof Error ? error.message : "No se pudo completar la solicitud.";
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, ArrowLeft, Check, CheckCircle2, Circle, KeyRound, MailCheck, MailWarning, ShieldCheck, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { usePrefs, useT, useViewState } from "@/lib/prefs";
-import { useProviders, useSite } from "@/data/site";
-import { safeLink } from "@/lib/presentation";
-import { type SessionResponse } from "@wiki-client/api";
-import { startOAuth, signInWithPassword, registerAccount, confirmEmail, resendVerification, readResetAccount, resetPassword, requestPasswordReset, changePassword, verifySecondFactor } from "@wiki-client/endpoints";
-import { authenticatePasskey } from "@wiki-client/webauthn";
-import { authReturnPath } from "@/components/auth/return-path";
-import { CaptchaWidget, useCaptcha } from "./captcha";
 import { Brand, LangMenu, PasswordField, Spinner, TextField, ThemeToggle } from "@/components/common/ui";
-import { ProviderIcon } from "@/components/common/icons";
+import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 
 /* ---------- Card family ---------- */
 export function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
-  const t = useT();
   const state = useViewState();
-  const { name } = useSite();
-  useEffect(() => { document.title = title + " | " + name; }, [title, name]);
   return (
     <main className="flex min-h-dvh items-center justify-center bg-rail px-4 py-8">
       <div className="w-full max-w-[25rem] rounded-lg border bg-background shadow-xs">
         <div className="flex items-center justify-between gap-2 border-b px-5 py-3">
-          <Brand />
+          <Brand/>
           <div className="flex shrink-0 items-center">
             {state === "loading" ? <><span className="tx-skel mr-1 size-8" aria-hidden /><span className="tx-skel size-8" aria-hidden /></> : <><LangMenu compact /><ThemeToggle /></>}
           </div>
         </div>
         {state === "loading" ? (
-          <div role="status" aria-label={t("Cargando")} className="space-y-4 px-5 py-6">
+          <div role="status" aria-label="Cargando" className="space-y-4 px-5 py-6">
             <div className="tx-skel h-6 w-2/5" /><div className="tx-skel h-4 w-4/5" />
             <div className="space-y-2 pt-2"><div className="tx-skel h-3.5 w-24" /><div className="tx-skel h-9" /></div>
             <div className="tx-skel h-9" /><div className="tx-skel h-9" /><div className="tx-skel mx-auto h-3.5 w-1/2" />
@@ -53,35 +50,37 @@ function Divider() {
   const t = useT();
   return <div className="flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border" />{t("o continúa con")}<span className="h-px flex-1 bg-border" /></div>;
 }
-function Providers({ onPick, busy }: { onPick: (id: string) => void; busy: boolean }) {
+function Providers({ onPick }: { onPick: (id: string) => void }) {
   const t = useT();
-  const providers = useProviders();
+  const configured = useQuery({ queryKey: ["login-providers"],
+    queryFn: ({ signal }) => listProviders<{ connections: { provider: string; name: string }[] }>({ signal }), retry: false });
+  const providers = configured.data?.connections || [];
   if (!providers.length) return null;
   return (
     <>
       <Divider />
       <div className="grid gap-2">
-        {providers.map(({ provider, name }) => (
-          <Button key={provider} type="button" disabled={busy} variant="outline" className="justify-center bg-card font-normal" onClick={() => onPick(provider)}>
-            <ProviderIcon id={provider} className="size-4" />{t("Continuar con {p}", { p: name })}
+        {providers.map(({provider:p,name}) => (
+          <Button key={p} type="button" variant="outline" className="justify-center bg-card font-normal" onClick={() => onPick(p)}>
+            <ProviderIcon id={p} className="size-4" />{t("Continuar con {p}", { p: PROVIDER_NAME[p] ?? name })}
           </Button>
         ))}
       </div>
     </>
   );
 }
-function message(error: unknown) { return error instanceof Error ? error.message : "No se pudo completar la solicitud."; }
-const tokenFromUrl = () => new URLSearchParams(window.location.search).get("token") || "";
-const returnPath = () => authReturnPath(new URLSearchParams(window.location.search).get("next"), window.location.origin);
-function useOAuth(captcha: ReturnType<typeof useCaptcha>, rememberMe: boolean) {
-  return async (provider: string) => {
-    const { url } = await startOAuth<{ url: string }>(provider, {
-      body: { rememberMe, captchaToken: await captcha.getToken() },
-    });
-    const target = safeLink(url, ["https:"]);
-    if (!target.startsWith("https://")) throw new Error("No se pudo completar la solicitud.");
-    location.assign(target);
-  };
+export function Captcha({ checked, onChange, error }: { checked: boolean; onChange: (v: boolean) => void; error?: string | undefined }) {
+  const t = useT();
+  return (
+    <div>
+      <label className={cn("flex items-center gap-3 rounded-md border bg-card px-3 py-3 text-sm", error && "border-danger")}>
+        <Checkbox checked={checked} onCheckedChange={(v) => onChange(v === true)} />
+        <span className="flex-1">{t("No soy un robot")}</span>
+        <span className="tx-label">CAPTCHA</span>
+      </label>
+      {error ? <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-danger"><AlertCircle className="size-3.5" aria-hidden />{error}</p> : null}
+    </div>
+  );
 }
 function Notice({ tone, icon, children }: { tone: "danger" | "warning" | "success" | "info"; icon: ReactNode; children: ReactNode }) {
   const tones = { danger: "border-danger/35 bg-danger-soft text-danger", warning: "border-warning/35 bg-warning-soft text-warning", success: "border-success/35 bg-success-soft text-success", info: "border-info/35 bg-info-soft text-info" };
@@ -107,60 +106,75 @@ export function PasswordRules({ value }: { value: string }) {
 }
 export const passwordValid = (pw: string) => pwRules(pw).every((r) => r.ok);
 
+function readActionToken() {
+  const url = new URL(location.href);
+  const hash = new URLSearchParams(url.hash.slice(1));
+  return hash.get("token") || url.searchParams.get("token") || "";
+}
+
+async function runOAuth(provider: string, captchaToken: string, rememberMe = true) {
+  const response = await startOAuth<{ url?: string }>(provider, { body: { captchaToken, rememberMe } });
+  if (!response.url) throw new Error("No se pudo completar la solicitud.");
+  window.location.assign(response.url);
+}
+
 function useSignIn() {
   const { refreshSession, t } = usePrefs();
+  const navigate = useNavigate();
   return async (result: SessionResponse) => {
-    if (result.pendingVerification) { location.assign("/verify"); return; }
-    if (result.pendingTwoFactor) {
-      const next = returnPath();
-      location.assign("/two-factor" + (next === "/" ? "" : "?next=" + encodeURIComponent(next)));
-      return;
+    const candidate = new URLSearchParams(window.location.search).get("next") || sessionStorage.getItem("txwiki.return");
+    const next = candidate?.startsWith("/") && !candidate.startsWith("//") && !candidate.includes("\\") &&
+      !/[\u0000-\u001f\u007f]/.test(candidate) ? candidate : "/";
+    if (result.pendingTwoFactor || result.pendingVerification || result.user?.["mustChangePassword"]) {
+      sessionStorage.setItem("txwiki.return",next);
     }
-    if (result.user?.["mustChangePassword"]) { location.assign("/change-password"); return; }
+    if (result.pendingTwoFactor) return navigate({ to: "/two-factor" });
+    if (result.pendingVerification) return navigate({ to: "/verify" });
+    if (result.user?.["mustChangePassword"]) return navigate({ to: "/change-password" });
     await refreshSession();
     toast.success(t("Sesión iniciada."));
-    location.assign(returnPath());
+    sessionStorage.removeItem("txwiki.return");
+    if (next !== "/") window.location.assign(next);
+    else await navigate({ to: "/" });
   };
 }
 
+/* ---------- /login ---------- */
 export function LoginScreen() {
   const t = useT();
-  const prefs = usePrefs();
+  const challenge = useLiveCaptcha();
+  const state = useViewState();
   const signIn = useSignIn();
-  const [step, setStep] = useState<"id" | "password">("id");
+  const seeded = ["password", "captcha", "wrong", "submitting", "unverified"].includes(state);
+  const [step, setStep] = useState<"id" | "password">(seeded ? "password" : "id");
   const [id, setId] = useState("");
   const [pw, setPw] = useState("");
   const [remember, setRemember] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [err, setErr] = useState<{ id?: string; pw?: string; captcha?: string }>({});
-  const captcha = useCaptcha();
-  const oauth = useOAuth(captcha, remember);
-  const run = async (action: () => Promise<void>) => {
-    setErr({});
-    setBusy(true);
-    try { await action(); }
-    catch (error) { setErr({ pw: message(error) }); }
-    finally { setAttempt(count => count + 1); setBusy(false); }
-  };
+  const [captcha, setCaptcha] = useState(false);
+  const [busy, setBusy] = useState(state === "submitting");
+  const [err, setErr] = useState<{ id?: string; pw?: string; captcha?: string }>(state === "wrong" ? { pw: "Usuario o contraseña incorrectos." } : {});
+  const needsCaptcha = state === "captcha";
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (step === "id") {
       if (!id.trim()) return setErr({ id: "Escribe tu correo o nombre de usuario." });
       setErr({});
-      setStep("password");
-      return;
+      return setStep("password");
     }
-    if (!pw) { setErr({ pw: "Escribe tu contraseña." }); return; }
-    void run(async () => signIn(await signInWithPassword<SessionResponse>({
-      body: { email: id, password: pw, rememberMe: remember, captchaToken: await captcha.getToken() },
-    })));
+    const next: typeof err = {};
+    if (!pw) next.pw = "Escribe tu contraseña.";
+    if (needsCaptcha && !captcha) next.captcha = "Completa la verificación.";
+    setErr(next);
+    if (Object.keys(next).length) return;
+    setBusy(true);
+    void challenge.get("login").then(captchaToken=>signInWithPassword<SessionResponse>({ body: { email: id.trim(), password: pw, rememberMe: remember, captchaToken } }))
+      .then(signIn).catch(error => setErr({ pw: requestError(error) })).finally(() => setBusy(false));
   };
 
   return (
     <AuthCard title={t("Iniciar sesión")} subtitle={step === "id" ? t("Escribe tu correo o usuario para continuar.") : t("Escribe tu contraseña para entrar.")} footer={<>{t("¿No tienes cuenta?")} <Link to="/register" className="font-medium text-link underline underline-offset-4">{t("Crear cuenta")}</Link></>}>
-      {prefs.pendingVerification ? (
+      {state === "unverified" ? (
         <Notice tone="warning" icon={<MailWarning className="size-4" aria-hidden />}>
           <p className="font-medium">{t("Tu correo aún no está verificado.")}</p>
           <p><Link to="/verify" className="underline underline-offset-2">{t("Reenviar el correo de verificación")}</Link></p>
@@ -180,14 +194,14 @@ export function LoginScreen() {
               <label className="flex items-center gap-2"><Checkbox checked={remember} onCheckedChange={(v) => setRemember(v === true)} />{t("Recordar sesión")}</label>
               <Link to="/reset" className="text-link underline underline-offset-4">{t("¿Olvidaste tu contraseña?")}</Link>
             </div>
+            {needsCaptcha ? <Captcha checked={captcha} onChange={setCaptcha} error={err.captcha ? t(err.captcha) : undefined} /> : null}
           </>
         )}
-        <CaptchaWidget captcha={captcha} attempt={attempt} />
-        {step === "id" && err.pw ? <p role="alert" className="text-sm text-danger">{t(err.pw)}</p> : null}
         <Button type="submit" className="w-full" disabled={busy}>{busy ? <><Spinner />{t("Entrando…")}</> : step === "id" ? t("Continuar") : t("Iniciar sesión")}</Button>
       </form>
-      <Button type="button" variant="outline" className="w-full bg-card font-normal" disabled={busy} onClick={() => void run(async () => signIn(await authenticatePasskey(remember, await captcha.getToken())))}><KeyRound aria-hidden />{t("Acceder con llave de acceso")}</Button>
-      <Providers busy={busy} onPick={provider => void run(() => oauth(provider))} />
+      <Button type="button" variant="outline" className="w-full bg-card font-normal" onClick={() => { void challenge.get("login").then(token=>authenticatePasskey(remember,token)).then(signIn).catch(error => setErr({ pw: requestError(error) })); }}><KeyRound aria-hidden />{t("Acceder con llave de acceso")}</Button>
+      {challenge.view}
+      <Providers onPick={provider => { void challenge.get("login").then(token=>runOAuth(provider,token)).catch(error => toast.error(requestError(error))); }} />
     </AuthCard>
   );
 }
@@ -195,22 +209,22 @@ export function LoginScreen() {
 /* ---------- /register ---------- */
 export function RegisterScreen() {
   const t = useT();
-  const site = useSite();
-  const captcha = useCaptcha();
-  const oauth = useOAuth(captcha, false);
-  const [attempt, setAttempt] = useState(0);
+  const challenge = useLiveCaptcha();
+  const state = useViewState();
+  const navigate = useNavigate();
   const [f, setF] = useState({ user: "", email: "", pw: "", pw2: "" });
   const [terms, setTerms] = useState(false);
+  const [captcha, setCaptcha] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<Record<string, string>>(state === "invalid" ? { user: "Ese nombre de usuario ya está en uso.", email: "Escribe un correo válido.", pw2: "Las contraseñas no coinciden.", terms: "Debes aceptar los términos." } : {});
   const footer = <>{t("¿Ya tienes cuenta?")} <Link to="/login" className="font-medium text-link underline underline-offset-4">{t("Iniciar sesión")}</Link></>;
-  if (!site.loading && site.registration === false)
+  if (state === "closed")
     return (
       <AuthCard title={t("Registro cerrado")} footer={footer}>
         <Notice tone="info" icon={<UserX className="size-4" aria-hidden />}><p>{t("Este sitio no admite nuevos registros por ahora. Si necesitas una cuenta, pide una invitación a un administrador.")}</p></Notice>
       </AuthCard>
     );
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
     const n: Record<string, string> = {};
     if (f.user.trim().length < 3) n["user"] = "Usa al menos 3 caracteres.";
@@ -218,14 +232,13 @@ export function RegisterScreen() {
     if (!passwordValid(f.pw)) n["pw"] = "La contraseña no cumple los requisitos.";
     if (f.pw !== f.pw2 || !f.pw2) n["pw2"] = "Las contraseñas no coinciden.";
     if (!terms) n["terms"] = "Debes aceptar los términos.";
+    if (state === "captcha" && !captcha) n["captcha"] = "Completa la verificación.";
     setErr(n);
     if (Object.keys(n).length) return;
     setBusy(true);
-    try {
-      const result = await registerAccount<SessionResponse>({ body: { username: f.user, email: f.email, password: f.pw, captchaToken: await captcha.getToken("register") } });
-      location.assign(result.pendingVerification ? "/verify" : "/login");
-    } catch (error) { setErr({ request: message(error) }); }
-    finally { setAttempt(count => count + 1); setBusy(false); }
+    void challenge.get("register").then(captchaToken=>registerAccount<SessionResponse>({ body: { username: f.user.trim(), email: f.email.trim(), password: f.pw, captchaToken } }))
+      .then(result => navigate({ to: result.pendingVerification ? "/verify" : "/login" }))
+      .catch(error => setErr({ email: requestError(error) })).finally(() => setBusy(false));
   };
   const e = (k: string) => (err[k] ? t(err[k]) : undefined);
   return (
@@ -240,32 +253,32 @@ export function RegisterScreen() {
           <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={terms} onCheckedChange={(v) => setTerms(v === true)} aria-invalid={err["terms"] ? true : undefined} /><span>{t("Acepto los términos de uso y la política de privacidad.")}</span></label>
           {err["terms"] ? <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs text-danger"><AlertCircle className="size-3.5" aria-hidden />{t(err["terms"])}</p> : null}
         </div>
-        <CaptchaWidget captcha={captcha} attempt={attempt} />
-        {err["request"] ? <p role="alert" className="text-sm text-danger">{t(err["request"])}</p> : null}
+        {state === "captcha" ? <Captcha checked={captcha} onChange={setCaptcha} error={e("captcha")} /> : null}
         <Button type="submit" className="w-full" disabled={busy}>{busy ? <><Spinner />{t("Creando cuenta…")}</> : t("Crear cuenta")}</Button>
       </form>
-      <Providers busy={busy} onPick={provider => void oauth(provider).catch(error => setErr({ request: message(error) }))} />
+      {challenge.view}
+      <Providers onPick={provider => { void challenge.get("login").then(token=>runOAuth(provider,token)).catch(error => toast.error(requestError(error))); }} />
     </AuthCard>
   );
 }
 
 /* ---------- /verify ---------- */
 export function VerifyScreen() {
-  const { t, pendingVerification, ready } = usePrefs();
-  const token = useRef(tokenFromUrl());
-  const sent = useRef(false);
-  const [state, setState] = useState("default");
-  const [phase, setPhase] = useState<"idle" | "sending" | "resent">("idle");
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  const captcha = useCaptcha();
+  const t = useT();
+  const variant = useViewState();
+  const [token] = useState(readActionToken);
+  const [verified, setVerified] = useState<"success" | "expired">();
+  const [pendingEmail, setPendingEmail] = useState("");
   useEffect(() => {
-    if (!ready || !token.current || sent.current) return;
-    sent.current = true;
-    const emailChange = new URLSearchParams(location.search).get("purpose") === "email-change";
-    void confirmEmail(emailChange, { body: { token: token.current } })
-      .then(() => setState("success")).catch(() => setState("expired"));
-  }, [ready]);
+    if (!token) {
+      void getSession().then(session => setPendingEmail(session.pendingVerification?.email || "")).catch(() => {});
+      return;
+    }
+    const emailChange = new URLSearchParams(location.search).get("type") === "profile-email";
+    void confirmEmail(emailChange, { body: { token } }).then(() => setVerified("success")).catch(() => setVerified("expired"));
+  }, [token]);
+  const state = verified || variant;
+  const [phase, setPhase] = useState<"idle" | "sending" | "resent">(state === "sending" ? "sending" : state === "resent" ? "resent" : "idle");
   const back = <Link to="/login" className="inline-flex items-center gap-1 font-medium text-link underline underline-offset-4"><ArrowLeft className="size-3.5" aria-hidden />{t("Volver a iniciar sesión")}</Link>;
   if (state === "success")
     return (
@@ -275,27 +288,21 @@ export function VerifyScreen() {
       </AuthCard>
     );
   const expired = state === "expired";
-  const resend = async () => {
+  const resend = () => {
     setPhase("sending");
-    setError("");
-    try {
-      await resendVerification({ body: { captchaToken: await captcha.getToken("verify") } });
-      setPhase("resent");
-    } catch (cause) { setPhase("idle"); setError(message(cause)); }
-    finally { setAttempt(count => count + 1); }
+    void resendVerification().then(() => setPhase("resent")).catch(error => { setPhase("idle"); toast.error(requestError(error)); });
   };
   return (
     <AuthCard title={expired ? t("Enlace vencido o no válido") : t("Verifica tu correo")} footer={back}>
       {expired ? (
         <Notice tone="danger" icon={<AlertCircle className="size-4" aria-hidden />}><p>{t("El enlace de verificación ha caducado o ya se ha usado. Pide uno nuevo.")}</p></Notice>
       ) : (
-        <Notice tone="info" icon={<MailCheck className="size-4" aria-hidden />}><p>{t("Confirma esta dirección para activar tu cuenta:")} <strong className="break-all">{pendingVerification?.email || ""}</strong>.</p><p>{t("Abre el enlace de tu correo o solicita uno desde esta pantalla.")}</p></Notice>
+        <Notice tone="info" icon={<MailCheck className="size-4" aria-hidden />}><p>{t("Hemos enviado un enlace de verificación a")} <strong className="break-all">{pendingEmail}</strong>.</p><p>{t("Ábrelo para activar tu cuenta. Caduca en 24 horas.")}</p></Notice>
       )}
       {phase === "resent" ? <Notice tone="success" icon={<CheckCircle2 className="size-4" aria-hidden />}><p>{t("Correo reenviado. Revisa también la carpeta de spam.")}</p></Notice> : null}
-      {error ? <p role="alert" className="text-sm text-danger">{t(error)}</p> : null}
-      {pendingVerification ? <><CaptchaWidget captcha={captcha} attempt={attempt} /><Button type="button" variant={expired ? "default" : "outline"} className="w-full" onClick={resend} disabled={phase === "sending"}>
-        {phase === "sending" ? <><Spinner />{t("Enviando…")}</> : expired ? t("Enviar un enlace nuevo") : t("Enviar correo de verificación")}
-      </Button></> : null}
+      <Button type="button" variant={expired ? "default" : "outline"} className="w-full" onClick={resend} disabled={phase === "sending"}>
+        {phase === "sending" ? <><Spinner />{t("Enviando…")}</> : expired ? t("Enviar un enlace nuevo") : t("Reenviar correo")}
+      </Button>
     </AuthCard>
   );
 }
@@ -303,34 +310,34 @@ export function VerifyScreen() {
 /* ---------- /reset ---------- */
 export function ResetScreen() {
   const t = useT();
-  const token = useRef(tokenFromUrl());
-  const [state, setState] = useState(token.current ? "checking" : "default");
-  const captcha = useCaptcha();
-  const [attempt, setAttempt] = useState(0);
+  const challenge = useLiveCaptcha();
+  const variant = useViewState();
+  const [token] = useState(readActionToken);
+  const [valid, setValid] = useState<boolean>();
   useEffect(() => {
-    if (!token.current) return;
-    void readResetAccount({ body: { token: token.current } })
-      .then(() => setState("new")).catch(() => setState("expired"));
-  }, []);
+    if (token) void readResetAccount({ body: { token } }).then(() => setValid(true)).catch(() => setValid(false));
+  }, [token]);
+  const state = token ? valid === undefined ? "loading" : valid ? "new" : "expired" : variant;
+  const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState(state === "sent");
   const [busy, setBusy] = useState(false);
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [err, setErr] = useState<Record<string, string>>({});
   const back = <Link to="/login" className="inline-flex items-center gap-1 font-medium text-link underline underline-offset-4"><ArrowLeft className="size-3.5" aria-hidden />{t("Volver a iniciar sesión")}</Link>;
-  if (state === "checking") return <AuthCard title={t("Recuperar contraseña")}><Spinner /></AuthCard>;
+  if (state === "loading") return <AuthCard title={t("Restablecer contraseña")}><Spinner /></AuthCard>;
   if (state === "expired")
     return (
       <AuthCard title={t("Enlace vencido")} footer={back}>
         <Notice tone="danger" icon={<AlertCircle className="size-4" aria-hidden />}><p>{t("Este enlace para restablecer la contraseña ha caducado. Solicita uno nuevo.")}</p></Notice>
-        <Button asChild className="w-full"><a href="/reset">{t("Solicitar un enlace nuevo")}</a></Button>
+        <Button asChild className="w-full"><Link to="/reset">{t("Solicitar un enlace nuevo")}</Link></Button>
       </AuthCard>
     );
   if (state === "new")
     return (
       <AuthCard title={t("Nueva contraseña")} subtitle={t("Elige una contraseña que no uses en otros sitios.")} footer={back}>
-        <form noValidate className="space-y-4" onSubmit={async (e) => {
+        <form noValidate className="space-y-4" onSubmit={(e) => {
           e.preventDefault();
           const n: Record<string, string> = {};
           if (!passwordValid(pw)) n["pw"] = "La contraseña no cumple los requisitos.";
@@ -338,19 +345,13 @@ export function ResetScreen() {
           setErr(n);
           if (Object.keys(n).length) return;
           setBusy(true);
-          try {
-            await resetPassword({ body: { token: token.current, password: pw, captchaToken: await captcha.getToken("reset") } });
-            toast.success(t("Contraseña actualizada."));
-            location.assign("/login");
-          } catch (error) { setErr({ request: message(error) }); }
-          finally { setAttempt(count => count + 1); setBusy(false); }
+          void resetPassword({ body: { token: token, password: pw } })
+            .then(() => navigate({ to: "/login" })).catch(error => setErr({ pw: requestError(error) })).finally(() => setBusy(false));
         }}>
           <PasswordField label={t("Nueva contraseña")} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" error={err["pw"] ? t(err["pw"]) : undefined} />
           <PasswordRules value={pw} />
           <PasswordField label={t("Confirmar contraseña")} value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" error={err["pw2"] ? t(err["pw2"]) : undefined} />
-          <CaptchaWidget captcha={captcha} attempt={attempt} />
-          {err["request"] ? <p role="alert" className="text-sm text-danger">{t(err["request"])}</p> : null}
-          <Button type="submit" className="w-full" disabled={busy}>{busy ? <><Spinner />{t("Guardando…")}</> : t("Guardar contraseña")}</Button>
+          {challenge.view}<Button type="submit" className="w-full" disabled={busy}>{busy ? <><Spinner />{t("Guardando…")}</> : t("Guardar contraseña")}</Button>
         </form>
       </AuthCard>
     );
@@ -359,21 +360,16 @@ export function ResetScreen() {
       {sent ? (
         <Notice tone="success" icon={<MailCheck className="size-4" aria-hidden />}><p>{t("Si existe una cuenta con ese correo, recibirás un enlace en unos minutos.")}</p><p><button type="button" onClick={() => setSent(false)} className="underline underline-offset-2">{t("Usar otro correo")}</button></p></Notice>
       ) : (
-        <form noValidate className="space-y-4" onSubmit={async (e) => {
+        <form noValidate className="space-y-4" onSubmit={(e) => {
           e.preventDefault();
           if (!/^\S+@\S+\.\S+$/.test(email)) return setErr({ email: "Escribe un correo válido." });
           setErr({});
           setBusy(true);
-          try {
-            await requestPasswordReset({ body: { email, captchaToken: await captcha.getToken("forgot") } });
-            setSent(true);
-          } catch (error) { setErr({ request: message(error) }); }
-          finally { setAttempt(count => count + 1); setBusy(false); }
+          void challenge.get("forgot").then(captchaToken=>requestPasswordReset({ body: { email, captchaToken } }))
+            .then(() => setSent(true)).catch(error => setErr({ email: requestError(error) })).finally(() => setBusy(false));
         }}>
           <TextField label={t("Correo electrónico")} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" error={err["email"] ? t(err["email"]) : undefined} />
-          <CaptchaWidget captcha={captcha} attempt={attempt} />
-          {err["request"] ? <p role="alert" className="text-sm text-danger">{t(err["request"])}</p> : null}
-          <Button type="submit" className="w-full" disabled={busy}>{busy ? <><Spinner />{t("Enviando…")}</> : t("Enviar enlace")}</Button>
+          {challenge.view}<Button type="submit" className="w-full" disabled={busy}>{busy ? <><Spinner />{t("Enviando…")}</> : t("Enviar enlace")}</Button>
         </form>
       )}
     </AuthCard>
@@ -383,14 +379,14 @@ export function ResetScreen() {
 /* ---------- /change-password ---------- */
 export function ChangePasswordScreen() {
   const t = useT();
-  const captcha = useCaptcha();
-  const [attempt, setAttempt] = useState(0);
+  const challenge = useLiveCaptcha();
+  const signIn = useSignIn();
   const [f, setF] = useState({ old: "", pw: "", pw2: "" });
   const [err, setErr] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   return (
     <AuthCard title={t("Cambia tu contraseña")} subtitle={t("Por seguridad, debes elegir una contraseña nueva antes de continuar.")}>
-      <form noValidate className="space-y-4" onSubmit={async (e) => {
+      <form noValidate className="space-y-4" onSubmit={(e) => {
         e.preventDefault();
         const n: Record<string, string> = {};
         if (!f.old) n["old"] = "Escribe tu contraseña anterior.";
@@ -400,19 +396,14 @@ export function ChangePasswordScreen() {
         setErr(n);
         if (Object.keys(n).length) return;
         setBusy(true);
-        try {
-          await changePassword({ body: { currentPassword: f.old, password: f.pw, captchaToken: await captcha.getToken("change") } });
-          location.assign("/");
-        } catch (error) { setErr({ request: message(error) }); }
-        finally { setAttempt(count => count + 1); setBusy(false); }
+        void challenge.get("change").then(captchaToken=>changePassword<SessionResponse>({ body: { currentPassword: f.old, password: f.pw, captchaToken } }))
+          .then(signIn).catch(error => setErr({ old: requestError(error) })).finally(() => setBusy(false));
       }}>
         <PasswordField label={t("Contraseña anterior")} value={f.old} onChange={(e) => setF({ ...f, old: e.target.value })} autoComplete="current-password" error={err["old"] ? t(err["old"]) : undefined} />
         <PasswordField label={t("Nueva contraseña")} value={f.pw} onChange={(e) => setF({ ...f, pw: e.target.value })} autoComplete="new-password" error={err["pw"] ? t(err["pw"]) : undefined} />
         <PasswordRules value={f.pw} />
         <PasswordField label={t("Confirmar contraseña")} value={f.pw2} onChange={(e) => setF({ ...f, pw2: e.target.value })} autoComplete="new-password" error={err["pw2"] ? t(err["pw2"]) : undefined} />
-        <CaptchaWidget captcha={captcha} attempt={attempt} />
-        {err["request"] ? <p role="alert" className="text-sm text-danger">{t(err["request"])}</p> : null}
-        <Button type="submit" className="w-full" disabled={busy}>{busy ? <><Spinner />{t("Guardando…")}</> : t("Cambiar contraseña y continuar")}</Button>
+        {challenge.view}<Button type="submit" className="w-full" disabled={busy}>{busy ? <><Spinner />{t("Guardando…")}</> : t("Cambiar contraseña y continuar")}</Button>
       </form>
     </AuthCard>
   );
@@ -471,15 +462,13 @@ export function TwoFactorScreen() {
   const [err, setErr] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   useEffect(() => setErr(undefined), [mode]);
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
     const v = mode === "code" ? code : backup.trim();
     if (mode === "code" ? v.length < 6 : v.length < 8) return setErr(mode === "code" ? "Escribe los seis dígitos." : "Escribe un código de respaldo completo.");
     setBusy(true);
-    try {
-      await signIn(await verifySecondFactor<SessionResponse>({ body: { code: v, recovery: mode === "backup" } }));
-    } catch (error) { setErr(message(error)); }
-    finally { setBusy(false); }
+    void verifySecondFactor<SessionResponse>({ body: { code: v, recovery: mode === "backup" } })
+      .then(signIn).catch(error => setErr(requestError(error))).finally(() => setBusy(false));
   };
   return (
     <AuthCard title={t("Verificación en dos pasos")} subtitle={mode === "code" ? t("Escribe el código de seis dígitos de tu aplicación de autenticación.") : t("Escribe uno de tus códigos de respaldo. Cada código solo sirve una vez.")} footer={<Link to="/login" className="inline-flex items-center gap-1 font-medium text-link underline underline-offset-4"><ArrowLeft className="size-3.5" aria-hidden />{t("Volver a iniciar sesión")}</Link>}>

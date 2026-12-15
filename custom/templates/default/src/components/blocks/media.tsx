@@ -98,7 +98,7 @@ export function Figure({ kind, alt, caption, inline, variant }: { kind: ArtKind;
   );
 }
 
-export type GalleryItem = { kind: ArtKind; alt: string; caption: string; variant?: "a" | "b" };
+export type GalleryItem = { src?:string; kind: ArtKind; alt: string; caption: string; variant?: "a" | "b" };
 function Lightbox({ items, index, onIndex }: { items: GalleryItem[]; index: number | null; onIndex: (i: number | null) => void }) {
   const t = useT();
   const it = index === null ? undefined : items[index];
@@ -108,7 +108,7 @@ function Lightbox({ items, index, onIndex }: { items: GalleryItem[]; index: numb
       <DialogContent className="max-w-4xl gap-3 p-4" onKeyDown={(e) => { if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); }}>
         <DialogTitle className="pr-8 text-sm font-medium">{it?.caption}</DialogTitle>
         <DialogDescription className="sr-only">{it?.alt}</DialogDescription>
-        {it ? <Art kind={it.kind} alt={it.alt} {...(it.variant ? { variant: it.variant } : {})} /> : null}
+        {it ? <GalleryImage image={it}/> : null}
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <button type="button" onClick={() => go(-1)} className="inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-accent"><ChevronLeft className="size-4" aria-hidden />{t("Anterior")}</button>
           <span className="font-mono text-xs">{(index ?? 0) + 1} / {items.length}</span>
@@ -118,13 +118,17 @@ function Lightbox({ items, index, onIndex }: { items: GalleryItem[]; index: numb
     </Dialog>
   );
 }
+function GalleryImage({image}:{image:GalleryItem}) {
+  return image.src?<img src={image.src} alt={image.alt} className="m-0! w-full rounded-md object-contain" loading="lazy"/>:
+    <Art kind={image.kind} alt={image.alt} {...(image.variant?{variant:image.variant}:{})}/>;
+}
 export function Gallery({ items, mode = "grid" }: { items: GalleryItem[]; mode?: "grid" | "carousel" }) {
   const t = useT();
   const [view, setView] = useState<number | null>(null);
   const [cur, setCur] = useState(0);
   const thumb = (it: GalleryItem, i: number) => (
     <button key={i} type="button" onClick={() => setView(i)} aria-label={`${t("Ampliar imagen")}: ${it.caption}`} className="block w-full rounded-md text-left">
-      <Art kind={it.kind} alt={it.alt} {...(it.variant ? { variant: it.variant } : {})} />
+      <GalleryImage image={it}/>
       <span className="mt-1.5 block text-xs text-muted-foreground">{it.caption}</span>
     </button>
   );
@@ -152,15 +156,15 @@ export function Gallery({ items, mode = "grid" }: { items: GalleryItem[]; mode?:
   );
 }
 
-export function Compare({ kind, altBefore, altAfter }: { kind: ArtKind; altBefore: string; altAfter: string }) {
+export function Compare({kind,altBefore,altAfter,before,after}:{kind:ArtKind;altBefore:string;altAfter:string;before?:string;after?:string}) {
   const t = useT();
   const [pos, setPos] = useState(50);
   return (
     <figure>
       <div className="relative overflow-hidden rounded-md">
-        <Art kind={kind} alt={altAfter} variant="b" />
+        <GalleryImage image={{kind,alt:altAfter,caption:"",variant:"b",...(after?{src:after}:{})}}/>
         <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}>
-          <Art kind={kind} alt={altBefore} variant="a" />
+          <GalleryImage image={{kind,alt:altBefore,caption:"",variant:"a",...(before?{src:before}:{})}}/>
         </div>
         <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-primary" style={{ left: `${pos}%` }} aria-hidden>
           <span className="absolute top-1/2 left-1/2 flex size-7 -translate-1/2 items-center justify-center rounded-full border-2 border-primary bg-card text-primary"><ChevronsLR /></span>
@@ -177,10 +181,10 @@ const ChevronsLR = () => (
   <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="m6 4-3 4 3 4M10 4l3 4-3 4" /></svg>
 );
 
-export function Hotspots({ kind, alt, points }: { kind: ArtKind; alt: string; points: { x: number; y: number; title: string; text: string }[] }) {
+export function Hotspots({kind,alt,points,src}:{kind:ArtKind;alt:string;src?:string;points: { x: number; y: number; title: string; text: string }[] }) {
   return (
     <div className="relative">
-      <Art kind={kind} alt={alt} />
+      <GalleryImage image={{kind,alt,caption:"",...(src?{src}:{})}}/>
       {points.map((p, i) => (
         <Popover key={p.title}>
           <PopoverTrigger asChild>
@@ -208,9 +212,7 @@ export function Attachments({ items }: { items: Attachment[] }) {
             {a.kind === "zip" ? <FileArchive className="size-4 shrink-0 text-muted-foreground" aria-hidden /> : a.kind === "pdf" ? <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden /> : <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
             <span className="min-w-0"><span className="block truncate font-mono text-[0.82rem]">{a.name}</span><span className="block text-xs text-muted-foreground">{a.size}</span></span>
           </span>
-          <button type="button" onClick={() => toast.success(`${t("Descarga iniciada")}: ${a.name}`)} aria-label={`${t("Descargar")} ${a.name}`} className="flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-accent hover:text-foreground">
-            <Download className="size-4" aria-hidden />
-          </button>
+          {a.url&&/^\/attachments\/[a-f0-9]{32}$/.test(a.url)?<a href={a.url} download aria-label={`${t("Descargar")} ${a.name}`} className="flex size-8 items-center justify-center rounded-md border text-muted-foreground hover:bg-accent hover:text-foreground"><Download className="size-4" aria-hidden/></a>:null}
         </li>
       ))}
     </ul>

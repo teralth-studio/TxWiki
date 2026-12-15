@@ -132,6 +132,7 @@ async function collectInstallationFiles(projectRoot = root) {
       // React authoring files remain in GitHub. The production ZIP carries the
       // complete compiled frontend and the editable HTML/CSS theme archive.
       if (relativeDirectory === 'custom/templates/default' && entry.name !== 'build') continue;
+      if (relativeDirectory === 'custom/panel_templates/default' && entry.name !== 'public') continue;
       if (relativePath === 'installer/scripts/src' || relativePath === 'installer/css/source.css' ||
           relativePath.startsWith('installer/steps/') && /\.tsx?$/.test(entry.name)) continue;
       // Older updaters also consume the installation inventory. Shipping only

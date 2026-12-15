@@ -1,26 +1,19 @@
 import {
-  Activity, AlertTriangle, Archive, Blocks, BookOpen, Braces, Download, FileText, Folder, Home, Info, KeyRound,
+  Activity, AlertTriangle, Archive, Blocks, BookOpen, Braces, Download, FileText, Home, Info, KeyRound,
   Layers, MessageSquare, PenLine, RefreshCw, Search, Shield, SlidersHorizontal, type LucideIcon,
 } from "lucide-react";
-import { localImage } from "@/lib/presentation";
 import type { SVGProps } from "react";
 
 const MAP: Record<string, LucideIcon> = {
   book: BookOpen, download: Download, sliders: SlidersHorizontal, layers: Layers, search: Search,
   shield: Shield, archive: Archive, refresh: RefreshCw, home: Home, blocks: Blocks, pen: PenLine,
   message: MessageSquare, file: FileText, braces: Braces, key: KeyRound, alert: AlertTriangle,
-  info: Info, activity: Activity, folder: Folder, "file-lines": FileText, "book-open": BookOpen, "layer-group": Layers, "circle-info": Info,
+  info: Info, activity: Activity,
 };
 
 export function NamedIcon({ name, className }: { name: string | undefined; className?: string }) {
-  if (!name || name === "none") return null;
-  const image = localImage(name);
-  if (image) return <img src={image} alt="" className={className} />;
-  const icon = name.split(/\s+/).at(-1)?.replace(/^fa-/, "") || "";
-  if (icon === "github") return <GitHubIcon className={className} />;
-  if (icon === "discord") return <DiscordIcon className={className} />;
-  if (icon === "google") return <GoogleIcon className={className} />;
-  const I = Object.hasOwn(MAP, icon) ? MAP[icon] : /^fa-/.test(name) ? Folder : undefined;
+  if (name === "github") return <GitHubIcon className={className} />;
+  const I = name ? MAP[name] : undefined;
   return I ? <I className={className} aria-hidden /> : null;
 }
 
@@ -46,5 +39,6 @@ export const DiscordIcon = (p: P) => (
 export function ProviderIcon({ id, className }: { id: string; className?: string }) {
   if (id === "google") return <GoogleIcon className={className} />;
   if (id === "discord") return <DiscordIcon className={className} />;
-  return id === "github" ? <GitHubIcon className={className} /> : <NamedIcon name="link" className={className || ""} />;
+  return <GitHubIcon className={className} />;
 }
+export const PROVIDER_NAME: Record<string, string> = { google: "Google", discord: "Discord", github: "GitHub" };

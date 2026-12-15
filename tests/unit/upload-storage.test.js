@@ -64,14 +64,20 @@ test('missing mail defaults are restored without overwriting operator templates'
 test('default asset resolution falls back internally without exposing arbitrary paths', async () => {
   await fixture(async root => {
     const { publicFile } = require('../../scripts/project-layout');
-    const primary = publicFile('app.js', { projectRoot: root, output: true });
-    const internal = path.join(root, 'scripts/default-theme/runtime', path.relative(root, primary));
-    await fs.mkdir(path.dirname(internal), { recursive: true });
-    await fs.writeFile(internal, 'internal');
-    assert.equal(publicFile('app.js', { projectRoot: root }), internal);
+    const module = 'wiki-build/wiki-assets/index-testHash.js';
+    const primary = publicFile(module, { projectRoot: root, output: true });
+    const relative = path.relative(root, primary).split(path.sep).join('/');
+    const internal = path.join(root, 'scripts/default-theme/runtime', relative);
+    const bytes = Buffer.from('internal');
+    const crypto = require('node:crypto'), zlib = require('node:zlib');
+    const bundle = { [relative]: { sha256: crypto.createHash('sha256').update(bytes).digest('hex'), gzip: zlib.gzipSync(bytes).toString('base64') } };
+    await fs.mkdir(path.join(root, 'scripts/default-theme'), { recursive: true });
+    await fs.writeFile(path.join(root, 'scripts/default-theme/bundle.js'), 'module.exports=' + JSON.stringify(bundle));
+    assert.equal(publicFile(module, { projectRoot: root }), internal);
     await fs.mkdir(path.dirname(primary), { recursive: true });
     await fs.writeFile(primary, 'custom');
-    assert.equal(publicFile('app.js', { projectRoot: root }), primary);
+    assert.equal(publicFile(module, { projectRoot: root }), primary);
+    assert.throws(() => publicFile('app.js', { projectRoot: root }), /PUBLIC_ASSET_PATH_INVALID/);
     assert.throws(() => publicFile('../.env', { projectRoot: root }), /PUBLIC_ASSET_PATH_INVALID/);
   });
 });

@@ -1,4 +1,7 @@
 try {
-  const theme = localStorage.getItem("wiki-theme");
-  document.documentElement.classList.toggle("dark", theme ? theme === "dark" : document.documentElement.dataset.defaultTheme ? document.documentElement.dataset.defaultTheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+  const root = document.documentElement;
+  const saved = localStorage.getItem("txwiki.theme");
+  const selected = saved || root.dataset.defaultTheme ||
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  root.classList.toggle("dark", selected === "dark");
 } catch {}

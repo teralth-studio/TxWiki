@@ -42,6 +42,19 @@ test('authorised saves keep notes while public and unauthorised reads omit them'
   assert.doesNotMatch(cleanContent(saved.en), /Private|Secret/);
   assert.throws(() => prepareContent({}, { en: value }, false), { status: 403 });
 });
+test('custom block regions keep valid markers and apply the same privacy rules to their contents', () => {
+  const html = '<div data-tx-slot="0"><p>Public column</p></div>' +
+    '<div data-tx-slot="0:1"><p>Public cell</p><div data-internal="true"><p>Private annotation</p></div></div>' +
+    '<div data-tx-slot="invalid"><p>Plain fallback</p></div>';
+  const saved = prepareContent({}, { en: html }, true);
+  assert.match(saved.en, /Private annotation/);
+  const visible = cleanContent(saved.en);
+  assert.match(visible, /data-tx-slot="0"/);
+  assert.match(visible, /data-tx-slot="0:1"/);
+  assert.match(visible, /Plain fallback/);
+  assert.doesNotMatch(visible, /Private annotation|data-tx-slot="invalid"/);
+  assert.throws(() => prepareContent({}, { en: html }, false), { status: 403 });
+});
 test('unauthorised editing and language removal preserve protected notes without disclosing them', () => {
   const previous = {
     en: '<section id="wiki-b-guide"><p>Old</p><aside data-internal="true">Secret A</aside><aside data-internal="true">Secret B</aside><h2 id="wiki-h-next">Next</h2></section>',

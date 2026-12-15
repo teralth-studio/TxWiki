@@ -1,6 +1,6 @@
 'use strict';
 
-const media = /^\/media\/[A-Za-z0-9_-]{16}\.(?:png|jpg|gif|webp)$/;
+const media = /^\/media\/(?:[A-Za-z0-9_-]{16,96}|space-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/;
 const reserved = new Set(['api','login','register','reset','admin','verify','media','profile','auth','two-factor','two-factor-setup','navigation']);
 const reject = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 

@@ -22,35 +22,36 @@ test('prepared assets negotiate compression, retain validators across encodings,
     });
     req.on('error', reject); req.end();
   });
-  const identity = await request('/styles.css', { 'Accept-Encoding': 'identity' });
+  const html = (await request('/')).body.toString();
+  const versionedCss = html.match(/href="(\/wiki-assets\/index-[\w-]+\.css)"/)?.[1];
+  assert.ok(versionedCss, 'CSS must use a new filename after an asset revision');
+  const identity = await request(versionedCss, { 'Accept-Encoding': 'identity' });
   for (const encoding of ['gzip', 'br']) {
-    const compressed = await request('/styles.css', { 'Accept-Encoding': encoding });
+    const compressed = await request(versionedCss, { 'Accept-Encoding': encoding });
     assert.equal(compressed.status, 200);
     assert.equal(compressed.headers['content-encoding'], encoding);
     assert.match(compressed.headers.vary, /Accept-Encoding/i);
     assert.ok(compressed.body.length < identity.body.length / 2);
     assert.deepEqual(encoding === 'br' ? zlib.brotliDecompressSync(compressed.body) : zlib.gunzipSync(compressed.body), identity.body);
     assert.equal(compressed.headers.etag, identity.headers.etag);
-    const head = await request('/styles.css', { 'Accept-Encoding': encoding }, 'HEAD');
+    const head = await request(versionedCss, { 'Accept-Encoding': encoding }, 'HEAD');
     assert.equal(head.body.length, 0);
     assert.equal(head.headers['content-length'], compressed.headers['content-length']);
-    const fresh = await request('/styles.css', { 'Accept-Encoding': encoding, 'If-None-Match': identity.headers.etag });
+    const fresh = await request(versionedCss, { 'Accept-Encoding': encoding, 'If-None-Match': identity.headers.etag });
     assert.equal(fresh.status, 304);
     assert.equal(fresh.body.length, 0);
   }
-  const refused = await request('/styles.css', { 'Accept-Encoding': 'identity;q=0, gzip;q=0, br;q=0' });
+  const refused = await request(versionedCss, { 'Accept-Encoding': 'identity;q=0, gzip;q=0, br;q=0' });
   assert.equal(refused.status, 406);
-  const plain = await request('/styles.css', { 'Accept-Encoding': 'gzip;q=0, br;q=0, identity;q=1' });
+  const plain = await request(versionedCss, { 'Accept-Encoding': 'gzip;q=0, br;q=0, identity;q=1' });
   assert.equal(plain.headers['content-encoding'], undefined);
   assert.deepEqual(plain.body, identity.body);
-  const html = (await request('/')).body.toString();
-  const versionedCss = html.match(/href="(\/wiki-assets\/index-[\w-]+\.css)"/)?.[1];
-  assert.ok(versionedCss, 'CSS must use a new filename after an asset revision');
   const currentCss = await request(versionedCss);
   assert.equal(currentCss.status, 200);
   assert.match(currentCss.headers['cache-control'], /immutable/);
   assert.match(currentCss.body.toString(), /\.tx-prose/);
   assert.equal((await request('/wiki-assets/index-00000000.css')).status, 404);
+  assert.equal((await request('/styles.css')).status, 404);
   assert.match(html, /src="\/wiki-assets\/index-[\w-]+\.js"/);
 });
 

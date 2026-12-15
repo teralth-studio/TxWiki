@@ -8,6 +8,10 @@ function build() {
     path.join(root, 'node_modules', 'vite', 'bin', 'vite.js'),
     'build', '--config', path.join(root, 'custom', 'templates', 'default', 'vite.config.mts'),
   ], { cwd: root, stdio: 'inherit' });
+  const panel = path.join(root, 'custom/panel_templates/default/public');
+  fs.mkdirSync(panel, { recursive: true });
+  const html = fs.readFileSync(path.join(root, 'custom/templates/default/build/index.html'), 'utf8');
+  fs.writeFileSync(path.join(panel, 'admin.html'), html.replace('<html ', '<html data-txwiki-surface="admin" '));
   const generated = path.join(root, 'custom/templates/default/build/wiki-assets');
   const scripts = path.join(root, 'scripts/wiki-assets');
   const isModule = name => /^[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js$/.test(name);

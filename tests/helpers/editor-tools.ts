@@ -1,26 +1,31 @@
-export async function clickEditorTool(page:any,name:string){
-  const control=page.getByRole('button',{name,exact:true});
-  if(!(await control.isVisible().catch(()=>false))){
-    const more=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});
-    if(await more.isVisible())await more.click();
-    if(await control.isVisible().catch(()=>false)){
-      try {
-        await control.click({ timeout: 1800 });
-        return;
-      } catch {
-        if (await page.locator('.tox-dialog:visible, dialog.tx-dialog[open]').count()) return;
-        if (await more.isVisible() && await more.getAttribute('aria-expanded') !== 'true') await more.click();
-      }
-    }
-    const overflowItem=page.getByRole('menuitem',{name,exact:true});
-    if(await overflowItem.isVisible().catch(()=>false)){
-      await overflowItem.click();
-      return;
-    }
+import { expect, type Page } from '@playwright/test';
+
+export async function openEditorPalette(page: Page) {
+  const palette = page.getByRole('dialog', { name: 'Insert block…' });
+  if (await palette.isVisible()) return palette;
+  const add = page.locator('.wiki-block-insert');
+  if (!(await add.isVisible())) {
+    const content = page.locator('#editContent');
+    await content.locator(':scope > *').first().hover();
   }
-  await control.click();
+  await add.click();
+  await expect(palette).toBeVisible();
+  return palette;
 }
-export async function closeEditorToolbarOverflow(page:any){
-  const more=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});
-  if(await more.isVisible().catch(()=>false)&&await more.getAttribute('aria-expanded')==='true')await more.click();
+
+export async function clickEditorTool(page: Page, name: string) {
+  const palette = await openEditorPalette(page);
+  await palette.getByRole('searchbox').fill(name);
+  await palette.getByRole('button', { name, exact: true }).click();
+}
+
+export async function closeEditorPalette(page: Page) {
+  if (await page.getByRole('dialog', { name: 'Insert block…' }).isVisible()) await page.keyboard.press('Escape');
+}
+
+export async function openPagePreview(page: Page) {
+  const preview = page.locator('.wiki-editor-preview');
+  if (!(await preview.isVisible())) await clickEditorTool(page, 'Preview');
+  await expect(preview).toBeVisible();
+  return preview;
 }

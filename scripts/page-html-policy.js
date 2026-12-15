@@ -1,5 +1,5 @@
 'use strict';
-const blockSchema = require(require('./project-layout').publicFile('wiki-block-schema.js'));
+const blockSchema = require('./editor-contract/block-schema');
 const textBlockStyles = {
   'text-align': [/^(left|center|right|justify)$/],
   'line-height': [/^(1|1\.2|1\.5|1\.8|2|2\.5|3)$/],

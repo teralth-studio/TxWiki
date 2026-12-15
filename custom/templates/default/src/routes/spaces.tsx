@@ -1,10 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-import { usePrefs, useViewState } from "@/lib/prefs";
-import { useSpaces } from "@/data/wiki";
+import { useT, useViewState } from "@/lib/prefs";
+import { useLiveSpaces } from "@/data/live-wiki";
 import { EmptyState, ErrorState, PageLink } from "@/components/common/ui";
 import { SpaceMark } from "@/components/wiki/shell";
-import { useSite } from "@/data/site";
 import { WikiShell } from "@/components/wiki/page";
 
 export const Route = createFileRoute("/spaces")({
@@ -22,19 +21,19 @@ export const Route = createFileRoute("/spaces")({
 });
 
 function Spaces() {
-  const { t, lang } = usePrefs();
+  const t = useT();
   const state = useViewState();
-  const list = useSpaces(lang);
-  const site = useSite(lang);
+  const spaces = useLiveSpaces();
+  const list = state === "empty" ? [] : spaces;
   return (
     <WikiShell spaceSlug="" bare>
       <p className="tx-label">{t("Espacios")}</p>
       <h1 className="mt-2 text-[2rem] leading-tight font-semibold tracking-tight">{t("Explorar espacios")}</h1>
       <p className="mt-3 text-lg text-muted-foreground">{t("Cada espacio reúne la documentación de un proyecto, con su propio árbol de páginas.")}</p>
       <div className="mt-8">
-        {state === "loading" || site.loading ? (
+        {state === "loading" ? (
           <div role="status" aria-label="Cargando" className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="tx-skel h-[7.5rem]" />)}</div>
-        ) : state === "error" || site.failed ? (
+        ) : state === "error" ? (
           <ErrorState />
         ) : list.length === 0 ? (
           <EmptyState title={t("No hay espacios disponibles")} text={t("Cuando se publique un espacio aparecerá aquí.")} />

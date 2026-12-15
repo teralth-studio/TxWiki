@@ -1,70 +1,81 @@
+import { lazy, Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Outlet, createRootRouteWithContext, useRouter } from "@tanstack/react-router";
-import { PrefsProvider, usePrefs, useT } from "@/lib/prefs";
-import { Toaster } from "@/components/ui/sonner";
-import { Slide, ToastContainer } from "react-toastify/unstyled";
-import "react-toastify/ReactToastify.css";
-import { useEffect, useState } from "react";
-import { readUpdateProgress } from "@wiki-client/endpoints";
-import { OperatorTheme } from "@/components/common/operator-theme";
-import { SiteAccess } from "@/components/common/site-access";
-import { ErrorScreen } from "@/components/common/error-page";
+import {
+  Outlet,
+  Link,
+  createRootRouteWithContext,
+  useRouter,
+  type ErrorComponentProps,
+} from "@tanstack/react-router";
 
-export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  component: Root,
-  notFoundComponent: () => <RootError code="404" />,
-  errorComponent: () => <RootError code="500" />,
-});
+import { PrefsProvider } from "../lib/prefs";
+import { Toaster } from "../components/ui/sonner";
+import { ErrorScreen } from "../components/common/error-page";
 
-function RootError({ code }: { code: string }) {
-  const { queryClient } = useRouter().options.context;
-  return <QueryClientProvider client={queryClient}><PrefsProvider><ErrorScreen code={code} /></PrefsProvider></QueryClientProvider>;
+function NotFoundComponent() {
+  return <ErrorScreen code="404" />;
 }
 
-function Root() {
+function ErrorComponent({ reset }: ErrorComponentProps) {
+  const router = useRouter();
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+      <div className="max-w-md text-center">
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">
+          This page didn't load
+        </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Something went wrong on our end. You can try refreshing or head back home.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button
+            onClick={() => {
+              router.invalidate();
+              reset();
+            }}
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            Try again
+          </button>
+          <a
+            href="/"
+            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            Go home
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  component: RootComponent,
+  notFoundComponent: NotFoundComponent,
+  errorComponent: ErrorComponent,
+});
+
+const SiteAccess = lazy(() => import("@/components/auth/site-access").then(module => ({ default: module.SiteAccess })));
+
+function EntryPoint() {
+  const siteAccess = document.documentElement.dataset["siteAccess"];
+  const wikiError = document.documentElement.dataset["wikiError"];
+  if (siteAccess === "password") return <Suspense fallback={null}><SiteAccess /></Suspense>;
+  if (siteAccess === "account" || siteAccess === "private") return <ErrorScreen code={siteAccess === "account" ? "401" : "403"} />;
+  if (wikiError) return <ErrorScreen code={wikiError} />;
+  return <Outlet />;
+}
+
+function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const code = document.documentElement.dataset["wikiError"];
-  const restricted = document.documentElement.dataset["siteAccess"];
+
   return (
     <QueryClientProvider client={queryClient}>
+      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <PrefsProvider>
-        {!code ? <OperatorTheme /> : null}
-        {restricted ? <SiteAccess mode={restricted} /> : code === "maintenance" ? <UpdateMaintenance /> : code ? <ErrorScreen code={code} /> : <Outlet />}
-        <FeedbackToasts />
+        <EntryPoint />
         <Toaster position="bottom-right" duration={2000} closeButton={false} offset={{ bottom: 60, right: 16 }} mobileOffset={{ bottom: 96 }} />
       </PrefsProvider>
     </QueryClientProvider>
   );
-}
-
-
-function FeedbackToasts() {
-  const { theme } = usePrefs();
-  return <ToastContainer position="bottom-right" theme={theme} transition={Slide} autoClose={2000} hideProgressBar closeButton={false} />;
-}
-
-function UpdateMaintenance() {
-  const t = useT();
-  const [status, setStatus] = useState<{ progress: number; stage: string }>();
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: number;
-    async function poll() {
-      try {
-        const result = await readUpdateProgress<{ active: boolean; stage: string; progress: number }>({ signal: controller.signal });
-        if (!result.active) { location.reload(); return; }
-        setStatus(result);
-      } catch {}
-      if (!controller.signal.aborted) timer = window.setTimeout(poll, 2000);
-    }
-    void poll();
-    return () => { controller.abort(); window.clearTimeout(timer); };
-  }, []);
-  return <>
-    <ErrorScreen code="maintenance" />
-    {status ? <div className="fixed inset-x-0 bottom-6 mx-auto max-w-lg px-6" aria-live="polite">
-      {status.stage === "failed" ? <p className="text-danger">{t("La actualización falló.")}</p> :
-        <progress className="w-full accent-primary" aria-label={t("Progreso de la actualización")} max={100} value={status.progress} />}
-    </div> : null}
-  </>;
 }

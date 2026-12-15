@@ -3,7 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { AlertTriangle, ArrowUpRight, Check, CheckCircle2, ChevronRight, File, FileText, Folder, Hash, Info, Sparkles, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/prefs";
-import { slugify } from "@/data/wiki";
+import { PAGES, slugify } from "@/data/wiki";
+import { USERS } from "@/data/users";
 import { CopyButton, PageLink, useCopied } from "@/components/common/ui";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -40,11 +41,12 @@ function useProse(): ProseState {
 }
 
 /* ---------- Headings with # copy-link ---------- */
-export function Heading({ level, id, children }: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; children: string }) {
+export function Heading({ level, id, children, editable }: { level: 1 | 2 | 3 | 4 | 5 | 6; id?: string; children: string; editable?: ReactNode }) {
   const t = useT();
   const Tag = `h${level}` as "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
   const hid = id ?? slugify(children);
   const [copied, copy] = useCopied();
+  if (editable) return <Tag>{editable}</Tag>;
   return (
     <Tag id={hid} data-title={children}>
       {children}
@@ -85,11 +87,11 @@ const CALLOUT: Record<CalloutKind, { cls: string; icon: ReactNode }> = {
   error: { cls: "border-danger/35 bg-danger-soft [--c:var(--danger)]", icon: <XCircle className="size-4" aria-hidden /> },
   custom: { cls: "border-primary/35 bg-tint [--c:var(--link)]", icon: <Sparkles className="size-4" aria-hidden /> },
 };
-export function Callout({ kind = "info", title, children, collapsible, defaultOpen }: { kind?: CalloutKind; title: string; children: ReactNode; collapsible?: boolean; defaultOpen?: boolean }) {
+export function Callout({ kind = "info", title, children, collapsible, defaultOpen, icon }: { kind?: CalloutKind; title: ReactNode; children: ReactNode; collapsible?: boolean; defaultOpen?: boolean; icon?: string | undefined }) {
   const c = CALLOUT[kind];
   const head = (
     <>
-      <span className="text-(color:--c)">{c.icon}</span>
+      <span className="text-(color:--c)">{icon && Object.hasOwn(CALLOUT,icon) ? CALLOUT[icon as CalloutKind].icon : c.icon}</span>
       <span className="min-w-0 flex-1 font-semibold text-(color:--c)">{title}</span>
     </>
   );
@@ -139,13 +141,13 @@ export function InlineSpoiler({ children }: { children: ReactNode }) {
     </button>
   );
 }
-export function Faq({ items }: { items: { q: string; a: ReactNode }[] }) {
+export function Faq({ items, editQuestion }: { items: { q: string; a: ReactNode }[]; editQuestion?: (index: number) => ReactNode }) {
   return (
     <div className="divide-y rounded-md border">
-      {items.map((it) => (
-        <details key={it.q} className="group">
+      {items.map((it, index) => (
+        <details key={editQuestion ? index : it.q} className="group" open={editQuestion ? true : undefined}>
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
-            {it.q}
+            {editQuestion ? editQuestion(index) : it.q}
             <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
           </summary>
           <div className="px-4 pb-4 text-[0.94rem] text-muted-foreground">{it.a}</div>
@@ -156,14 +158,14 @@ export function Faq({ items }: { items: { q: string; a: ReactNode }[] }) {
 }
 
 /* ---------- Structure ---------- */
-export function Steps({ items }: { items: { title: string; body: ReactNode }[] }) {
+export function Steps({ items, editTitle }: { items: { title: string; body: ReactNode }[]; editTitle?: (index: number) => ReactNode }) {
   return (
     <ol className="list-none! space-y-0 pl-0!">
       {items.map((s, i) => (
-        <li key={s.title} className="relative mt-0! pb-5 pl-11 last:pb-0">
+        <li key={editTitle ? i : s.title} className="relative mt-0! pb-5 pl-11 last:pb-0">
           <span className="absolute top-0 left-0 flex size-7 items-center justify-center rounded-full border border-border-strong bg-card font-mono text-xs font-medium">{i + 1}</span>
           {i < items.length - 1 ? <span className="absolute top-8 bottom-1 left-3.5 w-px bg-border" aria-hidden /> : null}
-          <p className="pt-0.5 font-semibold">{s.title}</p>
+          <p className="pt-0.5 font-semibold">{editTitle ? editTitle(i) : s.title}</p>
           <div className="mt-1 text-[0.94rem] text-muted-foreground">{s.body}</div>
         </li>
       ))}
@@ -219,10 +221,10 @@ export function Changelog({ entries }: { entries: { version: string; date: strin
     </div>
   );
 }
-export function SyncedTabs({ group, tabs }: { group: string; tabs: { label: string; content: ReactNode }[] }) {
+export function SyncedTabs({ group, tabs }: { group: string; tabs: { label: string; content: ReactNode; value?: string }[] }) {
   const { tabs: state, setTab } = useProse();
   const base = useId();
-  const active = tabs.find((x) => x.label === state[group]) ?? tabs[0];
+  const active = tabs.find((x) => (x.value ?? x.label) === state[group]) ?? tabs[0];
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const onKey = (e: KeyboardEvent, i: number) => {
     const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
@@ -230,16 +232,16 @@ export function SyncedTabs({ group, tabs }: { group: string; tabs: { label: stri
     e.preventDefault();
     const n = (i + d + tabs.length) % tabs.length;
     const next = tabs[n];
-    if (next) setTab(group, next.label);
+    if (next) setTab(group, next.value ?? next.label);
     refs.current[n]?.focus();
   };
   return (
     <div className="rounded-md border">
       <div role="tablist" className="tx-scroll-x flex gap-1 border-b bg-muted/60 px-2 pt-1.5">
         {tabs.map((tb, i) => {
-          const sel = tb.label === active?.label;
+          const sel = tb === active;
           return (
-            <button key={tb.label} ref={(el) => { refs.current[i] = el; }} role="tab" type="button" id={`${base}-t${i}`} aria-selected={sel} aria-controls={`${base}-p`} tabIndex={sel ? 0 : -1} onKeyDown={(e) => onKey(e, i)} onClick={() => setTab(group, tb.label)}
+            <button key={tb.value ?? i} ref={(el) => { refs.current[i] = el; }} role="tab" type="button" id={`${base}-t${i}`} aria-selected={sel} aria-controls={`${base}-p`} tabIndex={sel ? 0 : -1} onKeyDown={(e) => onKey(e, i)} onClick={() => setTab(group, tb.value ?? tb.label)}
               className={cn("-mb-px shrink-0 rounded-t border border-transparent px-3 py-1.5 text-sm", sel ? "border-border border-b-background bg-background font-medium" : "text-muted-foreground hover:text-foreground")}>
               {tb.label}
             </button>
@@ -250,10 +252,10 @@ export function SyncedTabs({ group, tabs }: { group: string; tabs: { label: stri
     </div>
   );
 }
-export function Columns({ children }: { children: ReactNode }) {
-  return <div className="grid gap-5 md:grid-cols-2 [&>*]:min-w-0">{children}</div>;
+export function Columns({ children, count = 2 }: { children: ReactNode; count?: number }) {
+  return <div className={cn("grid gap-5 [&>*]:min-w-0", count === 4 ? "md:grid-cols-4" : count === 3 ? "md:grid-cols-3" : "md:grid-cols-2")}>{children}</div>;
 }
-export function LinkCard({ title, text, to, href }: { title: string; text: string; to?: string; href?: string }) {
+export function LinkCard({ title, text, to, href, editing }: { title: ReactNode; text: ReactNode; to?: string; href?: string; editing?: boolean }) {
   const cls = "tx-plain group flex h-full flex-col gap-1 rounded-md border bg-card p-4 transition-colors hover:border-primary";
   const inner = (
     <>
@@ -262,6 +264,7 @@ export function LinkCard({ title, text, to, href }: { title: string; text: strin
       {href ? <span className="mt-1 truncate font-mono text-xs text-muted-foreground">{href.replace(/^https?:\/\//, "")}</span> : null}
     </>
   );
+  if (editing) return <div className={cls}>{inner}</div>;
   if (href) return <a href={href} target="_blank" rel="noreferrer" className={cls}>{inner}</a>;
   return <PageLink path={to ?? ""} className={cls}>{inner}</PageLink>;
 }
@@ -270,16 +273,21 @@ export function CardGrid({ children }: { children: ReactNode }) {
 }
 export function EmbedPage({ path }: { path: string }) {
   const t = useT();
-
+  const p = PAGES[path];
+  if (!p) return null;
   return (
     <aside className="rounded-md border border-l-2 border-l-primary bg-card p-4">
       <p className="tx-label flex items-center gap-1.5"><FileText className="size-3.5" aria-hidden />{t("Página incrustada")}</p>
+      <p className="mt-1.5 font-semibold">{p.title}</p>
+      <p className="mt-1 text-sm text-muted-foreground">{p.summary}</p>
       <PageLink path={path} className="mt-2 inline-block text-sm font-medium">{t("Abrir página")} →</PageLink>
     </aside>
   );
 }
 export function Mention({ id }: { id: string }) {
-  return <Link to="/profile/$id" params={{ id }} className="tx-plain rounded bg-tint px-1 py-0.5 font-medium text-link hover:underline">@{id}</Link>;
+  const u = USERS[id];
+  if (!u) return null;
+  return <Link to="/profile/$id" params={{ id }} className="tx-plain rounded bg-tint px-1 py-0.5 font-medium text-link hover:underline">@{u.username}</Link>;
 }
 
 /* ---------- Reader tools ---------- */
@@ -313,7 +321,7 @@ export function Var({ name }: { name: string }) {
   const { vars } = useProse();
   return <span className="rounded bg-tint px-1 font-mono text-[0.86em] text-link">{vars[name] || `<${name}>`}</span>;
 }
-export function ReaderTasks({ id, items }: { id: string; items: string[] }) {
+export function ReaderTasks({ id, items, editItem }: { id: string; items: string[]; editItem?: (index: number) => ReactNode }) {
   const t = useT();
   const key = `txwiki.tasks.${id}`;
   const [done, setDone] = useState<string[]>([]);
@@ -333,11 +341,11 @@ export function ReaderTasks({ id, items }: { id: string; items: string[] }) {
     <div className="rounded-md border bg-card p-4">
       <p className="tx-label mb-2">{t("Tu progreso")} · {done.length}/{items.length}</p>
       <ul className="list-none! space-y-1 pl-0!">
-        {items.map((it) => (
-          <li key={it} className="mt-0!">
+        {items.map((it, index) => (
+          <li key={editItem ? index : it} className="mt-0!">
             <label className="flex cursor-pointer items-start gap-2.5 rounded px-1 py-1 hover:bg-accent">
-              <input type="checkbox" checked={done.includes(it)} onChange={() => toggle(it)} className="mt-1 size-4 accent-primary" />
-              <span className={cn(done.includes(it) && "text-muted-foreground line-through")}>{it}</span>
+              <input type="checkbox" checked={done.includes(it)} disabled={Boolean(editItem)} onChange={() => toggle(it)} className="mt-1 size-4 accent-primary" />
+              <span className={cn("min-w-0 flex-1", done.includes(it) && "text-muted-foreground line-through")}>{editItem ? editItem(index) : it}</span>
             </label>
           </li>
         ))}
@@ -353,7 +361,7 @@ export function CopyableBlock({ text, children }: { text: string; children?: Rea
     </div>
   );
 }
-export function Countdown({ to, label }: { to: string; label: string }) {
+export function Countdown({ to, label }: { to: string; label: ReactNode }) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

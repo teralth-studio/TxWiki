@@ -7,7 +7,6 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 const express = require('express');
 const {
-  composeAppScript,
   publicScripts,
   publicStaticOnly,
   sendPublicHtml,
@@ -38,14 +37,6 @@ test('mobile documentation search opens navigation and focuses the search input'
   assert.equal(input.focused, true);
 });
 
-test('application bundle initializes the updates module before the app code', () => {
-  const updatesSource = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('admin-updates.js')), 'utf8');
-  const bundle = composeAppScript('window.appSawUpdates = typeof window.TeralthAdminUpdates.render;', updatesSource);
-  const context = { window: {} };
-  vm.runInNewContext(bundle, context);
-  assert.equal(context.window.appSawUpdates, 'function');
-});
-
 test('theme bootstrap runs from a local external script before JavaScript modules', () => {
   const { publicFile } = require('../../scripts/project-layout');
   const html = fs.readFileSync(publicFile('index.html'), 'utf8');
@@ -55,7 +46,7 @@ test('theme bootstrap runs from a local external script before JavaScript module
   assert.doesNotMatch(html, /<script\b(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i);
   const modes = [];
   for (const mode of ['light', 'dark']) vm.runInNewContext(source, {
-    localStorage: { getItem: key => key === 'wiki-theme' ? mode : null },
+    localStorage: { getItem: key => key === 'txwiki.theme' ? mode : null },
     document: { documentElement: { classList: { toggle: (name, on) => modes.push([name, on]) } } },
   });
   assert.deepEqual(modes, [['dark', false], ['dark', true]]);
@@ -77,73 +68,20 @@ test('fingerprinted public frontend is served unchanged as an immutable module',
   assert.equal(await response.text(), fs.readFileSync(publicFile('wiki-build' + url), 'utf8'));
 });
 
-test('served obfuscated app bundle leaves the admin updates renderer lazy-loaded', async () => {
+test('the updater progress route serves the compiled panel and retires its old assets', async t => {
   const app = express();
-  app.use(publicScripts);
-  const server = await new Promise(resolve => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
-  });
-
-  test('standalone updater uses its own page shell and the existing update assets', async () => {
-    const app = express();
-    app.get('/admin/updates/progress', sendStandaloneUpdaterHtml());
-    const server = await new Promise(resolve => {
-      const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
-    });
-    try {
-      const response = await fetch(`http://127.0.0.1:${server.address().port}/admin/updates/progress`);
-      const body = await response.text();
-      assert.equal(response.status, 200);
-      assert.match(body, /id="updateApp"/);
-      assert.match(body, /src="\/admin-updates-[a-f0-9]{16}\.js"/);
-      assert.match(body, /href="\/updater-page-[a-f0-9]{16}\.css"/);
-      assert.match(body, /href="\/styles-[a-f0-9]{16}\.css"/);
-      assert.match(body, /href="\/vendor\/flyonui\/flyonui-[a-f0-9]{16}\.css"/);
-      assert.match(body, /href="\/assets\/dist\/css\/tx-react-toastify-[a-f0-9]{16}\.css"/);
-      assert.match(body, /src="\/vendor\/react-toastify\/react-toastify\.min-[a-f0-9]{16}\.js"/);
-      assert.match(body, /src="\/notifications-[a-f0-9]{16}\.js"/);
-      assert.match(body, /src="\/pagination-[a-f0-9]{16}\.js"/);
-      assert.doesNotMatch(body, /legacy-shell\.js/);
-      assert.doesNotMatch(body, /id="adminNavigation"/);
-      assert.doesNotMatch(body, /id="maintenanceTitle"/);
-    } finally {
-      await new Promise((resolve, reject) =>
-        server.close(error => error ? reject(error) : resolve()),
-      );
-    }
-  });
-  try {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}/legacy-app.js`);
-    assert.equal(response.status, 200);
-    assert.match(response.headers.get('content-type'), /javascript/);
-    const context = {
-      window: {},
-      document: { addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } },
-      localStorage: { getItem() { return 'en'; } },
-      location: { pathname: '/', search: '', hash: '', origin: 'http://127.0.0.1' },
-      navigator: {},
-      history: { pushState() {}, replaceState() {} },
-      fetch() { return Promise.resolve({ ok: true, json: async () => ({}) }); },
-      URL,
-      URLSearchParams,
-      console,
-      setTimeout,
-      clearTimeout,
-      Promise,
-      Map,
-      Set,
-      FormData,
-      XMLHttpRequest: function () {},
-    };
-    try {
-      vm.runInNewContext(await response.text(), context, { timeout: 5000 });
-    } catch {
-      // The app expects the full browser DOM; the update module is initialized before app startup.
-    }
-    assert.equal(typeof context.window.TeralthAdminUpdates?.render, 'undefined');
-  } finally {
-    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  }
+  app.use(publicScripts, publicStaticOnly);
+  app.get('/admin/updates/progress', sendStandaloneUpdaterHtml());
+  const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const response = await fetch(origin + '/admin/updates/progress');
+  const body = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(body, /data-txwiki-surface="admin"/);
+  assert.match(body, /src="\/wiki-assets\/index-[\w-]+\.js"/);
+  for (const retired of ['/legacy-app.js', '/admin-updates.js', '/updater-page.css'])
+    assert.equal((await fetch(origin + retired)).status, 404);
 });
 
 test('support card visibility follows the persisted site setting', () => {
@@ -303,145 +241,33 @@ test('admin upload requests leave multipart content type to the browser', async 
   assert.equal(captured.options.body, form);
 });
 
-test('update admin page validates the selected package before requesting installation', async () => {
-  const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('admin-updates.js')), 'utf8');
-  let submit;
-  const file = new File(['zip'], 'release.zip');
-  const button = { disabled: false };
-  const uploaded = [];
-  const sequence = [];
-  const elements = new Map();
-  const makeElement = () => ({
-    disabled: false,
-    className: '',
-    innerHTML: '',
-    replaceChildren() {},
-    textContent: '',
-    style: {},
-    attributes: {},
-    classList: { add() {}, remove() {}, toggle() {} },
-    firstElementChild: { style: {} },
-    addEventListener() {},
-    setAttribute(name, value) { this.attributes[name] = value; },
-    getAttribute(name) { return this.attributes[name]; },
-    querySelector() { return { textContent: '' }; },
-  });
-  const getElement = (selector) => {
-    if (!elements.has(selector)) elements.set(selector, makeElement());
-    return elements.get(selector);
-  };
-  const progressBar = {
-    attributes: {},
-    firstElementChild: { style: {} },
-    setAttribute(name, value) { this.attributes[name] = value; },
-    getAttribute(name) { return this.attributes[name]; },
-  };
-  const progress = {
-    hidden: true,
-    classList: { toggle() {}, contains() { return false; } },
-  };
-  const progressStage = { textContent: '' };
-  const progressPercent = { textContent: '' };
-  const errorBox = { hidden: true, textContent: '' };
-  class MockRequest {
-    constructor() {
-      this.upload = { addEventListener() {} };
-      this.headers = {};
-      this.listeners = {};
-      this.status = 202;
-      this.responseText = '{"ok":true,"token":"validated-token","version":"1.0.1"}';
-    }
-    open(method, url) {
-      this.method = method;
-      this.url = url;
-    }
-    setRequestHeader(name, value) {
-      this.headers[name] = value;
-    }
-    addEventListener(name, callback) {
-      this.listeners[name] = callback;
-    }
-    send(body) {
-      uploaded.push({ method: this.method, url: this.url, headers: this.headers, body });
-      sequence.push('validate');
-      this.listeners.load();
-    }
-  }
+test('update admin offers only an official signed release', async () => {
+  const source = fs.readFileSync(require('../../scripts/project-layout').publicFile('admin-updates.js'), 'utf8');
+  const nodes = new Map();
   const root = {
+    isConnected: true,
     innerHTML: '',
     querySelector(selector) {
-      if (selector === '#siteUpdateForm') return { addEventListener: (event, handler) => (submit = handler) };
-      if (selector === '#siteUpdateFile') return { files: [file] };
-      if (selector === '#applySiteUpdate') return button;
-      if (selector === '#updateValidation') return progress;
-      if (selector === '#updateValidationStage') return progressStage;
-      if (selector === '#updateValidationPercent') return progressPercent;
-      if (selector === '#updateValidationBar') return progressBar;
-      if (selector === '.update-validation-error') return errorBox;
-      if (selector.startsWith('[data-update-phase=')) return {
-        classList: { toggle() {} },
-        querySelector(innerSelector) {
-          if (innerSelector === 'small') return { textContent: '' };
-          return { setAttribute() {}, firstElementChild: { style: { setProperty() {} } } };
-        },
-      };
-      return getElement(selector);
+      if (!nodes.has(selector)) nodes.set(selector, { textContent: '', disabled: false });
+      return nodes.get(selector);
     },
   };
-  const requests = [];
-  const alerts = [];
-  const context = {
-    document: { body: { contains: () => false }, querySelector: () => ({}) },
-    TxPagination: { render(container, page, total, attribute) { container.innerHTML = `${attribute}:${page}/${total}`; } },
-    window: {
-      TxDialog: { fire: async (alert) => (alerts.push(alert), { isConfirmed: true }) },
-      setTimeout,
-    },
-    XMLHttpRequest: MockRequest,
-    FormData,
-  };
+  const context = { window: {}, TxPagination: { render() {} } };
   vm.runInNewContext(source, context);
   await context.window.TeralthAdminUpdates.render(root, {
-    api: async (url, options) => {
-      requests.push([url, options]);
-      if (url === '/api/admin/updates/validation-progress')
-        return { active: false, progress: 0, stage: 'idle' };
+    async api(url) {
       if (url === '/api/admin/updates/latest')
-        return {
-          currentVersion: '1.0.0',
-          latestVersion: '1.0.0',
-          available: false,
-          versionsBehind: 0,
-          assetAvailable: true,
-        };
-      if (url === '/api/admin/updates/install') {
-        sequence.push('install');
-        return { ok: true };
-      }
+        return { latestVersion: '1.1.0', available: true, assetAvailable: false };
       return { configured: true, currentVersion: '1.0.0', updates: [] };
     },
-    t: (spanish, english) => english,
-    esc: (value) => String(value),
-    showError: (_target, error) => { throw error; },
-    csrf: 'csrf-token',
+    t: (_spanish, english) => english,
+    esc: String,
+    showError: (_root, error) => { throw error; },
   });
-  assert.match(root.innerHTML, /Update/);
-  assert.match(root.innerHTML, /1\.0\.0/);
-  assert.match(root.innerHTML, /id="updateValidation"/);
-  assert.doesNotMatch(root.innerHTML, /updateValidationNote/);
-  await submit({ preventDefault() {} });
-  assert.equal(uploaded[0].url, '/api/admin/updates/validate');
-  assert.equal(uploaded[0].method, 'POST');
-  assert.equal(uploaded[0].headers['X-CSRF-Token'], 'csrf-token');
-  assert.equal(uploaded[0].body.get('package').name, file.name);
-  const install = requests.find(([url]) => url === '/api/admin/updates/install');
-  assert.deepEqual(JSON.parse(install[1].body), { token: 'validated-token' });
-  assert.deepEqual(sequence, ['validate', 'install']);
-  assert.equal(progress.hidden, false);
-  assert.equal(progressPercent.textContent, '45%');
-  assert.equal(progressStage.textContent, 'Verification complete. Starting installation…');
-  assert.equal(button.disabled, true);
-  assert.equal(alerts.length, 1);
+  assert.match(root.innerHTML, /Install update/);
+  assert.doesNotMatch(root.innerHTML, /type="file"/);
+  assert.equal(nodes.get('#applyAutomaticUpdate').disabled, true);
+  assert.match(nodes.get('#updateReleaseStatus').textContent, /no signed package/);
 });
 
 test('password change messages describe the outcome without internal delivery details', () => {
@@ -866,7 +692,7 @@ test('CAPTCHA waits for widgets and obtains real tokens', () => {
 test('the production shell allows only compiled assets and keeps installer and panel isolated', async t => {
   const app = express();
   app.use(publicScripts, publicStaticOnly);
-  app.get('/verify', sendPublicHtml('index.html'));
+  app.get(['/verify','/admin'], sendPublicHtml('index.html'));
   const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -882,8 +708,10 @@ test('the production shell allows only compiled assets and keeps installer and p
   for (const denied of ['/wiki-assets/', '/wiki-assets/module.js.map', '/wiki-assets/src/api.ts', '/src/client.tsx', '/public/shared/frontend.js', '/authentication.js', '/app.js', '/vendor/unlisted.js'])
     assert.equal((await fetch(origin + denied)).status, 404, denied);
   const admin = await (await fetch(origin + '/admin.html')).text();
-  assert.match(admin, /\/legacy-shell-[a-f0-9]{16}\.js/);
+  assert.match(admin, /data-txwiki-surface="admin"/);
+  assert.match(admin, /src="\/wiki-assets\/index-[\w-]+\.js"/);
   const installer = await (await fetch(origin + '/installer.html')).text();
-  assert.match(installer, /\/installer-[a-f0-9]{16}\.js/);
+  assert.match(installer, /src="\/installer\.js"/);
+  assert.equal((await fetch(origin + '/installer.js')).status, 200);
   assert.doesNotMatch(installer, /wiki-assets/);
 });

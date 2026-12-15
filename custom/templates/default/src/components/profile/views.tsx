@@ -1,15 +1,17 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@wiki-client/api";
+import { readPublicProfile, setFollowing, readProfilePage, publishFeedMessage, deleteFeedMessage } from "@wiki-client/endpoints";
+import { serverUser, postAuthor, type ServerPost } from "@/data/live-users";
+import DOMPurify from "dompurify";
 import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight, EyeOff, FilePen, FilePlus, MessageSquare, PenLine, Reply, Trash2, UserPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
-import { profileName, toUser, type Post, type User } from "@/data/users";
+import { type User } from "@/data/users";
 import { EmptyState, ErrorState, PageLink, RoleBadge, Spinner, UserAvatar } from "@/components/common/ui";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError } from "@wiki-client/api";
-import { readPublicProfile, setFollowing, readProfilePage, publishFeedMessage, deleteFeedMessage } from "@wiki-client/endpoints";
-import { PublishedHtml } from "@/content/published";
+import { ProfileCover } from "./cover";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
@@ -23,44 +25,34 @@ export const TABS = [
 
 export function useProfile(id: string) {
   const { me, ready } = usePrefs();
-  const eligible = /^@?[\p{L}\p{N}_-]{1,60}$/u.test(id);
   const query = useQuery({
-    queryKey: ["public-profile", id],
-    enabled: ready && eligible,
-    queryFn: () => readPublicProfile<{ profile: Record<string, unknown> }>(id),
-    retry: false,
+    queryKey: ["public-profile", id, me?.id],
+    queryFn: ({ signal }) => readPublicProfile<{ profile: Record<string, unknown> }>(id, { signal }),
+    enabled: ready, retry: false,
   });
-  const user = query.data ? toUser(query.data.profile) : undefined;
-  const own = Boolean(user?.isOwner || me?.id === id);
-  return {
-    user, own, available: Boolean(user), ownerPreview: Boolean(own && user && !user.publicProfile),
-    loading: !ready || query.isPending && eligible,
-    failed: Boolean(query.error && !(query.error instanceof ApiError && [403, 404].includes(query.error.status))),
-  };
+  const user = query.data?.profile ? serverUser(query.data.profile) : undefined;
+  const own = user?.isOwner === true;
+  const available = Boolean(user && (user.publicProfile || own));
+  const failed = query.isError && !(query.error instanceof ApiError && [403, 404].includes(query.error.status));
+  return { user, own, available, ownerPreview: own && !user?.publicProfile, me, loading: query.isPending, failed };
 }
+
 function FollowButton({ user, small }: { user: User; small?: boolean }) {
   const { t, me } = usePrefs();
-  const client = useQueryClient();
-  const [on, setOn] = useState(Boolean(user.isFollowing));
+  const cache = useQueryClient();
+  const [override, setOverride] = useState<boolean>();
   const [busy, setBusy] = useState(false);
+  const on = override ?? user.isFollowing ?? false;
   if (!me) return <Button asChild size="sm" variant="outline"><Link to="/login"><UserPlus aria-hidden />{t("Inicia sesión para seguir")}</Link></Button>;
   if (me.id === user.id) return null;
-  const toggle = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await setFollowing(user.id, { method: on ? "DELETE" : "POST" });
-      setOn(!on);
-      await client.invalidateQueries({ queryKey: ["public-profile"] });
-      toast.success(on ? t("Has dejado de seguir a {n}.", { n: user.name }) : t("Ahora sigues a {n}.", { n: user.name }));
-    } catch { toast.error(t("No se pudo completar la solicitud.")); }
-    finally { setBusy(false); }
-  };
-  return (
-    <Button type="button" size="sm" variant={on ? "outline" : "default"} aria-pressed={on} disabled={busy} className={cn(small && "h-7 px-2.5 text-xs")} onClick={() => void toggle()}>
-      {on ? t("Dejar de seguir") : <><UserPlus aria-hidden />{t("Seguir")}</>}
-    </Button>
-  );
+  return <Button type="button" size="sm" variant={on ? "outline" : "default"} aria-pressed={on}
+    className={cn(small && "h-7 px-2.5 text-xs")} disabled={busy} onClick={() => {
+      setBusy(true);
+      void setFollowing(user.id, { method: on ? "DELETE" : "POST" }).then(async () => {
+        setOverride(!on);
+        await cache.invalidateQueries({ queryKey: ["public-profile", user.id] });
+      }).catch(error => toast.error(error.message)).finally(() => setBusy(false));
+    }}>{on ? t("Dejar de seguir") : <><UserPlus aria-hidden />{t("Seguir")}</>}</Button>;
 }
 
 export function ProfileUnavailable() {
@@ -90,7 +82,7 @@ export function ProfileSkeleton() {
 }
 
 export function ProfileHeader({ user, own, ownerPreview }: { user: User; own: boolean; ownerPreview: boolean }) {
-  const { t, lang, timeZone } = usePrefs();
+  const { t, lang,timeZone } = usePrefs();
   const v = own ? { ...user.visibility, name: true, avatar: true } : user.visibility;
   return (
     <>
@@ -98,7 +90,7 @@ export function ProfileHeader({ user, own, ownerPreview }: { user: User; own: bo
         <p role="status" className="mb-3 flex items-start gap-2 rounded-md border border-warning/35 bg-warning-soft px-3 py-2 text-sm text-warning"><EyeOff className="mt-0.5 size-4 shrink-0" aria-hidden /><span><strong>{t("Vista previa privada.")}</strong> {t("Tu perfil está oculto: solo tú puedes ver esta página.")}</span></p>
       ) : null}
       <div className="overflow-hidden rounded-lg border bg-card">
-        {user.banner ? <img src={user.banner} alt="" className="h-28 w-full object-cover sm:h-40" /> : <div className="h-14 border-b bg-muted/50 sm:h-16" aria-hidden />}
+        {user.banner ? <img src={user.banner} alt="" className="h-28 w-full object-cover sm:h-40" /> : user.cover ? <ProfileCover kind={user.cover} className="h-28 sm:h-40" /> : <div className="h-14 border-b bg-muted/50 sm:h-16" aria-hidden />}
         <div className="px-4 pb-4 sm:px-6">
           <div className="flex items-end justify-between gap-3">
             <UserAvatar user={user} size={88} hidePhoto={!v.avatar} className="-mt-10 ring-4 ring-card" />
@@ -107,8 +99,8 @@ export function ProfileHeader({ user, own, ownerPreview }: { user: User; own: bo
           <h1 className="mt-3 text-xl font-semibold tracking-tight break-words">{v.name ? user.name : `@${user.username}`}</h1>
           <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground"><span className="break-all">@{user.username}</span>{v.role ? <RoleBadge role={user.role} /> : null}</p>
           <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            {v.lastActive ? <div className="flex gap-1.5"><dt className="text-muted-foreground">{t("Última actividad")}:</dt><dd>{formatDate(user.lastActive, lang, true, timeZone)}</dd></div> : null}
-            {v.joined ? <div className="flex gap-1.5"><dt className="text-muted-foreground">{t("Se unió el")}</dt><dd>{formatDate(user.joined, lang, false, timeZone)}</dd></div> : null}
+            {v.lastActive ? <div className="flex gap-1.5"><dt className="text-muted-foreground">{t("Última actividad")}:</dt><dd>{formatDate(user.lastActive,lang,true,timeZone)}</dd></div> : null}
+            {v.joined ? <div className="flex gap-1.5"><dt className="text-muted-foreground">{t("Se unió el")}</dt><dd>{formatDate(user.joined,lang,false,timeZone)}</dd></div> : null}
             {v.followers ? <div className="flex gap-1.5"><dd className="font-semibold">{user.followers}</dd><dt className="text-muted-foreground">{t("seguidores")}</dt></div> : null}
           </dl>
         </div>
@@ -131,33 +123,35 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
     </nav>
   );
 }
-function useProfileList<T>(id: string, section: string, enabled = true) {
+function usePaged<T>(list: T[], size: number) {
   const [page, setPage] = useState(0);
-  const query = useQuery({
-    queryKey: ["public-profile", id, section, page], enabled,
-    queryFn: () => readProfilePage<T & { total: number }>(id, section, page),
-    retry: false,
-  });
-  return { ...query, page, setPage, pages: Math.ceil((query.data?.total || 0) / 10) };
+  const pages = Math.ceil(list.length / size);
+  return { page, pages, setPage, slice: list.slice(page * size, page * size + size) };
+}
+function TabState({ children }: { children: ReactNode }) {
+  const state = useViewState();
+  if (state === "tab-loading") return <ListSkeleton />;
+  if (state === "error") return <ErrorState />;
+  return <>{children}</>;
 }
 
 /* ---------- Perfil ---------- */
 export function ProfileAbout({ user, own }: { user: User; own: boolean }) {
-  const { t, lang, timeZone } = usePrefs();
+  const { t, lang,timeZone } = usePrefs();
   const v = user.visibility;
   const rows: [string, ReactNode][] = [];
   if (v.name) rows.push([t("Nombre"), user.name]);
   rows.push([t("Usuario"), `@${user.username}`]);
   if (v.email) rows.push([t("Correo electrónico"), user.email]);
   if (v.role) rows.push([t("Rol"), t(user.role)]);
-  if (v.joined) rows.push([t("Fecha de registro"), formatDate(user.joined, lang, false, timeZone)]);
-  if (v.lastActive) rows.push([t("Última actividad"), formatDate(user.lastActive, lang, true, timeZone)]);
+  if (v.joined) rows.push([t("Fecha de registro"), formatDate(user.joined,lang,false,timeZone)]);
+  if (v.lastActive) rows.push([t("Última actividad"), formatDate(user.lastActive,lang,true,timeZone)]);
   return (
-    <>
+    <TabState>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <section aria-label={t("Biografía")}>
           <h2 className="tx-label mb-2">{t("Biografía")}</h2>
-          {user.bio ? <div className="tx-prose text-[0.96rem]"><PublishedHtml html={user.bio} /></div> : <EmptyState title={t("Sin biografía")} text={own ? t("Añade una biografía desde los ajustes de tu perfil público.") : t("Esta persona aún no ha escrito su biografía.")} />}
+          {user.bio ? <div className="tx-prose text-[0.96rem]" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(user.bio) }} /> : <EmptyState title={t("Sin biografía")} text={own ? t("Añade una biografía desde los ajustes de tu perfil público.") : t("Esta persona aún no ha escrito su biografía.")} />}
         </section>
         <section aria-label={t("Detalles")}>
           <h2 className="tx-label mb-2">{t("Detalles")}</h2>
@@ -166,52 +160,42 @@ export function ProfileAbout({ user, own }: { user: User; own: boolean }) {
           </dl>
         </section>
       </div>
-    </>
+    </TabState>
   );
 }
 
 /* ---------- Publicaciones ---------- */
-type FeedPost = { id: string; author_id: number; username: string; created_at: string; body: string; replies?: FeedPost[] };
-function toPost(item: FeedPost): Post {
-  return { id: String(item.id), author: toUser({ id: item.author_id, username: item.username }), date: item.created_at, text: item.body, replies: (item.replies || []).map(toPost) };
-}
-
 export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
-  const { t, lang, me, timeZone } = usePrefs();
-  const query = useProfileList<{ posts: FeedPost[] }>(user.id, "feed");
-  const client = useQueryClient();
-  const posts = (query.data?.posts || []).map(toPost);
+  const { t, lang,me,timeZone } = usePrefs();
+  const state = useViewState();
+  const [page, setPage] = useState(0);
+  const cache = useQueryClient();
+  const feed = useQuery({ queryKey: ["profile-feed", user.id, page, me?.id],
+    queryFn: ({ signal }) => readProfilePage<{ posts: ServerPost[]; total: number }>(user.id, "feed", page, { signal }), retry: false });
+  const posts = state === "empty" ? [] : feed.data?.posts || [];
+  const [reply, setReply] = useState<string>();
+  const [replyText, setReplyText] = useState("");
   const [text, setText] = useState("");
-  const [reply, setReply] = useState<{ id: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState<string | null>(null);
   const canPost = Boolean(me && user.canPost);
-  async function publish(body: string, parentId?: string) {
-    if (busy || !body.trim()) return;
+  async function submit(body: string, parentId?: string) {
+    if (!body.trim() || busy) return;
     setBusy(true);
     try {
-      await publishFeedMessage(user.id, { body: { body: body.trim(), ...(parentId ? { parentId } : {}) } });
-      if (parentId) setReply(null); else { setText(""); query.setPage(0); }
-      await client.invalidateQueries({ queryKey: ["public-profile", user.id, "feed"] });
+      await publishFeedMessage(user.id, { body: { body, ...(parentId ? { parentId } : {}) } });
+      await cache.invalidateQueries({ queryKey: ["profile-feed", user.id] });
+      setText(""); setReply(undefined); setReplyText("");
       toast.success(t("Publicación enviada."));
-    } catch { toast.error(t("No se pudo completar la solicitud.")); }
+    } catch (error) { toast.error(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   }
-  async function remove() {
-    if (!del) return;
-    try {
-      await deleteFeedMessage(user.id, del);
-      await client.invalidateQueries({ queryKey: ["public-profile", user.id, "feed"] });
-      toast.success(t("Publicación eliminada."));
-    } catch { toast.error(t("No se pudo completar la solicitud.")); }
-    finally { setDel(null); }
-  }
   return (
-    <>
+    <TabState>
       {canPost && me ? (
         <form className="mb-5 grid grid-cols-[auto_minmax(0,1fr)] gap-3 rounded-md border bg-card p-3.5" onSubmit={(e) => {
           e.preventDefault();
-          void publish(text);
+          void submit(text);
         }}>
           <UserAvatar user={me} size={40} />
           <div className="min-w-0 space-y-2">
@@ -225,98 +209,116 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
           {!me ? <><Link to="/login" className="font-medium text-link underline underline-offset-4">{t("Inicia sesión")}</Link> {t("para publicar en este perfil.")}</> : user.feed === "followers" ? t("Solo los seguidores de este perfil pueden publicar aquí.") : t("Este perfil no admite publicaciones de otras personas.")}
         </p>
       )}
-      {query.isPending ? <ListSkeleton /> : query.error ? <ErrorState /> : posts.length === 0 ? <EmptyState title={t("Aún no hay publicaciones")} text={t("Las publicaciones de este perfil aparecerán aquí.")} /> : (
+      {feed.isPending ? <ListSkeleton /> : feed.isError ? <ErrorState /> : posts.length === 0 ? <EmptyState title={t("Aún no hay publicaciones")} text={t("Las publicaciones de este perfil aparecerán aquí.")} /> : (
         <ul className="space-y-3">
           {posts.map((p) => {
-            const a = p.author;
-            const mine = !!me && (own || a.id === me.id);
+            const a = postAuthor(p);
+            if (!a) return null;
+            const mine = !!me && (own || String(p.author_id) === me.id);
             return (
               <li key={p.id} className="rounded-md border bg-card p-3.5">
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-3">
                   <UserAvatar user={a} size={40} />
                   <div className="min-w-0">
-                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Link to="/profile/$id" params={{ id: profileName(a.username, a.id) }} className="font-semibold hover:underline">{a.name}</Link><time dateTime={p.date} className="text-xs text-muted-foreground">{formatDate(p.date, lang, true, timeZone)}</time></p>
-                    <p className="mt-1 text-[0.94rem] break-words">{p.text}</p>
-                    <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><MessageSquare className="size-3.5" aria-hidden />{p.replies.length} {t("respuestas")}</p>
-                    {canPost ? <Button type="button" variant="ghost" size="sm" onClick={() => setReply({ id: p.id, text: "" })}>{t("Responder")}</Button> : null}
+                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Link to="/profile/$id" params={{ id: a.id }} className="font-semibold hover:underline">{a.name}</Link><time dateTime={p.created_at} className="text-xs text-muted-foreground">{formatDate(p.created_at, lang, true)}</time></p>
+                    <p className="mt-1 text-[0.94rem] break-words">{p.body}</p>
+                    <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><MessageSquare className="size-3.5" aria-hidden />{(p.replies?.length || 0)} {t("respuestas")}</p>
                   </div>
                   {mine ? <Button type="button" size="icon" variant="ghost" className="size-8 text-danger hover:text-danger" aria-label={t("Eliminar publicación")} onClick={() => setDel(p.id)}><Trash2 aria-hidden /></Button> : <span />}
                 </div>
-                {p.replies.length ? (
+                {canPost && <Button variant="ghost" size="sm" onClick={() => setReply(p.id)}><Reply />{t("Responder")}</Button>}
+                {reply === p.id && <form className="admin-actions" onSubmit={event => { event.preventDefault(); void submit(replyText, p.id); }}>
+                  <textarea className="rounded-md border bg-background p-2 text-sm" aria-label={t("Responder")} maxLength={500} value={replyText} onChange={event => setReplyText(event.target.value)} />
+                  <Button type="submit" disabled={busy || !replyText.trim()}>{t("Publicar")}</Button>
+                  <Button variant="ghost" onClick={() => { setReply(undefined); setReplyText(""); }}>{t("Cancelar")}</Button>
+                </form>}
+                {(p.replies?.length || 0) ? (
                   <ul className="mt-3 ml-5 space-y-3 border-l pl-4 sm:ml-[3.25rem]">
-                    {p.replies.map(r => { const ra = r.author; return (
-                      <li key={r.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-2.5">
+                    {p.replies?.map((r, i) => { const ra = postAuthor(r); return ra ? (
+                      <li key={i} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
                         <UserAvatar user={ra} size={28} />
-                        <div className="min-w-0"><p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Reply className="size-3 text-muted-foreground" aria-hidden /><Link to="/profile/$id" params={{ id: profileName(ra.username, ra.id) }} className="font-semibold hover:underline">{ra.name}</Link><time dateTime={r.date} className="text-xs text-muted-foreground">{formatDate(r.date, lang, true, timeZone)}</time></p><p className="text-sm break-words">{r.text}</p></div>{me && (own || ra.id === me.id) ? <Button type="button" size="icon" variant="ghost" aria-label={t("Eliminar")} onClick={() => setDel(r.id)}><Trash2 aria-hidden /></Button> : null}
+                        <div className="min-w-0"><p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Reply className="size-3 text-muted-foreground" aria-hidden /><Link to="/profile/$id" params={{ id: ra.id }} className="font-semibold hover:underline">{ra.name}</Link><time dateTime={r.created_at} className="text-xs text-muted-foreground">{formatDate(r.created_at, lang, true)}</time></p><p className="text-sm break-words">{r.body}</p></div>
                       </li>
-                    ); })}
+                    ) : null; })}
                   </ul>
                 ) : null}
-                {reply?.id === p.id ? <form className="mt-3 space-y-2" onSubmit={e => { e.preventDefault(); void publish(reply.text, p.id); }}>
-                  <textarea value={reply.text} aria-label={t("Responder")} maxLength={500} onChange={e => setReply({ id: p.id, text: e.target.value })} className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm" />
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setReply(null)}>{t("Cancelar")}</Button>
-                  <Button type="submit" size="sm" disabled={!reply.text.trim() || busy}>{t("Publicar")}</Button>
-                </form> : null}
               </li>
             );
           })}
         </ul>
       )}
-      <Pager page={query.page} pages={query.pages} onPage={query.setPage} />
+      <Pager page={page} pages={Math.ceil((feed.data?.total || 0) / 10)} onPage={setPage} />
       <AlertDialog open={del !== null} onOpenChange={(o) => !o && setDel(null)}>
         <AlertDialogContent>
           <AlertDialogHeader><AlertDialogTitle>{t("¿Eliminar esta publicación?")}</AlertDialogTitle><AlertDialogDescription>{t("Se eliminará junto con sus respuestas. Esta acción no se puede deshacer.")}</AlertDialogDescription></AlertDialogHeader>
-          <AlertDialogFooter><AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel><AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => void remove()}>{t("Eliminar")}</AlertDialogAction></AlertDialogFooter>
+          <AlertDialogFooter><AlertDialogCancel>{t("Cancelar")}</AlertDialogCancel><AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { if (del) void deleteFeedMessage(user.id, del).then(() => cache.invalidateQueries({ queryKey: ["profile-feed", user.id] })).catch(error => toast.error(error.message)); }}>{t("Eliminar")}</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </TabState>
   );
 }
 
 /* ---------- Actividad ---------- */
-const activityLabels: Record<string, string> = {
-  reading_documentation: "Leyó documentación",
-  updating_profile: "Actualizó su perfil",
-  managing_site: "Administró el sitio",
-};
-export function ProfileActivity({ user }: { user: User; own: boolean }) {
-  const { t, lang, timeZone } = usePrefs();
-  const visible = user.visibility.activity;
-  const pg = useProfileList<{ activity: { id: number; action: string; created_at: string }[] }>(user.id, "activity", visible);
-  if (!visible) return <EmptyState title={t("Actividad no visible")} text={t("Esta persona ha decidido no mostrar su actividad.")} />;
-  if (pg.isPending) return <ListSkeleton />;
-  if (pg.error) return <ErrorState />;
-  if (!pg.data?.activity.length) return <EmptyState title={t("Sin actividad reciente")} />;
-  return <>
-    <ol className="divide-y rounded-md border bg-card">
-      {pg.data.activity.map(item => <li key={item.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 px-3.5 py-3">
-        <span className="mt-0.5 flex size-7 items-center justify-center rounded-full border bg-background text-muted-foreground"><FilePen className="size-3.5" aria-hidden /></span>
-        <div className="min-w-0"><p className="text-sm break-words">{t(activityLabels[item.action] || "Actividad")}</p><time className="text-xs text-muted-foreground" dateTime={item.created_at}>{formatDate(item.created_at, lang, true, timeZone)}</time></div>
-      </li>)}
-    </ol>
-    <Pager page={pg.page} pages={pg.pages} onPage={pg.setPage} />
-  </>;
+const VERB = { edited: ["editó", FilePen], created: ["creó", FilePlus], commented: ["comentó en", MessageSquare], followed: ["empezó a seguir a", UserPlus] } as const;
+export function ProfileActivity({ user, own }: { user: User; own: boolean }) {
+  const { t, lang,timeZone } = usePrefs();
+  const state = useViewState();
+  const visible = own || user.visibility.activity;
+  const [page, setPage] = useState(0);
+  const activity = useQuery({ queryKey: ["profile-activity", user.id, page],
+    queryFn: ({ signal }) => readProfilePage<{ activity: { id: number; action: string; created_at: string }[]; total: number }>(user.id, "activity", page, { signal }),
+    enabled: visible, retry: false });
+  const list = state === "empty" ? [] : activity.data?.activity || [];
+  const pg = { slice: list.map(row => ({ id: row.id, verb: "edited" as const, target: row.action, date: row.created_at, to: undefined as string | undefined })),
+    page, pages: Math.ceil((activity.data?.total || 0) / 10), setPage };
+  return (
+    <TabState>
+      {!visible ? <EmptyState title={t("Actividad no visible")} text={t("Esta persona ha decidido no mostrar su actividad.")} /> : list.length === 0 ? <EmptyState title={t("Sin actividad reciente")} /> : (
+        <>
+          <ol className="divide-y rounded-md border bg-card">
+            {pg.slice.map((a) => { const [verb, Icon] = VERB[a.verb]; return (
+              <li key={a.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 px-3.5 py-3">
+                <span className="mt-0.5 flex size-7 items-center justify-center rounded-full border bg-background text-muted-foreground"><Icon className="size-3.5" aria-hidden /></span>
+                <div className="min-w-0"><p className="text-sm break-words">{t(verb)} {a.to !== undefined ? <PageLink path={a.to} className="font-medium text-link underline underline-offset-4">{a.target}</PageLink> : <strong>{a.target}</strong>}</p><time dateTime={a.date} className="text-xs text-muted-foreground">{formatDate(a.date, lang, true)}</time></div>
+              </li>
+            ); })}
+          </ol>
+          <Pager page={pg.page} pages={pg.pages} onPage={pg.setPage} />
+        </>
+      )}
+    </TabState>
+  );
 }
 
+/* ---------- Seguidores / Seguidos ---------- */
 export function ProfilePeople({ user, own, kind }: { user: User; own: boolean; kind: "followers" | "following" }) {
   const t = useT();
+  const state = useViewState();
   const visible = own || user.visibility.followers;
-  const pg = useProfileList<{ users: Record<string, unknown>[] }>(user.id, kind, visible);
-  if (!visible) return <EmptyState title={t("Lista no visible")} text={t("Esta persona ha decidido no mostrar esta lista.")} />;
-  if (pg.isPending) return <ListSkeleton />;
-  if (pg.error) return <ErrorState />;
-  if (!pg.data?.users.length) return <EmptyState title={kind === "followers" ? t("Aún no tiene seguidores") : t("Aún no sigue a nadie")} />;
-  return <>
-    <ul className="divide-y rounded-md border bg-card">
-      {pg.data.users.map((row, index) => {
-        if (row["private"]) return <li key={index} className="px-3.5 py-3 text-sm text-muted-foreground">{t("Perfil no disponible")}</li>;
-        const u = toUser(row);
-        return <li key={u.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-3.5 py-3">
-          <UserAvatar user={u} size={40} />
-          <div className="min-w-0"><Link to="/profile/$id" params={{ id: profileName(u.username, u.id) }} className="block truncate text-sm font-semibold hover:underline">{u.name}</Link><p className="truncate text-xs text-muted-foreground">@{u.username}</p></div>
-        </li>;
-      })}
-    </ul>
-    <Pager page={pg.page} pages={pg.pages} onPage={pg.setPage} />
-  </>;
+  const [page, setPage] = useState(0);
+  const people = useQuery({ queryKey: ["profile-people", user.id, kind, page],
+    queryFn: ({ signal }) => readProfilePage<{ users: Record<string, unknown>[]; total: number }>(user.id, kind, page, { signal }),
+    enabled: visible, retry: false });
+  const list = state === "empty" ? [] : (people.data?.users || []).filter(row => !row["private"]).map(serverUser);
+  const pg = { slice: list, page, pages: Math.ceil((people.data?.total || 0) / 10), setPage };
+  return (
+    <TabState>
+      {!visible ? <EmptyState title={t("Lista no visible")} text={t("Esta persona ha decidido no mostrar esta lista.")} /> : list.length === 0 ? (
+        <EmptyState title={kind === "followers" ? t("Aún no tiene seguidores") : t("Aún no sigue a nadie")} />
+      ) : (
+        <>
+          <ul className="divide-y rounded-md border bg-card">
+            {pg.slice.map((u) => (
+              <li key={u.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3.5 py-3">
+                <UserAvatar user={u} size={40} />
+                <div className="min-w-0"><Link to="/profile/$id" params={{ id: u.id }} className="block truncate text-sm font-semibold hover:underline">{u.name}</Link><p className="truncate text-xs text-muted-foreground">@{u.username}</p></div>
+                <FollowButton user={u} small />
+              </li>
+            ))}
+          </ul>
+          <Pager page={pg.page} pages={pg.pages} onPage={pg.setPage} />
+        </>
+      )}
+    </TabState>
+  );
 }

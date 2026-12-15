@@ -10,7 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AccountRouteImport } from './routes/account'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ChangePasswordRouteImport } from './routes/change-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MaintenanceRouteImport } from './routes/maintenance'
@@ -19,18 +19,47 @@ import { Route as ResetRouteImport } from './routes/reset'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SpacesRouteImport } from './routes/spaces'
 import { Route as TwoFactorRouteImport } from './routes/two-factor'
-import { Route as TwoFactorSetupRouteImport } from './routes/two-factor-setup'
 import { Route as VerifyRouteImport } from './routes/verify'
 import { Route as SpaceIndexRouteImport } from './routes/$space.index'
 import { Route as SpacePageRouteImport } from './routes/$space.$page'
+import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminAnalyticsRouteImport } from './routes/admin.analytics'
+import { Route as AdminBackupsRouteImport } from './routes/admin.backups'
+import { Route as AdminCaptchaRouteImport } from './routes/admin.captcha'
+import { Route as AdminCategoriesRouteImport } from './routes/admin.categories'
+import { Route as AdminConnectionsRouteImport } from './routes/admin.connections'
+import { Route as AdminHeaderLinksRouteImport } from './routes/admin.header-links'
+import { Route as AdminJobsRouteImport } from './routes/admin.jobs'
+import { Route as AdminLanguagesRouteImport } from './routes/admin.languages'
+import { Route as AdminLayoutRouteImport } from './routes/admin.layout'
+import { Route as AdminLogsRouteImport } from './routes/admin.logs'
+import { Route as AdminPagesRouteImport } from './routes/admin.pages'
+import { Route as AdminPersonalizationRouteImport } from './routes/admin.personalization'
+import { Route as AdminProxyRouteImport } from './routes/admin.proxy'
+import { Route as AdminRobotsRouteImport } from './routes/admin.robots'
+import { Route as AdminRolesRouteImport } from './routes/admin.roles'
+import { Route as AdminSeoRouteImport } from './routes/admin.seo'
+import { Route as AdminSettingsRouteImport } from './routes/admin.settings'
+import { Route as AdminSitemapRouteImport } from './routes/admin.sitemap'
+import { Route as AdminSmtpRouteImport } from './routes/admin.smtp'
+import { Route as AdminSpacesRouteImport } from './routes/admin.spaces'
+import { Route as AdminStatisticsRouteImport } from './routes/admin.statistics'
+import { Route as AdminSupportCardRouteImport } from './routes/admin.support-card'
+import { Route as AdminThemesRouteImport } from './routes/admin.themes'
+import { Route as AdminUpdatesRouteImport } from './routes/admin.updates'
+import { Route as AdminUsersRouteImport } from './routes/admin.users'
+import { Route as AdminWipRouteImport } from './routes/admin.wip'
 import { Route as ErrorCodeRouteImport } from './routes/error.$code'
 import { Route as NavigationIdRouteImport } from './routes/navigation.$id'
 import { Route as ProfileIdRouteImport } from './routes/profile.$id'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
 import { Route as SettingsSectionRouteImport } from './routes/settings.$section'
-import { Route as UserIdRouteImport } from './routes/user.$id'
+import { Route as AdminPagesNewRouteImport } from './routes/admin.pages_.new'
+import { Route as AdminUpdatesProgressRouteImport } from './routes/admin.updates.progress'
+import { Route as AdminUsersNewRouteImport } from './routes/admin.users_.new'
 import { Route as ProfileIdIndexRouteImport } from './routes/profile.$id.index'
 import { Route as ProfileIdTabRouteImport } from './routes/profile.$id.$tab'
+import { Route as AdminPagesEditIdRouteImport } from './routes/admin.pages_.edit.$id'
 import { Route as AuthOauthProviderCallbackRouteImport } from './routes/auth.oauth.$provider.callback'
 
 const IndexRoute = IndexRouteImport.update({
@@ -38,9 +67,9 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AccountRoute = AccountRouteImport.update({
-  id: '/account',
-  path: '/account',
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ChangePasswordRoute = ChangePasswordRouteImport.update({
@@ -83,11 +112,6 @@ const TwoFactorRoute = TwoFactorRouteImport.update({
   path: '/two-factor',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TwoFactorSetupRoute = TwoFactorSetupRouteImport.update({
-  id: '/two-factor-setup',
-  path: '/two-factor-setup',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const VerifyRoute = VerifyRouteImport.update({
   id: '/verify',
   path: '/verify',
@@ -102,6 +126,141 @@ const SpacePageRoute = SpacePageRouteImport.update({
   id: '/$space/$page',
   path: '/$space/$page',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminAnalyticsRoute = AdminAnalyticsRouteImport.update({
+  id: '/analytics',
+  path: '/analytics',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminBackupsRoute = AdminBackupsRouteImport.update({
+  id: '/backups',
+  path: '/backups',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCaptchaRoute = AdminCaptchaRouteImport.update({
+  id: '/captcha',
+  path: '/captcha',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
+  id: '/categories',
+  path: '/categories',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminConnectionsRoute = AdminConnectionsRouteImport.update({
+  id: '/connections',
+  path: '/connections',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminHeaderLinksRoute = AdminHeaderLinksRouteImport.update({
+  id: '/header-links',
+  path: '/header-links',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminJobsRoute = AdminJobsRouteImport.update({
+  id: '/jobs',
+  path: '/jobs',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminLanguagesRoute = AdminLanguagesRouteImport.update({
+  id: '/languages',
+  path: '/languages',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminLayoutRoute = AdminLayoutRouteImport.update({
+  id: '/layout',
+  path: '/layout',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminLogsRoute = AdminLogsRouteImport.update({
+  id: '/logs',
+  path: '/logs',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPagesRoute = AdminPagesRouteImport.update({
+  id: '/pages',
+  path: '/pages',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPersonalizationRoute = AdminPersonalizationRouteImport.update({
+  id: '/personalization',
+  path: '/personalization',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminProxyRoute = AdminProxyRouteImport.update({
+  id: '/proxy',
+  path: '/proxy',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminRobotsRoute = AdminRobotsRouteImport.update({
+  id: '/robots',
+  path: '/robots',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminRolesRoute = AdminRolesRouteImport.update({
+  id: '/roles',
+  path: '/roles',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSeoRoute = AdminSeoRouteImport.update({
+  id: '/seo',
+  path: '/seo',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSettingsRoute = AdminSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSitemapRoute = AdminSitemapRouteImport.update({
+  id: '/sitemap',
+  path: '/sitemap',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSmtpRoute = AdminSmtpRouteImport.update({
+  id: '/smtp',
+  path: '/smtp',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSpacesRoute = AdminSpacesRouteImport.update({
+  id: '/spaces',
+  path: '/spaces',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminStatisticsRoute = AdminStatisticsRouteImport.update({
+  id: '/statistics',
+  path: '/statistics',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSupportCardRoute = AdminSupportCardRouteImport.update({
+  id: '/support-card',
+  path: '/support-card',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminThemesRoute = AdminThemesRouteImport.update({
+  id: '/themes',
+  path: '/themes',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminUpdatesRoute = AdminUpdatesRouteImport.update({
+  id: '/updates',
+  path: '/updates',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminUsersRoute = AdminUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminWipRoute = AdminWipRouteImport.update({
+  id: '/wip',
+  path: '/wip',
+  getParentRoute: () => AdminRoute,
 } as any)
 const ErrorCodeRoute = ErrorCodeRouteImport.update({
   id: '/error/$code',
@@ -128,10 +287,20 @@ const SettingsSectionRoute = SettingsSectionRouteImport.update({
   path: '/$section',
   getParentRoute: () => SettingsRoute,
 } as any)
-const UserIdRoute = UserIdRouteImport.update({
-  id: '/user/$id',
-  path: '/user/$id',
-  getParentRoute: () => rootRouteImport,
+const AdminPagesNewRoute = AdminPagesNewRouteImport.update({
+  id: '/pages_/new',
+  path: '/pages/new',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminUpdatesProgressRoute = AdminUpdatesProgressRouteImport.update({
+  id: '/progress',
+  path: '/progress',
+  getParentRoute: () => AdminUpdatesRoute,
+} as any)
+const AdminUsersNewRoute = AdminUsersNewRouteImport.update({
+  id: '/users_/new',
+  path: '/users/new',
+  getParentRoute: () => AdminRoute,
 } as any)
 const ProfileIdIndexRoute = ProfileIdIndexRouteImport.update({
   id: '/',
@@ -143,6 +312,11 @@ const ProfileIdTabRoute = ProfileIdTabRouteImport.update({
   path: '/$tab',
   getParentRoute: () => ProfileIdRoute,
 } as any)
+const AdminPagesEditIdRoute = AdminPagesEditIdRouteImport.update({
+  id: '/pages_/edit/$id',
+  path: '/pages/edit/$id',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AuthOauthProviderCallbackRoute =
   AuthOauthProviderCallbackRouteImport.update({
     id: '/auth/oauth/$provider/callback',
@@ -152,7 +326,7 @@ const AuthOauthProviderCallbackRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/account': typeof AccountRoute
+  '/admin': typeof AdminRouteWithChildren
   '/change-password': typeof ChangePasswordRoute
   '/login': typeof LoginRoute
   '/maintenance': typeof MaintenanceRoute
@@ -161,23 +335,51 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRouteWithChildren
   '/spaces': typeof SpacesRoute
   '/two-factor': typeof TwoFactorRoute
-  '/two-factor-setup': typeof TwoFactorSetupRoute
   '/verify': typeof VerifyRoute
   '/$space/$page': typeof SpacePageRoute
+  '/admin/analytics': typeof AdminAnalyticsRoute
+  '/admin/backups': typeof AdminBackupsRoute
+  '/admin/captcha': typeof AdminCaptchaRoute
+  '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/connections': typeof AdminConnectionsRoute
+  '/admin/header-links': typeof AdminHeaderLinksRoute
+  '/admin/jobs': typeof AdminJobsRoute
+  '/admin/languages': typeof AdminLanguagesRoute
+  '/admin/layout': typeof AdminLayoutRoute
+  '/admin/logs': typeof AdminLogsRoute
+  '/admin/pages': typeof AdminPagesRoute
+  '/admin/personalization': typeof AdminPersonalizationRoute
+  '/admin/proxy': typeof AdminProxyRoute
+  '/admin/robots': typeof AdminRobotsRoute
+  '/admin/roles': typeof AdminRolesRoute
+  '/admin/seo': typeof AdminSeoRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/sitemap': typeof AdminSitemapRoute
+  '/admin/smtp': typeof AdminSmtpRoute
+  '/admin/spaces': typeof AdminSpacesRoute
+  '/admin/statistics': typeof AdminStatisticsRoute
+  '/admin/support-card': typeof AdminSupportCardRoute
+  '/admin/themes': typeof AdminThemesRoute
+  '/admin/updates': typeof AdminUpdatesRouteWithChildren
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/wip': typeof AdminWipRoute
   '/error/$code': typeof ErrorCodeRoute
   '/navigation/$id': typeof NavigationIdRoute
   '/profile/$id': typeof ProfileIdRouteWithChildren
   '/settings/$section': typeof SettingsSectionRoute
-  '/user/$id': typeof UserIdRoute
   '/$space/': typeof SpaceIndexRoute
+  '/admin/': typeof AdminIndexRoute
   '/settings/': typeof SettingsIndexRoute
+  '/admin/pages/new': typeof AdminPagesNewRoute
+  '/admin/updates/progress': typeof AdminUpdatesProgressRoute
+  '/admin/users/new': typeof AdminUsersNewRoute
   '/profile/$id/$tab': typeof ProfileIdTabRoute
   '/profile/$id/': typeof ProfileIdIndexRoute
+  '/admin/pages/edit/$id': typeof AdminPagesEditIdRoute
   '/auth/oauth/$provider/callback': typeof AuthOauthProviderCallbackRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/account': typeof AccountRoute
   '/change-password': typeof ChangePasswordRoute
   '/login': typeof LoginRoute
   '/maintenance': typeof MaintenanceRoute
@@ -185,23 +387,52 @@ export interface FileRoutesByTo {
   '/reset': typeof ResetRoute
   '/spaces': typeof SpacesRoute
   '/two-factor': typeof TwoFactorRoute
-  '/two-factor-setup': typeof TwoFactorSetupRoute
   '/verify': typeof VerifyRoute
   '/$space/$page': typeof SpacePageRoute
+  '/admin/analytics': typeof AdminAnalyticsRoute
+  '/admin/backups': typeof AdminBackupsRoute
+  '/admin/captcha': typeof AdminCaptchaRoute
+  '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/connections': typeof AdminConnectionsRoute
+  '/admin/header-links': typeof AdminHeaderLinksRoute
+  '/admin/jobs': typeof AdminJobsRoute
+  '/admin/languages': typeof AdminLanguagesRoute
+  '/admin/layout': typeof AdminLayoutRoute
+  '/admin/logs': typeof AdminLogsRoute
+  '/admin/pages': typeof AdminPagesRoute
+  '/admin/personalization': typeof AdminPersonalizationRoute
+  '/admin/proxy': typeof AdminProxyRoute
+  '/admin/robots': typeof AdminRobotsRoute
+  '/admin/roles': typeof AdminRolesRoute
+  '/admin/seo': typeof AdminSeoRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/sitemap': typeof AdminSitemapRoute
+  '/admin/smtp': typeof AdminSmtpRoute
+  '/admin/spaces': typeof AdminSpacesRoute
+  '/admin/statistics': typeof AdminStatisticsRoute
+  '/admin/support-card': typeof AdminSupportCardRoute
+  '/admin/themes': typeof AdminThemesRoute
+  '/admin/updates': typeof AdminUpdatesRouteWithChildren
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/wip': typeof AdminWipRoute
   '/error/$code': typeof ErrorCodeRoute
   '/navigation/$id': typeof NavigationIdRoute
   '/settings/$section': typeof SettingsSectionRoute
-  '/user/$id': typeof UserIdRoute
   '/$space': typeof SpaceIndexRoute
+  '/admin': typeof AdminIndexRoute
   '/settings': typeof SettingsIndexRoute
+  '/admin/pages/new': typeof AdminPagesNewRoute
+  '/admin/updates/progress': typeof AdminUpdatesProgressRoute
+  '/admin/users/new': typeof AdminUsersNewRoute
   '/profile/$id/$tab': typeof ProfileIdTabRoute
   '/profile/$id': typeof ProfileIdIndexRoute
+  '/admin/pages/edit/$id': typeof AdminPagesEditIdRoute
   '/auth/oauth/$provider/callback': typeof AuthOauthProviderCallbackRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/account': typeof AccountRoute
+  '/admin': typeof AdminRouteWithChildren
   '/change-password': typeof ChangePasswordRoute
   '/login': typeof LoginRoute
   '/maintenance': typeof MaintenanceRoute
@@ -210,25 +441,54 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRouteWithChildren
   '/spaces': typeof SpacesRoute
   '/two-factor': typeof TwoFactorRoute
-  '/two-factor-setup': typeof TwoFactorSetupRoute
   '/verify': typeof VerifyRoute
   '/$space/$page': typeof SpacePageRoute
+  '/admin/analytics': typeof AdminAnalyticsRoute
+  '/admin/backups': typeof AdminBackupsRoute
+  '/admin/captcha': typeof AdminCaptchaRoute
+  '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/connections': typeof AdminConnectionsRoute
+  '/admin/header-links': typeof AdminHeaderLinksRoute
+  '/admin/jobs': typeof AdminJobsRoute
+  '/admin/languages': typeof AdminLanguagesRoute
+  '/admin/layout': typeof AdminLayoutRoute
+  '/admin/logs': typeof AdminLogsRoute
+  '/admin/pages': typeof AdminPagesRoute
+  '/admin/personalization': typeof AdminPersonalizationRoute
+  '/admin/proxy': typeof AdminProxyRoute
+  '/admin/robots': typeof AdminRobotsRoute
+  '/admin/roles': typeof AdminRolesRoute
+  '/admin/seo': typeof AdminSeoRoute
+  '/admin/settings': typeof AdminSettingsRoute
+  '/admin/sitemap': typeof AdminSitemapRoute
+  '/admin/smtp': typeof AdminSmtpRoute
+  '/admin/spaces': typeof AdminSpacesRoute
+  '/admin/statistics': typeof AdminStatisticsRoute
+  '/admin/support-card': typeof AdminSupportCardRoute
+  '/admin/themes': typeof AdminThemesRoute
+  '/admin/updates': typeof AdminUpdatesRouteWithChildren
+  '/admin/users': typeof AdminUsersRoute
+  '/admin/wip': typeof AdminWipRoute
   '/error/$code': typeof ErrorCodeRoute
   '/navigation/$id': typeof NavigationIdRoute
   '/profile/$id': typeof ProfileIdRouteWithChildren
   '/settings/$section': typeof SettingsSectionRoute
-  '/user/$id': typeof UserIdRoute
   '/$space/': typeof SpaceIndexRoute
+  '/admin/': typeof AdminIndexRoute
   '/settings/': typeof SettingsIndexRoute
+  '/admin/pages_/new': typeof AdminPagesNewRoute
+  '/admin/updates/progress': typeof AdminUpdatesProgressRoute
+  '/admin/users_/new': typeof AdminUsersNewRoute
   '/profile/$id/$tab': typeof ProfileIdTabRoute
   '/profile/$id/': typeof ProfileIdIndexRoute
+  '/admin/pages_/edit/$id': typeof AdminPagesEditIdRoute
   '/auth/oauth/$provider/callback': typeof AuthOauthProviderCallbackRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/account'
+    | '/admin'
     | '/change-password'
     | '/login'
     | '/maintenance'
@@ -237,23 +497,51 @@ export interface FileRouteTypes {
     | '/settings'
     | '/spaces'
     | '/two-factor'
-    | '/two-factor-setup'
     | '/verify'
     | '/$space/$page'
+    | '/admin/analytics'
+    | '/admin/backups'
+    | '/admin/captcha'
+    | '/admin/categories'
+    | '/admin/connections'
+    | '/admin/header-links'
+    | '/admin/jobs'
+    | '/admin/languages'
+    | '/admin/layout'
+    | '/admin/logs'
+    | '/admin/pages'
+    | '/admin/personalization'
+    | '/admin/proxy'
+    | '/admin/robots'
+    | '/admin/roles'
+    | '/admin/seo'
+    | '/admin/settings'
+    | '/admin/sitemap'
+    | '/admin/smtp'
+    | '/admin/spaces'
+    | '/admin/statistics'
+    | '/admin/support-card'
+    | '/admin/themes'
+    | '/admin/updates'
+    | '/admin/users'
+    | '/admin/wip'
     | '/error/$code'
     | '/navigation/$id'
     | '/profile/$id'
     | '/settings/$section'
-    | '/user/$id'
     | '/$space/'
+    | '/admin/'
     | '/settings/'
+    | '/admin/pages/new'
+    | '/admin/updates/progress'
+    | '/admin/users/new'
     | '/profile/$id/$tab'
     | '/profile/$id/'
+    | '/admin/pages/edit/$id'
     | '/auth/oauth/$provider/callback'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/account'
     | '/change-password'
     | '/login'
     | '/maintenance'
@@ -261,22 +549,51 @@ export interface FileRouteTypes {
     | '/reset'
     | '/spaces'
     | '/two-factor'
-    | '/two-factor-setup'
     | '/verify'
     | '/$space/$page'
+    | '/admin/analytics'
+    | '/admin/backups'
+    | '/admin/captcha'
+    | '/admin/categories'
+    | '/admin/connections'
+    | '/admin/header-links'
+    | '/admin/jobs'
+    | '/admin/languages'
+    | '/admin/layout'
+    | '/admin/logs'
+    | '/admin/pages'
+    | '/admin/personalization'
+    | '/admin/proxy'
+    | '/admin/robots'
+    | '/admin/roles'
+    | '/admin/seo'
+    | '/admin/settings'
+    | '/admin/sitemap'
+    | '/admin/smtp'
+    | '/admin/spaces'
+    | '/admin/statistics'
+    | '/admin/support-card'
+    | '/admin/themes'
+    | '/admin/updates'
+    | '/admin/users'
+    | '/admin/wip'
     | '/error/$code'
     | '/navigation/$id'
     | '/settings/$section'
-    | '/user/$id'
     | '/$space'
+    | '/admin'
     | '/settings'
+    | '/admin/pages/new'
+    | '/admin/updates/progress'
+    | '/admin/users/new'
     | '/profile/$id/$tab'
     | '/profile/$id'
+    | '/admin/pages/edit/$id'
     | '/auth/oauth/$provider/callback'
   id:
     | '__root__'
     | '/'
-    | '/account'
+    | '/admin'
     | '/change-password'
     | '/login'
     | '/maintenance'
@@ -285,24 +602,53 @@ export interface FileRouteTypes {
     | '/settings'
     | '/spaces'
     | '/two-factor'
-    | '/two-factor-setup'
     | '/verify'
     | '/$space/$page'
+    | '/admin/analytics'
+    | '/admin/backups'
+    | '/admin/captcha'
+    | '/admin/categories'
+    | '/admin/connections'
+    | '/admin/header-links'
+    | '/admin/jobs'
+    | '/admin/languages'
+    | '/admin/layout'
+    | '/admin/logs'
+    | '/admin/pages'
+    | '/admin/personalization'
+    | '/admin/proxy'
+    | '/admin/robots'
+    | '/admin/roles'
+    | '/admin/seo'
+    | '/admin/settings'
+    | '/admin/sitemap'
+    | '/admin/smtp'
+    | '/admin/spaces'
+    | '/admin/statistics'
+    | '/admin/support-card'
+    | '/admin/themes'
+    | '/admin/updates'
+    | '/admin/users'
+    | '/admin/wip'
     | '/error/$code'
     | '/navigation/$id'
     | '/profile/$id'
     | '/settings/$section'
-    | '/user/$id'
     | '/$space/'
+    | '/admin/'
     | '/settings/'
+    | '/admin/pages_/new'
+    | '/admin/updates/progress'
+    | '/admin/users_/new'
     | '/profile/$id/$tab'
     | '/profile/$id/'
+    | '/admin/pages_/edit/$id'
     | '/auth/oauth/$provider/callback'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AccountRoute: typeof AccountRoute
+  AdminRoute: typeof AdminRouteWithChildren
   ChangePasswordRoute: typeof ChangePasswordRoute
   LoginRoute: typeof LoginRoute
   MaintenanceRoute: typeof MaintenanceRoute
@@ -311,13 +657,11 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRouteWithChildren
   SpacesRoute: typeof SpacesRoute
   TwoFactorRoute: typeof TwoFactorRoute
-  TwoFactorSetupRoute: typeof TwoFactorSetupRoute
   VerifyRoute: typeof VerifyRoute
   SpacePageRoute: typeof SpacePageRoute
   ErrorCodeRoute: typeof ErrorCodeRoute
   NavigationIdRoute: typeof NavigationIdRoute
   ProfileIdRoute: typeof ProfileIdRouteWithChildren
-  UserIdRoute: typeof UserIdRoute
   SpaceIndexRoute: typeof SpaceIndexRoute
   AuthOauthProviderCallbackRoute: typeof AuthOauthProviderCallbackRoute
 }
@@ -331,11 +675,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/account': {
-      id: '/account'
-      path: '/account'
-      fullPath: '/account'
-      preLoaderRoute: typeof AccountRouteImport
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/change-password': {
@@ -394,13 +738,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TwoFactorRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/two-factor-setup': {
-      id: '/two-factor-setup'
-      path: '/two-factor-setup'
-      fullPath: '/two-factor-setup'
-      preLoaderRoute: typeof TwoFactorSetupRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/verify': {
       id: '/verify'
       path: '/verify'
@@ -421,6 +758,195 @@ declare module '@tanstack/react-router' {
       fullPath: '/$space/$page'
       preLoaderRoute: typeof SpacePageRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/admin/': {
+      id: '/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/analytics': {
+      id: '/admin/analytics'
+      path: '/analytics'
+      fullPath: '/admin/analytics'
+      preLoaderRoute: typeof AdminAnalyticsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/backups': {
+      id: '/admin/backups'
+      path: '/backups'
+      fullPath: '/admin/backups'
+      preLoaderRoute: typeof AdminBackupsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/captcha': {
+      id: '/admin/captcha'
+      path: '/captcha'
+      fullPath: '/admin/captcha'
+      preLoaderRoute: typeof AdminCaptchaRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/categories': {
+      id: '/admin/categories'
+      path: '/categories'
+      fullPath: '/admin/categories'
+      preLoaderRoute: typeof AdminCategoriesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/connections': {
+      id: '/admin/connections'
+      path: '/connections'
+      fullPath: '/admin/connections'
+      preLoaderRoute: typeof AdminConnectionsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/header-links': {
+      id: '/admin/header-links'
+      path: '/header-links'
+      fullPath: '/admin/header-links'
+      preLoaderRoute: typeof AdminHeaderLinksRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/jobs': {
+      id: '/admin/jobs'
+      path: '/jobs'
+      fullPath: '/admin/jobs'
+      preLoaderRoute: typeof AdminJobsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/languages': {
+      id: '/admin/languages'
+      path: '/languages'
+      fullPath: '/admin/languages'
+      preLoaderRoute: typeof AdminLanguagesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/layout': {
+      id: '/admin/layout'
+      path: '/layout'
+      fullPath: '/admin/layout'
+      preLoaderRoute: typeof AdminLayoutRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/logs': {
+      id: '/admin/logs'
+      path: '/logs'
+      fullPath: '/admin/logs'
+      preLoaderRoute: typeof AdminLogsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/pages': {
+      id: '/admin/pages'
+      path: '/pages'
+      fullPath: '/admin/pages'
+      preLoaderRoute: typeof AdminPagesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/personalization': {
+      id: '/admin/personalization'
+      path: '/personalization'
+      fullPath: '/admin/personalization'
+      preLoaderRoute: typeof AdminPersonalizationRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/proxy': {
+      id: '/admin/proxy'
+      path: '/proxy'
+      fullPath: '/admin/proxy'
+      preLoaderRoute: typeof AdminProxyRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/robots': {
+      id: '/admin/robots'
+      path: '/robots'
+      fullPath: '/admin/robots'
+      preLoaderRoute: typeof AdminRobotsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/roles': {
+      id: '/admin/roles'
+      path: '/roles'
+      fullPath: '/admin/roles'
+      preLoaderRoute: typeof AdminRolesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/seo': {
+      id: '/admin/seo'
+      path: '/seo'
+      fullPath: '/admin/seo'
+      preLoaderRoute: typeof AdminSeoRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/settings': {
+      id: '/admin/settings'
+      path: '/settings'
+      fullPath: '/admin/settings'
+      preLoaderRoute: typeof AdminSettingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/sitemap': {
+      id: '/admin/sitemap'
+      path: '/sitemap'
+      fullPath: '/admin/sitemap'
+      preLoaderRoute: typeof AdminSitemapRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/smtp': {
+      id: '/admin/smtp'
+      path: '/smtp'
+      fullPath: '/admin/smtp'
+      preLoaderRoute: typeof AdminSmtpRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/spaces': {
+      id: '/admin/spaces'
+      path: '/spaces'
+      fullPath: '/admin/spaces'
+      preLoaderRoute: typeof AdminSpacesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/statistics': {
+      id: '/admin/statistics'
+      path: '/statistics'
+      fullPath: '/admin/statistics'
+      preLoaderRoute: typeof AdminStatisticsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/support-card': {
+      id: '/admin/support-card'
+      path: '/support-card'
+      fullPath: '/admin/support-card'
+      preLoaderRoute: typeof AdminSupportCardRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/themes': {
+      id: '/admin/themes'
+      path: '/themes'
+      fullPath: '/admin/themes'
+      preLoaderRoute: typeof AdminThemesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/updates': {
+      id: '/admin/updates'
+      path: '/updates'
+      fullPath: '/admin/updates'
+      preLoaderRoute: typeof AdminUpdatesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/users': {
+      id: '/admin/users'
+      path: '/users'
+      fullPath: '/admin/users'
+      preLoaderRoute: typeof AdminUsersRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/wip': {
+      id: '/admin/wip'
+      path: '/wip'
+      fullPath: '/admin/wip'
+      preLoaderRoute: typeof AdminWipRouteImport
+      parentRoute: typeof AdminRoute
     }
     '/error/$code': {
       id: '/error/$code'
@@ -457,12 +983,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsSectionRouteImport
       parentRoute: typeof SettingsRoute
     }
-    '/user/$id': {
-      id: '/user/$id'
-      path: '/user/$id'
-      fullPath: '/user/$id'
-      preLoaderRoute: typeof UserIdRouteImport
-      parentRoute: typeof rootRouteImport
+    '/admin/pages_/new': {
+      id: '/admin/pages_/new'
+      path: '/pages/new'
+      fullPath: '/admin/pages/new'
+      preLoaderRoute: typeof AdminPagesNewRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/updates/progress': {
+      id: '/admin/updates/progress'
+      path: '/progress'
+      fullPath: '/admin/updates/progress'
+      preLoaderRoute: typeof AdminUpdatesProgressRouteImport
+      parentRoute: typeof AdminUpdatesRoute
+    }
+    '/admin/users_/new': {
+      id: '/admin/users_/new'
+      path: '/users/new'
+      fullPath: '/admin/users/new'
+      preLoaderRoute: typeof AdminUsersNewRouteImport
+      parentRoute: typeof AdminRoute
     }
     '/profile/$id/': {
       id: '/profile/$id/'
@@ -478,6 +1018,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfileIdTabRouteImport
       parentRoute: typeof ProfileIdRoute
     }
+    '/admin/pages_/edit/$id': {
+      id: '/admin/pages_/edit/$id'
+      path: '/pages/edit/$id'
+      fullPath: '/admin/pages/edit/$id'
+      preLoaderRoute: typeof AdminPagesEditIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/auth/oauth/$provider/callback': {
       id: '/auth/oauth/$provider/callback'
       path: '/auth/oauth/$provider/callback'
@@ -487,6 +1034,86 @@ declare module '@tanstack/react-router' {
     }
   }
 }
+
+interface AdminUpdatesRouteChildren {
+  AdminUpdatesProgressRoute: typeof AdminUpdatesProgressRoute
+}
+
+const AdminUpdatesRouteChildren: AdminUpdatesRouteChildren = {
+  AdminUpdatesProgressRoute: AdminUpdatesProgressRoute,
+}
+
+const AdminUpdatesRouteWithChildren = AdminUpdatesRoute._addFileChildren(
+  AdminUpdatesRouteChildren,
+)
+
+interface AdminRouteChildren {
+  AdminAnalyticsRoute: typeof AdminAnalyticsRoute
+  AdminBackupsRoute: typeof AdminBackupsRoute
+  AdminCaptchaRoute: typeof AdminCaptchaRoute
+  AdminCategoriesRoute: typeof AdminCategoriesRoute
+  AdminConnectionsRoute: typeof AdminConnectionsRoute
+  AdminHeaderLinksRoute: typeof AdminHeaderLinksRoute
+  AdminJobsRoute: typeof AdminJobsRoute
+  AdminLanguagesRoute: typeof AdminLanguagesRoute
+  AdminLayoutRoute: typeof AdminLayoutRoute
+  AdminLogsRoute: typeof AdminLogsRoute
+  AdminPagesRoute: typeof AdminPagesRoute
+  AdminPersonalizationRoute: typeof AdminPersonalizationRoute
+  AdminProxyRoute: typeof AdminProxyRoute
+  AdminRobotsRoute: typeof AdminRobotsRoute
+  AdminRolesRoute: typeof AdminRolesRoute
+  AdminSeoRoute: typeof AdminSeoRoute
+  AdminSettingsRoute: typeof AdminSettingsRoute
+  AdminSitemapRoute: typeof AdminSitemapRoute
+  AdminSmtpRoute: typeof AdminSmtpRoute
+  AdminSpacesRoute: typeof AdminSpacesRoute
+  AdminStatisticsRoute: typeof AdminStatisticsRoute
+  AdminSupportCardRoute: typeof AdminSupportCardRoute
+  AdminThemesRoute: typeof AdminThemesRoute
+  AdminUpdatesRoute: typeof AdminUpdatesRouteWithChildren
+  AdminUsersRoute: typeof AdminUsersRoute
+  AdminWipRoute: typeof AdminWipRoute
+  AdminIndexRoute: typeof AdminIndexRoute
+  AdminPagesNewRoute: typeof AdminPagesNewRoute
+  AdminUsersNewRoute: typeof AdminUsersNewRoute
+  AdminPagesEditIdRoute: typeof AdminPagesEditIdRoute
+}
+
+const AdminRouteChildren: AdminRouteChildren = {
+  AdminAnalyticsRoute: AdminAnalyticsRoute,
+  AdminBackupsRoute: AdminBackupsRoute,
+  AdminCaptchaRoute: AdminCaptchaRoute,
+  AdminCategoriesRoute: AdminCategoriesRoute,
+  AdminConnectionsRoute: AdminConnectionsRoute,
+  AdminHeaderLinksRoute: AdminHeaderLinksRoute,
+  AdminJobsRoute: AdminJobsRoute,
+  AdminLanguagesRoute: AdminLanguagesRoute,
+  AdminLayoutRoute: AdminLayoutRoute,
+  AdminLogsRoute: AdminLogsRoute,
+  AdminPagesRoute: AdminPagesRoute,
+  AdminPersonalizationRoute: AdminPersonalizationRoute,
+  AdminProxyRoute: AdminProxyRoute,
+  AdminRobotsRoute: AdminRobotsRoute,
+  AdminRolesRoute: AdminRolesRoute,
+  AdminSeoRoute: AdminSeoRoute,
+  AdminSettingsRoute: AdminSettingsRoute,
+  AdminSitemapRoute: AdminSitemapRoute,
+  AdminSmtpRoute: AdminSmtpRoute,
+  AdminSpacesRoute: AdminSpacesRoute,
+  AdminStatisticsRoute: AdminStatisticsRoute,
+  AdminSupportCardRoute: AdminSupportCardRoute,
+  AdminThemesRoute: AdminThemesRoute,
+  AdminUpdatesRoute: AdminUpdatesRouteWithChildren,
+  AdminUsersRoute: AdminUsersRoute,
+  AdminWipRoute: AdminWipRoute,
+  AdminIndexRoute: AdminIndexRoute,
+  AdminPagesNewRoute: AdminPagesNewRoute,
+  AdminUsersNewRoute: AdminUsersNewRoute,
+  AdminPagesEditIdRoute: AdminPagesEditIdRoute,
+}
+
+const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
 
 interface SettingsRouteChildren {
   SettingsSectionRoute: typeof SettingsSectionRoute
@@ -518,7 +1145,7 @@ const ProfileIdRouteWithChildren = ProfileIdRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AccountRoute: AccountRoute,
+  AdminRoute: AdminRouteWithChildren,
   ChangePasswordRoute: ChangePasswordRoute,
   LoginRoute: LoginRoute,
   MaintenanceRoute: MaintenanceRoute,
@@ -527,13 +1154,11 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRouteWithChildren,
   SpacesRoute: SpacesRoute,
   TwoFactorRoute: TwoFactorRoute,
-  TwoFactorSetupRoute: TwoFactorSetupRoute,
   VerifyRoute: VerifyRoute,
   SpacePageRoute: SpacePageRoute,
   ErrorCodeRoute: ErrorCodeRoute,
   NavigationIdRoute: NavigationIdRoute,
   ProfileIdRoute: ProfileIdRouteWithChildren,
-  UserIdRoute: UserIdRoute,
   SpaceIndexRoute: SpaceIndexRoute,
   AuthOauthProviderCallbackRoute: AuthOauthProviderCallbackRoute,
 }

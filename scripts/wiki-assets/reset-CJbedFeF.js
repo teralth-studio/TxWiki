@@ -1,0 +1,1 @@
+import{s as e}from"./screens-DjkdYTWE.js";var t=e;export{t as component};

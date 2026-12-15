@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Baseline, Bold, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MoreHorizontal, Redo2, Table2, Underline, Undo2 } from "lucide-react";
-import DOMPurify from "dompurify";
-import { localImage, safeLink } from "@/lib/presentation";
-import { uploadBiographyImage } from "@wiki-client/endpoints";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/prefs";
 import { Spinner, TextField } from "@/components/common/ui";
@@ -38,7 +35,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
   const [img, setImg] = useState<string | undefined>();
 
   useEffect(() => {
-    if (ref.current && !loading) ref.current.innerHTML = DOMPurify.sanitize(initial);
+    if (ref.current && !loading) ref.current.innerHTML = initial;
     // initial content is set once per mount / load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
@@ -80,20 +77,17 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
     setDialog(d);
   };
   const insertTable = () => exec("insertHTML", "<table><tbody><tr><th>Columna 1</th><th>Columna 2</th></tr><tr><td>&nbsp;</td><td>&nbsp;</td></tr></tbody></table><p></p>");
-  const onFile = async (file: File | undefined) => {
+  const onFile = (file: File | undefined) => {
     if (!file) return;
     setFileErr(undefined);
     setImg(undefined);
     setUploading(true);
-    try {
-      const body = new FormData();
-      body.append("image", file);
-      const image = await uploadBiographyImage<{ url: string }>({ body });
-      const url = localImage(image.url);
-      if (!url) throw new Error("No se pudo completar la solicitud.");
-      setImg(url);
-    } catch (error) { setFileErr(error instanceof Error ? error.message : "No se pudo completar la solicitud."); }
-    finally { setUploading(false); }
+    window.setTimeout(() => {
+      setUploading(false);
+      if (!file.type.startsWith("image/")) return setFileErr("El archivo no es una imagen compatible (PNG, JPG, WebP o GIF).");
+      if (file.size > 1024 * 1024) return setFileErr("La imagen supera el límite de 1 MB. Elige un archivo más pequeño.");
+      setImg(URL.createObjectURL(file));
+    }, 700);
   };
   const off = disabled || loading;
   const secondary = [
@@ -138,38 +132,32 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
         <div role="status" aria-label={t("Cargando editor")} className="space-y-2.5 p-4"><div className="tx-skel h-4 w-11/12" /><div className="tx-skel h-4 w-4/5" /><div className="tx-skel h-4 w-2/5" /></div>
       ) : (
         <div ref={ref} role="textbox" aria-multiline="true" aria-label={t("Biografía")} aria-disabled={disabled} contentEditable={!disabled} suppressContentEditableWarning onInput={emit}
-          onDrop={event => event.preventDefault()} onPaste={event => {
-            event.preventDefault();
-            const html = event.clipboardData.getData("text/html");
-            if (!html) { exec("insertText", event.clipboardData.getData("text/plain")); return; }
-            exec("insertHTML", DOMPurify.sanitize(html, { FORBID_TAGS: ["iframe", "style", "form", "svg", "math"], FORBID_ATTR: ["srcset"] }));
-          }}
           className="tx-prose tx-scroll-x min-h-36 px-4 py-3 text-[0.94rem] outline-hidden empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]" data-placeholder={t("Cuenta algo sobre ti…")} />
       )}
 
       <Dialog open={dialog === "link"} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>{t("Insertar enlace")}</DialogTitle><DialogDescription>{t("El enlace se aplica al texto seleccionado.")}</DialogDescription></DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); const href = safeLink(url, ["https:", "http:", "mailto:"]); if (!href) return; setDialog(null); window.setTimeout(() => { restoreSel(); exec("createLink", href); }, 50); }}>
+          <form onSubmit={(e) => { e.preventDefault(); setDialog(null); window.setTimeout(() => { restoreSel(); exec("createLink", url); }, 50); }}>
             <TextField label="URL" value={url} onChange={(e) => setUrl(e.target.value)} type="url" autoFocus />
-            <DialogFooter className="mt-5 gap-2 sm:space-x-0"><Button type="button" size="sm" variant="outline" onClick={() => setDialog(null)}>{t("Cancelar")}</Button><Button type="submit" size="sm" disabled={!safeLink(url, ["https:", "http:", "mailto:"])}>{t("Insertar")}</Button></DialogFooter>
+            <DialogFooter className="mt-5 gap-2 sm:space-x-0"><Button type="button" size="sm" variant="outline" onClick={() => setDialog(null)}>{t("Cancelar")}</Button><Button type="submit" size="sm" disabled={url.length < 9}>{t("Insertar")}</Button></DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
       <Dialog open={dialog === "image"} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>{t("Insertar imagen")}</DialogTitle><DialogDescription>{t("PNG, JPG o WebP de hasta 5 MB.")}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{t("Insertar imagen")}</DialogTitle><DialogDescription>{t("PNG, JPG, WebP o GIF de hasta 1 MB.")}</DialogDescription></DialogHeader>
           <div className="space-y-3">
             <label className={cn("flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground hover:border-border-strong", fileErr && "border-danger")}>
               {uploading ? <><Spinner />{t("Subiendo…")}</> : img ? <img src={img} alt="" className="max-h-28 rounded" /> : <><ImagePlus className="size-5" aria-hidden />{t("Elegir un archivo")}</>}
-              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
+              <input type="file" accept="image/*" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
             </label>
             {fileErr ? <p role="alert" className="flex items-start gap-1.5 text-xs text-danger"><AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />{t(fileErr)}</p> : null}
             <TextField label={t("Texto alternativo")} value={alt} onChange={(e) => setAlt(e.target.value)} hint={t("Describe la imagen para quien no pueda verla.")} />
           </div>
           <DialogFooter className="mt-2 gap-2 sm:space-x-0">
             <Button type="button" size="sm" variant="outline" onClick={() => setDialog(null)}>{t("Cancelar")}</Button>
-            <Button type="button" size="sm" disabled={!img} onClick={() => { const src = img; setDialog(null); window.setTimeout(() => { restoreSel(); if (src) { const image = document.createElement("img"); image.src = src; image.alt = alt; exec("insertHTML", image.outerHTML); } }, 50); }}>{t("Insertar")}</Button>
+            <Button type="button" size="sm" disabled={!img} onClick={() => { const src = img; setDialog(null); window.setTimeout(() => { restoreSel(); if (src) exec("insertHTML", `<img src="${src}" alt="${alt.replace(/"/g, "&quot;")}" style="max-width:100%">`); }, 50); }}>{t("Insertar")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -36,10 +36,12 @@ export function tokenize(line: string, lang: string): Tok[] {
   return out;
 }
 
-export type CodeFile = { name?: string; lang: string; code: string; highlight?: number[]; lineNumbers?: boolean };
+export type CodeFile = { name?: string; lang: string; code: string };
 type Mark = "add" | "del" | "note";
-export function CodeBlock({ files, code, lang = "text", name, lineNumbers, highlight, marks, diff, fold, download, wrapToggle }: {
+export function CodeBlock({ files, code, lang = "text", name, lineNumbers, highlight, marks, diff, fold, download, wrapToggle, editSource, fileContent }: {
   files?: CodeFile[]; code?: string; lang?: string; name?: string; lineNumbers?: boolean; highlight?: number[]; marks?: Record<number, Mark>; diff?: boolean; fold?: number; download?: boolean; wrapToggle?: boolean;
+  editSource?: (index: number) => ReactNode;
+  fileContent?: (index: number, file: CodeFile) => ReactNode;
 }) {
   const t = useT();
   const list: CodeFile[] = files ?? [{ lang, code: code ?? "", ...(name ? { name } : {}) }];
@@ -47,8 +49,11 @@ export function CodeBlock({ files, code, lang = "text", name, lineNumbers, highl
   const [wrap, setWrap] = useState(false);
   const [open, setOpen] = useState(false);
   const [copied, copy] = useCopied();
-  const file = list[idx] ?? list[0];
+  const activeIndex = list[idx] ? idx : 0;
+  const file = list[activeIndex];
   if (!file) return null;
+  const editableSource = editSource?.(activeIndex);
+  const extra = fileContent?.(activeIndex, file);
   const all = file.code.split("\n");
   const folded = fold !== undefined && !open && all.length > fold;
   const lines = folded ? all.slice(0, fold) : all;
@@ -69,8 +74,8 @@ export function CodeBlock({ files, code, lang = "text", name, lineNumbers, highl
         {multi ? (
           <div role="tablist" aria-label={t("Archivos")} className="tx-scroll-x flex min-w-0 flex-1">
             {list.map((f, i) => (
-              <button key={f.name ?? i} role="tab" type="button" aria-selected={i === idx} onClick={() => setIdx(i)}
-                className={cn("shrink-0 border-r px-3 py-2 font-mono text-xs", i === idx ? "bg-code font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+              <button key={i} role="tab" type="button" aria-selected={i === activeIndex} onClick={() => setIdx(i)}
+                className={cn("shrink-0 border-r px-3 py-2 font-mono text-xs", i === activeIndex ? "bg-code font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
                 {f.name}
               </button>
             ))}
@@ -92,13 +97,13 @@ export function CodeBlock({ files, code, lang = "text", name, lineNumbers, highl
       <div className="relative">
         <pre tabIndex={0} className={cn("tx-scroll-x py-3 font-mono leading-[1.65]", wrap && "break-all whitespace-pre-wrap")}>
           <code className={cn("grid", !wrap && "min-w-max")}>
-            {lines.map((ln, i) => {
+            {editableSource != null ? <span className="px-4 whitespace-pre-wrap">{editableSource}</span> : lines.map((ln, i) => {
               const n = i + 1;
               const mk: Mark | undefined = diff ? (ln.startsWith("+") ? "add" : ln.startsWith("-") ? "del" : undefined) : marks?.[n];
-              const hl = (file.highlight ?? highlight)?.includes(n);
+              const hl = highlight?.includes(n);
               return (
                 <span key={i} className={cn("flex pr-24 pl-4", mk === "add" && "bg-(--syn-add)", mk === "del" && "bg-(--syn-del)", (mk === "note" || hl) && "bg-(--syn-mark)")}>
-                  {(file.lineNumbers ?? lineNumbers) ? <span aria-hidden className="mr-4 w-6 shrink-0 text-right text-muted-foreground/70 select-none">{n}</span> : null}
+                  {lineNumbers ? <span aria-hidden className="mr-4 w-6 shrink-0 text-right text-muted-foreground/70 select-none">{n}</span> : null}
                   <span className="min-w-0 flex-1">
                     {tokenize(ln, diff ? "diff" : file.lang).map((tk, j) => (tk.c ? <span key={j} className={tk.c}>{tk.s}</span> : tk.s))}
                     {ln === "" ? "\u200b" : null}
@@ -111,7 +116,7 @@ export function CodeBlock({ files, code, lang = "text", name, lineNumbers, highl
         {/* Stays in the corner while the code scrolls underneath */}
         <button type="button" onClick={() => copy(file.code)} className={cn("absolute top-2 right-2 inline-flex h-7 items-center gap-1.5 rounded-md border bg-card px-2 font-sans text-xs font-medium text-muted-foreground shadow-xs hover:text-foreground", copied && "border-success text-success")}>
           {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-          <span aria-live="polite">{copied ? t("Copiado") : t("Copiar")}</span>
+          <span aria-live="polite">{copied ? "Copied!" : "Copy"}</span>
         </button>
       </div>
       {fold !== undefined && all.length > fold ? (
@@ -120,6 +125,7 @@ export function CodeBlock({ files, code, lang = "text", name, lineNumbers, highl
           {open ? t("Plegar") : `${t("Mostrar")} ${all.length - fold} ${t("líneas más")}`}
         </button>
       ) : null}
+      {extra && <div className="min-w-0 border-t bg-card px-3 py-2 font-sans">{extra}</div>}
     </figure>
   );
 }

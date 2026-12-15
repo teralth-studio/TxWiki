@@ -1,0 +1,11 @@
+declare module "tinymce/icons/default";
+declare module "tinymce/themes/silver";
+declare module "tinymce/models/dom";
+declare module "tinymce/plugins/lists";
+declare module "tinymce/plugins/advlist";
+declare module "tinymce/plugins/charmap";
+declare module "tinymce/plugins/fullscreen";
+declare module "tinymce/plugins/link";
+declare module "tinymce/plugins/searchreplace";
+declare module "tinymce/plugins/table";
+declare module "tinymce/plugins/wordcount";

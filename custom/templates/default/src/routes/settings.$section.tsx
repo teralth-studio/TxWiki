@@ -1,5 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { AccountSection, ConnectionsSection, NotificationsSection, PasswordSection, PublicSection, SecuritySection, SummarySection } from "@/components/settings/sections";
+import { AccountSection, ConnectionsSection, NotificationsSection, PublicSection, SecuritySection, SummarySection, PasswordSection } from "@/components/settings/sections";
 import { ErrorScreen } from "@/components/common/error-page";
 
 const SECTIONS = ["summary", "settings", "public", "notifications", "connections", "security", "password"];

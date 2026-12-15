@@ -3,43 +3,34 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
-const { prismBundle } = require('../../scripts/prism-bundle');
 const sanitizeHtml = require('sanitize-html');
 
 const root = path.join(__dirname, '..', '..');
-const source = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
+const ts = require('typescript');
+const source = fs.readFileSync(path.join(root, 'custom/templates/default/src/components/blocks/code.tsx'), 'utf8');
+const start = source.indexOf('const KEYWORDS');
+const end = source.indexOf('export type CodeFile', start);
+const implementation = ts.transpileModule(source.slice(start, end), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const context = { exports: {} };
+vm.runInNewContext(implementation, context);
+const { tokenize } = context.exports;
 
-test('all selectable code languages have a local syntax grammar', async () => {
-  const start = source.indexOf('const codeLanguages =');
-  const end = source.indexOf('\nfunction highlightCodeBlock(', start);
-  assert.ok(start >= 0 && end > start);
-  const languages = vm.runInNewContext(source.slice(start, end) + '\ncodeLanguages');
-  const context = {};
-  vm.runInNewContext(await prismBundle(), context);
-  for (const [language] of languages) {
-    if (language === 'text') continue;
-    assert.ok(context.Prism.languages[language === 'env' ? 'bash' : language], language);
+test('the code renderer highlights its selectable languages without losing source characters', () => {
+  for (const language of ['ts','js','python','bash','json','html','css']) {
+    const line = '  return "<tag>" + 2;  ';
+    const tokens = tokenize(line,language);
+    assert.equal(tokens.map(token=>token.s).join(''),line);
+    assert.ok(tokens.some(token=>token.c==='tok-k'));
+    assert.ok(tokens.some(token=>token.c==='tok-s'));
+    assert.ok(tokens.some(token=>token.c==='tok-n'));
   }
-  const highlighted = context.Prism.highlight('# comment\nkey: "hello"\nactive: true\n', context.Prism.languages.yaml, 'yaml');
-  assert.match(highlighted, /class="token comment"/);
-  assert.match(highlighted, /class="token (?:atrule|key atrule)"/);
-  assert.match(highlighted, /class="token boolean/);
+  assert.equal(tokenize('# comment','yaml')[0].c,'tok-c');
 });
 
 test('editor code text preserves line breaks, blank lines, indentation and literal markup', () => {
-  const start = source.indexOf('function codeBlockText(');
-  const end = source.indexOf('\nfunction stripEditorTableUi(', start);
-  assert.ok(start >= 0 && end > start);
-  const context = { Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 } };
-  vm.runInNewContext(source.slice(start, end), context);
-  const text = value => ({ nodeType: 3, nodeValue: value });
-  const element = (tagName, ...childNodes) => ({ nodeType: 1, tagName, nodeName: tagName, childNodes });
-  const code = element('CODE',
-    text('# title'), element('DIV', text('  key: "value"')),
-    element('DIV', element('BR')), element('DIV', text('<tag>')),
-    element('BR'), text('last'),
-  );
-  assert.equal(context.codeBlockText(code), '# title\n  key: "value"\n\n<tag>\nlast');
+  const code = '# title\n  key: "value"\n\n<tag>\nlast';
+  const text = code.split('\n').map(line => tokenize(line,'yaml').map(token=>token.s).join('')).join('\n');
+  assert.equal(text,code);
 });
 
 test('server sanitation retains code blocks without executing their contents', () => {

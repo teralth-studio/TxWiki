@@ -6,6 +6,7 @@ const { cleanContent, settings, publicText, sanitizationReport } = require('./ed
 const { checkExternalLink } = require('./editor-link-checker');
 const { importRichMarkdown, exportMarkdown } = require('./editor-markdown');
 const { renderPlantUml } = require('./editor-diagrams');
+const { allowedWebsiteOrigins, importWebsite, importArchive } = require('./editor-imports');
 const parse = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 function registerEditorRoutes(
   app,
@@ -61,6 +62,7 @@ function registerEditorRoutes(
         capabilities: await editorCapabilities(req),
         iframe: settings.iframe,
         diagram: { plantumlEnabled: settings.diagram.plantumlEnabled },
+        websiteImportConfigured: allowedWebsiteOrigins().size > 0,
         endpoints: settings.endpoints,
       });
     } catch (error) {
@@ -83,6 +85,23 @@ function registerEditorRoutes(
       next(error);
     }
   });
+  for (const [name, convert] of Object.entries({
+    website: req => {
+      if (req.body?.authorized !== true)
+        throw Object.assign(new Error('Confirm you are allowed to import this content.'), { status: 400 });
+      return importWebsite(req.body?.url);
+    },
+    archive: req => importArchive(req.body?.archive),
+  })) {
+    app.post('/api/admin/editor/import/' + name, auth, requirePermission('pages.create_edit'), conversionLimit,
+      async (req, res, next) => {
+        try {
+          if (!(await editorCapabilities(req)).sourceCode)
+            return res.status(403).json({ error: 'Your role cannot import HTML source.' });
+          res.set('Cache-Control', 'private, no-store').json(await convert(req));
+        } catch (error) { next(error); }
+      });
+  }
   app.get('/api/admin/editor/mentions', ...author, async (req, res, next) => {
     try {
       const term = String(req.query.q || '').trim();

@@ -1,10 +1,13 @@
+import { useQuery } from "@tanstack/react-query";
+import { wikiConfigQuery } from "@/data/live-wiki";
 import { forwardRef, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, Copy, Eye, EyeOff, Inbox, Languages, Loader2, Lock, Moon, RotateCw, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePrefs, useT } from "@/lib/prefs";
-import { useSite } from "@/data/site";
-import { initials, profileName, type User } from "@/data/users";
+import { LANGS } from "@/lib/i18n";
+import { SITE } from "@/data/site";
+import { initials, type User } from "@/data/users";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,30 +25,48 @@ export function LogoMark({ className }: { className?: string }) {
   );
 }
 export function Brand({ className }: { className?: string }) {
-  const { theme } = usePrefs();
-  const { name, logo: fallback, logoLight, logoDark } = useSite();
-  const logo = (theme === "dark" ? logoDark : logoLight) ?? fallback;
+  const { data } = useQuery(wikiConfigQuery);
+  const {theme}=usePrefs();
+  const site=data?.site;
+  const source=(theme==="dark"?site?.appearance?.logoDark:site?.appearance?.logoLight)||site?.logo;
+  const logo=source&&/^\/media\/[A-Za-z0-9_-]+\.(?:png|jpg|gif|webp)$/.test(source)?source:"";
   return (
     <Link to="/" className={cn("flex min-w-0 items-center gap-2.5 rounded-sm", className)}>
-      {logo ? <img className="size-7 shrink-0 rounded-md object-contain" src={logo} alt="" /> : <LogoMark />}
-      <span className="truncate text-[0.95rem] font-semibold tracking-tight">{name}</span>
+      {logo?<img className="size-7 shrink-0 object-contain" src={logo} alt=""/>:<LogoMark/>}
+      <span className="truncate text-[0.95rem] font-semibold tracking-tight">{data?.site?.name || "TxWiki"}</span>
     </Link>
   );
 }
 
 /* ---------- Avatars ---------- */
-export function UserAvatar({ user, size = 32, className, hidePhoto }: { user: Pick<User, "name" | "avatar">; size?: number; className?: string; hidePhoto?: boolean }) {
+export function UserAvatar({ user, size = 32, className, hidePhoto }: { user: Pick<User, "name" | "photo" | "avatar">; size?: number; className?: string; hidePhoto?: boolean }) {
   const style = { width: size, height: size, fontSize: Math.max(10, size * 0.38) };
-  if (user.avatar && !hidePhoto) return <img src={user.avatar} style={style} alt="" className={cn("shrink-0 rounded-full border object-cover", className)} />;
-  return <span style={style} aria-hidden className={cn("inline-flex shrink-0 items-center justify-center rounded-full border bg-muted font-medium text-muted-foreground select-none", className)}>{initials(user.name)}</span>;
+  if (user.avatar && !hidePhoto) return <img src={user.avatar} alt="" style={style} className={cn("shrink-0 rounded-full border object-cover",className)} />;
+  if (user.photo === undefined || hidePhoto) {
+    return (
+      <span style={style} aria-hidden className={cn("inline-flex shrink-0 items-center justify-center rounded-full border bg-muted font-medium text-muted-foreground select-none", className)}>
+        {initials(user.name)}
+      </span>
+    );
+  }
+  const h = user.photo;
+  return (
+    <svg viewBox="0 0 40 40" style={style} aria-hidden className={cn("shrink-0 rounded-full", className)}>
+      <rect width="40" height="40" fill={`oklch(0.82 0.06 ${h})`} />
+      <ellipse cx="20" cy="41" rx="15" ry="11" fill={`oklch(0.42 0.08 ${(h + 40) % 360})`} />
+      <rect x="17" y="24" width="6" height="7" fill={`oklch(0.74 0.06 ${50 + (h % 30)})`} />
+      <circle cx="20" cy="18.5" r="7.5" fill={`oklch(0.8 0.06 ${50 + (h % 30)})`} />
+      <path d="M12 18c-.6-6 3.2-9.5 8-9.5s8.6 3.5 8 9.5c-1.7-3.2-4.2-4.6-8-4.6s-6.3 1.4-8 4.6z" fill={`oklch(0.3 0.04 ${(h + 200) % 360})`} />
+    </svg>
+  );
 }
 
 /** Whole pill is one link to the public profile. */
-export function AuthorPill({ user, className }: { user: Pick<User, "id" | "name" | "avatar"> & { username?: string }; className?: string }) {
+export function AuthorPill({ user, className }: { user: Pick<User, "id" | "name" | "username">; className?: string }) {
   return (
     <Link
       to="/profile/$id"
-      params={{ id: profileName(user.username || user.name, user.id) }}
+      params={{ id: user.id }}
       className={cn("tx-plain inline-flex max-w-full items-center gap-2 rounded-full border bg-card py-1 pr-3 pl-1 text-sm font-medium transition-colors hover:border-border-strong hover:bg-accent", className)}
     >
       <UserAvatar user={user} size={24} />
@@ -55,16 +76,15 @@ export function AuthorPill({ user, className }: { user: Pick<User, "id" | "name"
 }
 
 /* ---------- Links to wiki pages by content path ---------- */
-type PL = Omit<ComponentProps<"a">, "href" | "ref"> & { path: string; current?: boolean };
-
-export const PageLink = forwardRef<HTMLAnchorElement, PL>(function PageLink({ path, current, children, target, ...props }, ref) {
-  const common = { ...props, ref, ...(target ? { target } : {}), ...(current ? { "aria-current": "page" as const } : {}) };
+type PL = { path: string; className?: string; children: ReactNode; onClick?: () => void; current?: boolean; title?: string };
+export function PageLink({ path, className, children, onClick, current, title }: PL) {
+  const common = { className, onClick, title, ...(current ? { "aria-current": "page" as const } : {}) };
   if (path === "") return <Link to="/" {...common}>{children}</Link>;
   if (path === "espacios") return <Link to="/spaces" {...common}>{children}</Link>;
   const [space = "", page] = path.split("/");
   if (page) return <Link to="/$space/$page" params={{ space, page }} {...common}>{children}</Link>;
   return <Link to="/$space" params={{ space }} {...common}>{children}</Link>;
-});
+}
 
 /* ---------- Scroll region with bars visible only while scrolling ---------- */
 export const ScrollRegion = forwardRef<HTMLDivElement, ComponentProps<"div">>(function ScrollRegion({ className, ...rest }, ref) {
@@ -209,29 +229,28 @@ export function PasswordDialog({ open, onOpenChange, title, description, confirm
     }
   }, [open]);
   return (
-    <Dialog open={open} onOpenChange={value => { if (!busy) onOpenChange(value); }}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
         <form
-          onSubmit={async (e) => {
+          onSubmit={(e) => {
             e.preventDefault();
             if (!pw || busy) return;
             setBusy(true);
             setError(undefined);
-            try {
-              await onConfirm(pw);
+            void Promise.resolve().then(() => onConfirm(pw)).then(() => {
+              setPw("");
               onOpenChange(false);
-            } catch (cause) {
-              setError(t(cause instanceof Error ? cause.message : "No se pudo completar la solicitud."));
-            } finally { setBusy(false); }
+            }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)))
+              .finally(() => setBusy(false));
           }}
         >
-          <PasswordField wrapClass="my-3 max-w-xs" label={t("Ingresa tu contraseña actual")} value={pw} onChange={(e) => setPw(e.target.value)} error={error} autoComplete="current-password" autoFocus />
+          <PasswordField wrapClass="my-3 max-w-xs" label={t("Ingresa tu contraseña actual")} value={pw} onChange={(e) => setPw(e.target.value)} error={error} autoComplete="off" autoFocus />
           <DialogFooter className="mt-5 gap-2 sm:space-x-0">
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>{t("Cancelar")}</Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)}>{t("Cancelar")}</Button>
             <Button type="submit" size="sm" variant={destructive ? "destructive" : "default"} disabled={!pw || busy}>
               {busy ? <Spinner /> : null}
               {confirmLabel ?? t("Confirmar")}
@@ -246,11 +265,7 @@ export function PasswordDialog({ open, onOpenChange, title, description, confirm
 /* ---------- Language + theme ---------- */
 export function LangMenu({ compact }: { compact?: boolean }) {
   const { lang, setLang, t } = usePrefs();
-  const { enabledLanguages: enabled, loading } = useSite(lang);
-  const current = enabled.find(language => language.code === lang) ?? enabled[0];
-  useEffect(() => {
-    if (!loading && current && current.code !== lang) setLang(current.code);
-  }, [current, lang, loading, setLang]);
+  const current = LANGS.find((l) => l.code === lang);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -260,8 +275,8 @@ export function LangMenu({ compact }: { compact?: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44">
-        <DropdownMenuRadioGroup value={current?.code || ""} onValueChange={(v) => setLang(v as typeof lang)}>
-          {enabled.map((l) => (
+        <DropdownMenuRadioGroup value={lang} onValueChange={(v) => setLang(v as typeof lang)}>
+          {LANGS.map((l) => (
             <DropdownMenuRadioItem key={l.code} value={l.code} lang={l.code}>{l.name}</DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

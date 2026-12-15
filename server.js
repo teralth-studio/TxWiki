@@ -3222,18 +3222,18 @@ app.post(
     try {
       if (updateMaintenance.active)
         return res.status(409).json({ error: 'Ya hay una actualización en curso.' });
-      const tokenValue = typeof req.body?.token === 'string' ? req.body.token : '',
-        validated = pendingValidatedUpdate;
+      const tokenValue = typeof req.body?.token === 'string' ? req.body.token : '';
+      const validated = pendingValidatedUpdate;
+      const expected = Buffer.from(validated?.token || '', 'utf8');
+      const supplied = Buffer.from(tokenValue, 'utf8');
       if (
         !validated ||
-        validated.token !== tokenValue ||
         validated.userId !== req.session.user.id ||
-        validated.expiresAt <= Date.now()
-      ) {
-        setUpdateValidation('failed', updateValidationState.progress, updateValidationState.phaseProgress);
-        failUpdateMaintenance();
+        validated.expiresAt <= Date.now() ||
+        expected.length !== supplied.length ||
+        !crypto.timingSafeEqual(expected, supplied)
+      )
         return res.status(400).json({ error: 'El paquete validado venció o ya no está disponible. Valídalo de nuevo.' });
-      }
       clearPendingValidatedUpdate();
 
       setUpdateMaintenance('preflight', 28);
@@ -5630,6 +5630,12 @@ app.get('/sitemap.xml', async (req, res, next) => {
   }
 });
 app.get(['/login', '/register', '/reset', '/verify', '/two-factor', '/two-factor-setup', '/change-password', '/spaces', '/maintenance'], sendAppIndex);
+app.get('/admin/dashboard', (req, res) => res.redirect(303, '/admin'));
+app.get('/account', (req, res) => res.redirect(303, '/settings'));
+app.get('/two-factor-setup', (req, res) => res.redirect(303, '/settings/security'));
+app.get(/^\/user\/([1-9]\d{0,14})(?:\/(posts|activity|followers|following))?\/?$/, (req, res) =>
+  res.redirect(303, '/profile/' + req.params[0] + (req.params[1] ? '/' + req.params[1] : '')),
+);
 const adminPanelPermissions = ['admin.view'];
 const sendUpdaterPage = sendStandaloneUpdaterHtml();
 app.get('/admin/updates/progress', async (req, res, next) => {

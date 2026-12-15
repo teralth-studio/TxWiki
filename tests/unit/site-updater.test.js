@@ -736,13 +736,14 @@ test('update preflight validates every JavaScript file in the install inventory'
       'scripts/assets/react-toastify-entry.js',
     ])
       assert.equal(javascriptPaths.includes(buildOnlySource), false);
-    for (const bundle of [
-      'public/vendor/wiki/diagram.min.js',
-      'public/vendor/wiki/format.min.js',
-      'public/vendor/wiki/math.min.js',
-      'public/vendor/wiki/source.min.js',
-    ])
-      assert.ok(javascriptPaths.includes(path.relative(path.join(__dirname, '../..'), require('../../scripts/project-layout').publicFile(bundle.slice(7))).split(path.sep).join('/')), `Installer package omits ${bundle}`);
+    const publicFile = require('../../scripts/project-layout').publicFile;
+    const html = await fs.promises.readFile(publicFile('index.html'), 'utf8');
+    const entrypoint = html.match(/src="\/wiki-assets\/([a-z0-9_.-]+\.js)"/i)?.[1];
+    assert.ok(entrypoint, 'Installer package omits the generated React entrypoint');
+    assert.ok(javascriptPaths.includes('scripts/wiki-assets/' + entrypoint));
+    for (const name of ['tinymce-', 'diagram-render-', 'admin.updates-']) {
+      assert.ok(javascriptPaths.some(file => file.startsWith('scripts/wiki-assets/' + name)), name);
+    }
     const files = await Promise.all(
       javascriptPaths.map(async relativePath => ({
         path: relativePath,

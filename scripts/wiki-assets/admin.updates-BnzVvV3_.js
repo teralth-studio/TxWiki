@@ -1,0 +1,1 @@
+import{Vt as e}from"./dropdown-menu-BxShNZnR.js";import{i as t}from"./settings-CURmkhHm.js";import{t as n}from"./screens-CI3-oIHO.js";import{B as r}from"./index-B9qXdsZS.js";var i=e();function a(){let{pathname:e}=t();return e.endsWith(`/progress`)?(0,i.jsx)(r,{}):(0,i.jsx)(n,{view:`updates`})}export{a as component};

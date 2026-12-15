@@ -89,6 +89,203 @@ test('page editor has a reloadable URL, stable ID and protected browser history'
 await page.goto(origin+'/admin/dashboard');await expect(page).toHaveURL(origin+'/admin');await page.locator('[data-tab="pages"]').click();await page.locator('.edit-page').click();await expect(page).toHaveURL(origin+'/admin/pages/edit/1?space=main');await page.reload();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editTitle')).toHaveValue('Home');await page.locator('#editTitle').fill('Unsaved title');await page.locator('#cancelEditor').click();const dialog=page.locator('dialog.tx-dialog');await expect(dialog).toBeVisible();await dialog.locator('.dialog-cancel').click();await expect(page.locator('#editTitle')).toHaveValue('Unsaved title');await page.locator('#cancelEditor').click();await dialog.locator('.dialog-confirm').click();await expect(page).toHaveURL(origin+'/admin/pages?space=main');await expect(page.locator('#pageRows')).toBeVisible();await page.goto(origin+'/admin/pages?space=main');await page.locator('#newPage').click();await expect(page).toHaveURL(origin+'/admin/pages/new?space=main');await page.reload();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editTitle')).toHaveValue('');await page.goto(origin+'/admin/pages/edit/999?space=main');await expect(page.locator('#editTitle')).toHaveCount(0);await expect(page.locator('.Toastify__toast')).toBeVisible();
 });
 
+test('editor block controls insert between blocks and filter contextual actions', async ({ page }) => {
+  await page.goto(origin + '/admin/pages');
+  await page.locator('.edit-page').click();
+  await expect(page.locator('#savePage')).toBeEnabled();
+  await page.evaluate(() => {
+    window.tinymce.get('editContent').setContent('<p>First paragraph</p><p>Second paragraph</p>');
+  });
+  const editor = page.locator('#editContent');
+  await editor.getByText('Second paragraph').hover({ position: { x: 10, y: 1 } });
+  await expect(page.locator('.wiki-block-insert:visible')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Move or edit block' })).toBeHidden();
+  await page.getByRole('button', { name: 'Insert block before' }).click();
+  const insert = page.getByRole('dialog', { name: 'Insert block…' });
+  await insert.getByRole('searchbox').fill('Heading 2');
+  await insert.getByRole('button', { name: 'Heading 2', exact: true }).click();
+  await expect(editor.locator(':scope > p + h2 + p')).toHaveText('Second paragraph');
+
+  await editor.getByText('Second paragraph').hover();
+  await expect(page.locator('.wiki-block-insert:visible')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Move or edit block' }).click();
+  const options = page.getByRole('dialog', { name: 'Edit block…' });
+  await options.getByRole('searchbox').fill('Duplicate');
+  await expect(options.getByRole('button')).toHaveCount(1);
+  await options.getByRole('button', { name: 'Duplicate' }).click();
+  await expect(editor.getByText('Second paragraph')).toHaveCount(2);
+  const first = editor.getByText('First paragraph', { exact: true });
+  const last = editor.getByText('Second paragraph', { exact: true }).last();
+  await last.hover();
+  const handle = page.getByRole('button', { name: 'Move or edit block' });
+  await expect(handle).toBeVisible();
+  const dragFrom = await handle.boundingBox();
+  const dropBefore = await first.boundingBox();
+  await page.mouse.move(dragFrom.x + dragFrom.width / 2, dragFrom.y + dragFrom.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(dropBefore.x + 10, dropBefore.y + 2, { steps: 10 });
+  await page.mouse.up();
+  await expect(editor.locator(':scope > p').first()).toHaveText('Second paragraph');
+  await expect(editor.locator('.wiki-block-handle, .wiki-block-palette')).toHaveCount(0);
+});
+
+test('an empty editor line exposes only the insertion button', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(origin + '/admin/pages/new?space=main');
+  await expect(page.locator('#savePage')).toBeEnabled();
+  await page.locator('#editContent p').click();
+  await expect(page.locator('.wiki-block-handle:visible')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Move or edit block' })).toBeHidden();
+  await page.getByRole('button', { name: 'Insert block', exact: true }).click();
+  const palette = page.getByRole('dialog', { name: 'Insert block…' });
+  await palette.getByRole('searchbox').fill('undo');
+  await expect(palette.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('single-editor-palette.png') });
+});
+
+test('block palette inserts quickstarts and provider links', async ({ page }) => {
+  await page.goto(origin + '/admin/pages');
+  await page.locator('.edit-page').click();
+  await expect(page.locator('#savePage')).toBeEnabled();
+  const editor = page.locator('#editContent');
+  await editor.getByText('Documentation.', { exact: true }).click();
+  const add = page.getByRole('button', { name: 'Insert block', exact: true });
+  await add.click();
+  const insert = page.getByRole('dialog', { name: 'Insert block…' });
+  await insert.getByRole('searchbox').fill('/api-reference');
+  await insert.getByRole('button', { name: /API reference/ }).click();
+  await expect(editor.locator('table')).toContainText('/api/example');
+  await expect(editor.locator('.wiki-tabs > .wiki-tab')).toHaveCount(2);
+
+  await editor.getByText('Documentation.', { exact: true }).click();
+  await add.click();
+  await insert.getByRole('searchbox').fill('Jira');
+  await insert.getByRole('button', { name: /Jira/ }).click();
+  const provider = page.locator('.tox-dialog');
+  await provider.getByRole('textbox', { name: 'HTTPS link' }).fill('https://team.atlassian.net/browse/DOCS-1');
+  await provider.getByRole('button', { name: 'Save' }).click();
+  await expect(editor.getByRole('link', { name: 'Jira' })).toHaveAttribute('href',
+    'https://team.atlassian.net/browse/DOCS-1');
+  await expect(editor.locator('iframe')).toHaveCount(0);
+});
+
+test('contextual heading anchors and table headers persist when saving', async ({ page }) => {
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  await expect(page.locator('#savePage')).toBeEnabled();
+  const editor = page.locator('#editContent');
+  await page.evaluate(() => {
+    window.tinymce.get('editContent').setContent('<h2 id="wiki-h-installation">Installation</h2><table><tbody><tr><td>Method</td><td>Path</td></tr><tr><td>GET</td><td>/site</td></tr></tbody></table>');
+  });
+  const handle = page.getByRole('button', { name: 'Move or edit block' });
+  const options = page.getByRole('dialog', { name: 'Edit block…' });
+  await editor.getByRole('heading', { name: 'Installation' }).click();
+  await handle.click();
+  await options.getByRole('button', { name: 'Edit anchor' }).click();
+  const anchor = page.getByRole('dialog', { name: 'Edit anchor' });
+  await anchor.getByRole('textbox', { name: 'Edit anchor' }).fill('setup-guide');
+  await anchor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor.locator('#wiki-h-setup-guide')).toHaveAttribute('data-anchor-aliases', 'wiki-h-installation');
+
+  await editor.getByRole('cell', { name: 'Method' }).click();
+  await handle.click();
+  await options.getByRole('button', { name: 'Header row' }).click();
+  await expect(editor.locator('thead th').first()).toHaveText('Method');
+  const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/admin/pages/'));
+  await page.locator('#saveDraft').click();
+  const html = (await saved).postDataJSON().content.en;
+  expect(html).toContain('id="wiki-h-setup-guide"');
+  expect(html).toContain('data-anchor-aliases="wiki-h-installation"');
+  expect(html).toContain('<thead>');
+});
+
+test('editing a tab preserves its default status, custom anchor and body', async ({ page }) => {
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  await expect(page.locator('#savePage')).toBeEnabled();
+  await page.evaluate(() => {
+    const editor = window.tinymce.get('editContent');
+    editor.setContent('<section class="wiki-tabs"><section class="wiki-tab"><h3>One</h3><div class="wiki-item-body"><p>First tab</p></div></section><section class="wiki-tab" id="wiki-b-tab-two" data-open="true"><h3 id="wiki-h-custom-two" data-heading-anchor="true" data-anchor-aliases="wiki-h-two">Two</h3><div class="wiki-item-body"><p>Second tab</p></div></section></section>');
+    editor.selection.setCursorLocation(editor.getBody().querySelector('#wiki-h-custom-two'), 0);
+    editor.ui.registry.getAll().menuItems.wikitabs.onAction();
+  });
+  const tabs = page.getByRole('dialog', { name: 'Tabs', exact: true });
+  await expect(tabs.getByRole('textbox', { name: 'Title' })).toHaveValue('Two');
+  await tabs.getByRole('textbox', { name: 'Title' }).fill('Updated tab');
+  await tabs.getByRole('button', { name: 'Save', exact: true }).click();
+  const editor = page.locator('#editContent');
+  const second = editor.locator('#wiki-b-tab-two');
+  await expect(second).toHaveAttribute('data-open', 'true');
+  await expect(second.locator('#wiki-h-custom-two')).toHaveAttribute('data-anchor-aliases', 'wiki-h-two');
+  await expect(second.getByRole('heading')).toHaveText('Updated tab');
+  await expect(second.getByText('Second tab')).toBeVisible();
+});
+
+test('drawing is editable and saved without its transient canvas', async ({ page }) => {
+  await page.goto(origin + '/admin/pages');
+  await page.locator('.edit-page').click();
+  await expect(page.locator('#savePage')).toBeEnabled();
+  await page.locator('#editContent').getByText('Documentation.', { exact: true }).click();
+  await page.getByRole('button', { name: 'Insert block', exact: true }).click();
+  const insert = page.getByRole('dialog', { name: 'Insert block…' });
+  await insert.getByRole('searchbox').fill('drawing');
+  await insert.getByRole('button', { name: 'Drawing', exact: true }).click();
+  const drawing = page.getByRole('dialog', { name: 'Drawing', exact: true });
+  await drawing.getByRole('textbox', { name: 'Drawing title' }).fill('Migration diagram');
+  await drawing.getByRole('combobox', { name: 'Tool' }).selectOption('arrow');
+  await drawing.getByRole('button', { name: 'Add shape' }).click();
+  await drawing.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('#editContent figure[data-drawing]')).toContainText('Migration diagram');
+  const saved = page.waitForRequest(request => request.method() === 'PUT' &&
+    request.url().includes('/api/admin/pages/'));
+  await page.locator('#saveDraft').click();
+  const html = (await saved).postDataJSON().content.en;
+  expect(html).toContain('data-drawing');
+  expect(html).toContain('arrow');
+  expect(html).not.toContain('<canvas');
+});
+
+test('ZIP import lets the author preview and inserts linked sections with uploaded images', async ({ page }) => {
+  const { ZipFile } = require('yazl');
+  const { importArchive } = require('../scripts/editor-imports');
+  const zip = new ZipFile();
+  zip.addBuffer(Buffer.from('<h2>First page</h2><a href="next.md">Read next</a><img src="logo.png" alt="Logo">'), 'index.html');
+  zip.addBuffer(Buffer.from('Next page content'), 'next.md');
+  zip.addBuffer(Buffer.from('image bytes'), 'logo.png');
+  zip.end();
+  const buffers = [];
+  for await (const chunk of zip.outputStream) buffers.push(chunk);
+  await page.route('**/api/admin/editor/import/archive', async route => {
+    await route.fulfill({ json: await importArchive(route.request().postDataJSON().archive) });
+  });
+  const uploaded = '/media/archive-logo-0001.png';
+  await page.route('**/api/admin/uploads', route => route.fulfill({ status: 201, json: { url: uploaded } }));
+  await page.route('**' + uploaded, route => route.fulfill({ status: 200, contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64') }));
+  await page.goto(origin + '/admin/pages');
+  await page.locator('.edit-page').click();
+  await expect(page.locator('#savePage')).toBeEnabled();
+  const editor = page.locator('#editContent');
+  await editor.getByText('Documentation.', { exact: true }).click();
+  await page.getByRole('button', { name: 'Insert block', exact: true }).click();
+  const palette = page.getByRole('dialog', { name: 'Insert block…' });
+  await palette.getByRole('searchbox').fill('/import-zip');
+  await palette.getByRole('button', { name: 'ZIP', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import ZIP' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('ZIP file', { exact: true }).setInputFiles({
+    name: 'pages.zip', mimeType: 'application/zip', buffer: Buffer.concat(buffers),
+  });
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(dialog.getByRole('combobox')).toHaveValue('all');
+  await expect(dialog).toContainText('First page');
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(editor.getByText('Next page content')).toBeVisible();
+  const section = editor.locator('section').filter({ has: page.getByRole('heading', { name: 'next.md' }) });
+  const id = await section.getAttribute('id');
+  expect(id).toMatch(/^wiki-b-import-/);
+  await expect(editor.getByRole('link', { name: 'Read next' })).toHaveAttribute('href', '#' + id);
+  await expect(editor.locator('img[alt="Logo"]')).toHaveAttribute('src', uploaded);
+});
+
 for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
   test(`table controls insert without leaking into content at ${width}px in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -192,7 +389,7 @@ for (const theme of ['dark', 'light']) {
 
 for (const tool of ['special-chars', 'text-color', 'highlight', 'image']) {
   test(`editor ${tool} dialog binds controls on its first opening`, async ({ page }) => {
-const errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();if(tool==='image'||tool==='special-chars'){const name=tool==='image'?'Insert/edit image':'Special character';await clickEditorTool(page,name);const dialog=page.locator('.tox-dialog');await expect(dialog).toBeVisible();if(tool==='image')await expect(dialog.getByRole('tab',{name:'Upload',exact:true})).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);await clickEditorTool(page,name);await expect(dialog).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();}else{const property=tool==='text-color'?'forecolor':'hilitecolor';await page.evaluate(property=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('p'),true);editor.execCommand(property==='forecolor'?'ForeColor':'HiliteColor',false,'#bb4455');},property);expect(await page.locator('#editContent').innerHTML()).toContain('#bb4455');}expect(errors).toEqual([]);
+const errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();if(tool==='image'||tool==='special-chars'){const name=tool==='image'?'Insert images…':'Special character';await clickEditorTool(page,name);const dialog=page.locator('.tox-dialog');await expect(dialog).toBeVisible();if(tool==='image')await expect(dialog.getByRole('tab',{name:'Upload',exact:true})).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);await clickEditorTool(page,name);await expect(dialog).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();}else{const property=tool==='text-color'?'forecolor':'hilitecolor';await page.evaluate(property=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('p'),true);editor.execCommand(property==='forecolor'?'ForeColor':'HiliteColor',false,'#bb4455');},property);expect(await page.locator('#editContent').innerHTML()).toContain('#bb4455');}expect(errors).toEqual([]);
 });
 }
 
@@ -787,7 +984,7 @@ test('statistics refreshes period totals and sorts workspace results', async ({ 
     } });
   });
   await page.goto(origin + '/admin/statistics');
-  await expect(page.locator('#adminNavigation details[data-group="analytics"]')).toHaveAttribute('open', '');
+  await expect(page.locator('#adminNavigation [data-group="analytics"] [data-tab="statistics"]')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.tx-stat-summary dd').first()).toHaveText('30');
   await page.getByRole('combobox', { name: 'Period' }).selectOption('7');
   await expect(page.locator('.tx-stat-summary dd').first()).toHaveText('7');
@@ -904,15 +1101,15 @@ for (const [theme, fill, background] of [
   });
 
   test('spoiler editor creates, renames, preserves nested widgets through source mode and saves', async ({ page }) => {
-await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Spoiler");let dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Reveal details');await dialog.getByRole('button',{name:'Save',exact:true}).click();await page.evaluate(()=>{const editor=window.tinymce.get('editContent'),spoiler=editor.getBody().querySelector('.wiki-spoiler');editor.selection.select(spoiler.querySelector('summary'),true);editor.ui.registry.getAll().buttons.wikieditspoiler.onAction();});await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Renamed <spoiler>');await dialog.getByRole('button',{name:'Save',exact:true}).click();await page.evaluate(()=>{const editor=window.tinymce.get('editContent');editor.getBody().querySelector('.spoiler-body').innerHTML='<div class="hint success" data-callout="success"><div class="hint-body"><p>Nested callout</p></div></div><div class="wiki-code-group"><div class="wiki-code-file" data-language="text" data-filename="example.txt"><pre><code>Example</code></pre></div></div>';editor.dispatch('change');});await clickEditorTool(page,"Source code");await expect(page.locator('.cm-editor')).toBeVisible();await page.locator('dialog.tx-dialog').getByRole('button',{name:'Cancel',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler .hint.success')).toHaveCount(1);await expect(page.locator('#editContent .wiki-spoiler .wiki-code-file')).toHaveCount(1);const saved=page.waitForRequest(request=>request.method()==='PUT'&&request.url().includes('/api/admin/pages/'));await page.locator('#savePage').click();const content=(await saved).postDataJSON().content.en;expect(content).toContain('Renamed &lt;spoiler&gt;');expect(content).toContain('wiki-spoiler');expect(content).toContain('hint success');expect(content).toContain('wiki-code-file');expect(content).not.toMatch(/data-mce-|data-wiki-ui|editor-spoiler-delete| open=/);
+await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Expandable");let dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Reveal details');await dialog.getByRole('button',{name:'Save',exact:true}).click();await page.evaluate(()=>{const editor=window.tinymce.get('editContent'),spoiler=editor.getBody().querySelector('.wiki-spoiler');editor.selection.select(spoiler.querySelector('summary'),true);editor.ui.registry.getAll().buttons.wikieditspoiler.onAction();});await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Renamed <spoiler>');await dialog.getByRole('button',{name:'Save',exact:true}).click();await page.evaluate(()=>{const editor=window.tinymce.get('editContent');editor.getBody().querySelector('.spoiler-body').innerHTML='<div class="hint success" data-callout="success"><div class="hint-body"><p>Nested callout</p></div></div><div class="wiki-code-group"><div class="wiki-code-file" data-language="text" data-filename="example.txt"><pre><code>Example</code></pre></div></div>';editor.dispatch('change');});await clickEditorTool(page,"Source code");await expect(page.locator('.cm-editor')).toBeVisible();await page.locator('dialog.tx-dialog').getByRole('button',{name:'Cancel',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler .hint.success')).toHaveCount(1);await expect(page.locator('#editContent .wiki-spoiler .wiki-code-file')).toHaveCount(1);const saved=page.waitForRequest(request=>request.method()==='PUT'&&request.url().includes('/api/admin/pages/'));await page.locator('#savePage').click();const content=(await saved).postDataJSON().content.en;expect(content).toContain('Renamed &lt;spoiler&gt;');expect(content).toContain('wiki-spoiler');expect(content).toContain('hint success');expect(content).toContain('wiki-code-file');expect(content).not.toMatch(/data-mce-|data-wiki-ui|editor-spoiler-delete| open=/);
 });
 
   test('spoiler deletion removes only the chosen block', async ({ page }) => {
-await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Spoiler");const dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Details');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(1);const overflow=page.getByRole('button',{name:'Reveal or hide additional toolbar items',exact:true});if(await overflow.getAttribute('aria-expanded')==='true')await overflow.click();await page.locator('#editContent .wiki-spoiler summary').hover();await page.getByRole('button',{name:'Move or edit block',exact:true}).click();await page.locator('dialog.tx-dialog').getByRole('button',{name:'Delete',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(0);await expect(page.locator('#editContent')).toContainText('Documentation.');
+await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Expandable");const dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Details');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(1);await page.locator('#editContent .wiki-spoiler summary').hover();await page.getByRole('button',{name:'Move or edit block',exact:true}).click();await page.getByRole('dialog',{name:'Edit block…'}).getByRole('button',{name:'Delete',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(0);await expect(page.locator('#editContent')).toContainText('Documentation.');
 });
 
   test('native spoiler and code-file inputs stay inside their respective dialog panels', async ({ page }) => {
-await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Spoiler");const dialog=page.locator('.tox-dialog'),input=dialog.getByRole('textbox',{name:'Title',exact:true});await input.fill('Title typed on first opening');await expect(input).toHaveValue('Title typed on first opening');const box=await input.boundingBox();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await clickEditorTool(page,"Code files");const field=dialog.getByRole('textbox',{name:'File name',exact:true});await expect(field).toBeVisible();const other=await field.boundingBox(),panel=await field.locator('..').boundingBox();expect(box.width).toBeGreaterThan(200);expect(other.width).toBeGreaterThan(200);expect(other.x).toBeGreaterThanOrEqual(panel.x);expect(other.x+other.width).toBeLessThanOrEqual(panel.x+panel.width+1);await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Expandable");const dialog=page.locator('.tox-dialog'),input=dialog.getByRole('textbox',{name:'Title',exact:true});await input.fill('Title typed on first opening');await expect(input).toHaveValue('Title typed on first opening');const box=await input.boundingBox();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await clickEditorTool(page,"Code block");const field=dialog.getByRole('textbox',{name:'File name',exact:true});await expect(field).toBeVisible();const other=await field.boundingBox(),panel=await field.locator('..').boundingBox();expect(box.width).toBeGreaterThan(200);expect(other.width).toBeGreaterThan(200);expect(other.x).toBeGreaterThanOrEqual(panel.x);expect(other.x+other.width).toBeLessThanOrEqual(panel.x+panel.width+1);await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
 });
 
 for (const width of [1440, 390]) {
@@ -944,12 +1141,8 @@ for (const width of [1440, 390]) {
     await expect(page.locator('#editorHeading')).toHaveText('Edit page: Home');
     if(width>940)await expect(page.locator('#sidebar')).toBeVisible();
     await expect(page.locator('#pageRows')).toBeHidden();
-    await expect(page.locator('.wiki-editor-preview')).toContainText('Getting started');
-    if (width > 940) {
-      const editor = await page.locator('.wiki-live-source').boundingBox();
-      const preview = await page.locator('.wiki-live-reader').boundingBox();
-      expect(preview.x).toBeGreaterThan(editor.x + editor.width);
-    }
+    await expect(page.locator('#editContent')).toContainText('Getting started');
+    await expect(page.locator('.wiki-editor-preview')).toHaveCount(0);
     await page.locator('#editTitle').fill('Updated');
     await expect(page.locator('#editorHeading')).toHaveText('Edit page: Updated');
     const savedRequest = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/admin/pages/'));
@@ -1051,13 +1244,9 @@ test('administration navigation and profile controls stay in the sidebar', async
   await page.setViewportSize({ width: 1440, height: 700 });
   await page.goto(`${origin}/admin`);
   await expect(page.locator('.topbar')).toBeHidden();
-  const appearance = page.locator('#sidebar details[data-group="appearance"] > summary');
-  await expect(appearance).toHaveClass(/admin-nav-item/);
-  await expect(appearance).toHaveCSS('border-radius', '9px');
-  await appearance.click();
-  await expect(page.locator('#sidebar [data-tab="personalization"]')).toBeHidden();
-  await appearance.press('Enter');
-  await expect(page.locator('#sidebar [data-tab="personalization"]')).toBeVisible();
+  const appearance = page.locator('#sidebar').getByRole('region', { name: 'Appearance' });
+  await expect(appearance.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+  await expect(appearance.locator('[data-tab="personalization"]')).toBeVisible();
   await page.locator('#adminSidebarProfile summary').click();
   for (const name of ['Settings', 'Administration', 'View Profile']) {
     await expect(page.locator('#adminSidebarProfile').getByRole('link', { name })).toBeVisible();
@@ -1074,15 +1263,10 @@ test('administration navigation and profile controls stay in the sidebar', async
   await page.keyboard.press('Escape');
   await expect(actions).toBeHidden();
   await expect(account).toBeFocused();
-  const analytics = page.locator('#adminNavigation details[data-group="analytics"]');
-  const analyticsToggle = analytics.locator('summary');
-  const statistics = analytics.locator('[data-tab="statistics"]');
-  await expect(analyticsToggle).toHaveClass(/admin-nav-disclosure/);
-  await expect(statistics).toBeHidden();
-  await analyticsToggle.click();
-  await expect(statistics).toBeVisible();
-  await analyticsToggle.press('Enter');
-  await expect(statistics).toBeHidden();
+  const sidebar = page.locator('#adminNavigation');
+  const content = sidebar.getByRole('region', { name: 'Content' });
+  await expect(content.locator('[data-tab]')).toHaveText(['Site Spaces', 'Pages', 'Categories']);
+  await expect(sidebar.getByRole('region', { name: 'Analytics' }).locator('[data-tab="statistics"]')).toBeVisible();
 });
 
 test('Layout cards and profile menu fit at 320px in both themes', async ({ page }) => {

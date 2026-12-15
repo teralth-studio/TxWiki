@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { readUpdateProgress } from "@wiki-client/endpoints";
 import { ArrowLeft } from "lucide-react";
 import { useT } from "@/lib/prefs";
 import { LogoMark } from "./ui";
-import { useSite } from "@/data/site";
+import { SITE } from "@/data/site";
 
 const COPY: Record<string, { title: string; text: string; line: string }> = {
   "401": { title: "Necesitas iniciar sesión", text: "Esta página requiere una cuenta. Inicia sesión y vuelve a intentarlo.", line: "GET /pagina → 401 no autenticado" },
@@ -45,15 +47,26 @@ function Typed({ text }: { text: string }) {
 }
 
 /** Full-page public screens, independent from the wiki shell. */
+function MaintenanceStatus(){
+  const t=useT();
+  const progress=useQuery({queryKey:["maintenance-progress"],queryFn:({signal})=>readUpdateProgress<{active:boolean;progress:number;stage?:string}>({signal}),retry:false,refetchInterval:1200});
+  const data=progress.data;
+  const ready=data?.active===false||data?.stage==="complete"||data?.stage==="failed";
+  const value=data&&Number.isFinite(data.progress)?Math.max(0,Math.min(100,Math.round(data.progress))):undefined;
+  return <div className="space-y-3">
+    {data?.active&&<progress className="w-full accent-primary" max={100} value={value} aria-label={t("Progreso de la actualización")}/>}
+    {ready&&<button className="rounded-md border px-3 py-1.5 text-sm" type="button" onClick={()=>location.reload()}>{t("Recargar")}</button>}
+  </div>;
+}
+
 export function ErrorScreen({ code }: { code: string }) {
   const t = useT();
-  const { name } = useSite();
   const c = COPY[code] ?? COPY["500"];
   if (!c) return null;
   const maintenance = code === "maintenance";
   return (
     <main className="flex min-h-dvh flex-col bg-background px-6 py-8">
-      <div className="flex items-center gap-2.5"><LogoMark /><span className="text-[0.95rem] font-semibold tracking-tight">{name}</span></div>
+      <div className="flex items-center gap-2.5"><LogoMark /><span className="text-[0.95rem] font-semibold tracking-tight">{SITE.name}</span></div>
       <div className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-5 py-12">
         <p className="font-mono text-6xl font-semibold tracking-tighter text-border-strong sm:text-7xl">{maintenance ? "503" : code === "500" ? "5xx" : code}</p>
         <Typed text={t(c.line)} />
@@ -61,7 +74,7 @@ export function ErrorScreen({ code }: { code: string }) {
           <h1 className="text-2xl font-semibold tracking-tight">{t(c.title)}</h1>
           <p className="text-muted-foreground">{t(c.text)}</p>
         </div>
-        {maintenance ? null : (
+        {maintenance ? <MaintenanceStatus/> : (
           <p><Link to="/" className="inline-flex items-center gap-1.5 text-sm font-medium text-link underline underline-offset-4"><ArrowLeft className="size-4" aria-hidden />{t("Volver")}</Link></p>
         )}
       </div>

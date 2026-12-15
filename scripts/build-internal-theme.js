@@ -17,7 +17,7 @@ function buildInternalTheme(root = path.resolve(__dirname, '..')) {
   for (const section of ['templates', 'panel_templates']) {
     const template = 'custom/' + section + '/default';
     const source = path.join(root, template);
-    const start = section === 'templates' ? path.join(source, 'build') : source;
+    const start = section === 'templates' ? path.join(source, 'build') : path.join(source, 'public');
     function visit(directory) {
       if (fs.lstatSync(directory).isSymbolicLink()) throw new Error('DEFAULT_THEME_SYMLINK_NOT_ALLOWED');
       for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {

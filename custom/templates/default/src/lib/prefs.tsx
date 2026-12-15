@@ -1,97 +1,139 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { EN } from "./i18n-dict";
+import { translate, type Lang, LANGS } from "./i18n";
+import type { User } from "@/data/users";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { translate, type Lang, LANGS, validLang } from "./i18n";
-import { getSession } from "@wiki-client/api";
-import { readLanguage, signOut } from "@wiki-client/endpoints";
-import { configQuery } from "@/data/site";
-import { toUser, type User } from "@/data/users";
+import { readConfig, readLanguage, signOut } from "@wiki-client/endpoints";
+import { canEnterAdmin, sessionQuery, sessionUser } from "./session";
 
-type Theme = "light" | "dark";
+export type Theme = "light" | "dark";
+export type Session = "visitor" | "user" | "admin";
+
 type Prefs = {
+  /** false during server render and first paint: surfaces show their skeleton. */
   ready: boolean;
-  failed: boolean;
   theme: Theme;
-  setTheme: (theme: Theme) => void;
+  setTheme: (t: Theme) => void;
   lang: Lang;
-  setLang: (lang: Lang) => void;
-  me: User | null;
   timeZone: string;
-  admin: boolean;
-  pendingVerification: { email: string } | null;
-  pendingTwoFactor: boolean;
-  mustChangePassword: boolean;
+  setLang: (l: Lang) => void;
+  session: Session;
   refreshSession: () => Promise<void>;
   signOut: () => Promise<void>;
+  sessionError: boolean;
+  /** Signed-in demo user, or null for visitors. */
+  me: User | null;
   t: (key: string, vars?: Record<string, string | number>) => string;
 };
 
 const Ctx = createContext<Prefs | null>(null);
-const initialLang = () => {
-  const stored = localStorage.getItem("wiki-language") || localStorage.getItem("txwiki.lang");
-  return validLang(stored) ? stored : "en";
-};
-export const sessionQuery = { queryKey: ["account-session"], queryFn: getSession, staleTime: 60_000 };
+const K = { theme: "txwiki.theme", lang: "txwiki.lang", session: "txwiki.session" } as const;
+
+/** Runs before first paint so the stored theme never flashes. */
+export const THEME_SCRIPT = `try{var t=localStorage.getItem("${K.theme}");if(!t){t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}if(t==="dark")document.documentElement.classList.add("dark")}catch(e){}`;
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(() => document.documentElement.classList.contains("dark") ? "dark" : "light");
-  const [lang, setLangState] = useState<Lang>(initialLang);
-  const query = useQuery(sessionQuery);
-  const { data: config } = useQuery(configQuery);
-  const customLanguage = useQuery({
-    queryKey: ["language", lang],
-    queryFn: ({ signal }) => readLanguage(lang, signal),
-    enabled: validLang(lang) && !LANGS.some(language => language.code === lang),
-    staleTime: 60_000,
-    retry: false,
-  });
+  const [ready, setReady] = useState(false);
+  const [theme, setThemeState] = useState<Theme>("light");
+  const [lang, setLangState] = useState<Lang>("es");
   const client = useQueryClient();
-  const setTheme = useCallback((next: Theme) => {
-    localStorage.setItem("wiki-theme", next);
-    document.documentElement.classList.toggle("dark", next === "dark");
-    setThemeState(next);
+  const current = useQuery(sessionQuery);
+  const locale = useQuery({queryKey:["ui-translations",lang],queryFn:({signal})=>readLanguage(lang,signal),staleTime:60000,retry:false});
+  const user = current.data?.user;
+  const config=useQuery({
+    queryKey:["wiki-config"],queryFn:({signal})=>readConfig<{site?:{timeZone?:string}}>({signal}),staleTime:60000,retry:false,
+  });
+  const zone=typeof user?.["timeZone"]==="string"?user["timeZone"]:config.data?.site?.timeZone;
+  const timeZone=zone||"UTC";
+  const session: Session = user ? canEnterAdmin(user) ? "admin" : "user" : "visitor";
+
+  useEffect(() => {
+    const th = localStorage.getItem(K.theme);
+    setThemeState(
+      th === "dark" || th === "light"
+        ? th
+        : document.documentElement.classList.contains("dark")
+          ? "dark"
+          : "light",
+    );
+    const l = localStorage.getItem(K.lang);
+    if (LANGS.some((x) => x.code === l)) setLangState(l as Lang);
+    setReady(true);
   }, []);
-  const setLang = useCallback((next: Lang) => {
-    localStorage.setItem("wiki-language", next);
-    setLangState(next);
+
+  const setTheme = useCallback((t: Theme) => {
+    setThemeState(t);
+    localStorage.setItem(K.theme, t);
+    document.documentElement.classList.toggle("dark", t === "dark");
   }, []);
-  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
-  const user = query.data?.user;
-  const perms = user?.["permissions"];
-  const personalZone = user?.["timeZone"];
-  const siteZone = config?.site?.["timeZone"];
-  const timeZone = typeof personalZone === "string" && personalZone
-    ? personalZone : typeof siteZone === "string" && siteZone ? siteZone : "UTC";
-  const refreshSession = async () => { await client.fetchQuery({ ...sessionQuery, staleTime: 0 }); };
-  return (
-    <Ctx.Provider value={{
-      ready: !query.isPending, failed: query.isError, theme, setTheme, lang, setLang,
-      me: user ? toUser(user) : null, timeZone,
-      admin: user?.["isPrimaryAdmin"] === true || user?.["role"] === "administrator" || (Array.isArray(perms) && perms.includes("admin.view")),
-      pendingVerification: query.data?.pendingVerification || null, pendingTwoFactor: Boolean(query.data?.pendingTwoFactor),
-      mustChangePassword: user?.["mustChangePassword"] === true, refreshSession,
+  const setLang = useCallback((l: Lang) => {
+    setLangState(l);
+    localStorage.setItem(K.lang, l);
+  }, []);
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  const value = useMemo<Prefs>(() => {
+    return {
+      ready: ready && !current.isPending,
+      theme,
+      setTheme,
+      lang,
+      timeZone,
+      setLang,
+      session,
+      me: user ? sessionUser(user) : null,
+      sessionError: current.isError,
+      refreshSession: async () => { await client.fetchQuery({ ...sessionQuery, staleTime: 0 }); },
       signOut: async () => {
         await signOut();
+        client.clear();
         window.location.assign("/");
       },
-      t: (key, vars) => translate(lang, key, vars, customLanguage.data),
-    }}>{children}</Ctx.Provider>
-  );
+      t: (key, vars) => {
+        const custom=locale.data?.[key]??locale.data?.[EN[key]||""];
+        if(typeof custom!=="string"||!custom)return translate(lang,key,vars);
+        return Object.entries(vars||{}).reduce((text,[name,value])=>text.replaceAll("{"+name+"}",String(value)),custom);
+      },
+    };
+  }, [ready, theme, lang, timeZone, session, setTheme, setLang, user, current.isPending, current.isError, client, locale.data]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
-export function usePrefs() {
-  const prefs = useContext(Ctx);
-  if (!prefs) throw new Error("Preferences unavailable");
-  return prefs;
+
+export function useOptionalPrefs() {return useContext(Ctx);}
+
+export function usePrefs(): Prefs {
+  const v = useContext(Ctx);
+  if (!v) throw new Error("usePrefs must be used inside PrefsProvider");
+  return v;
 }
-export function useT() { return usePrefs().t; }
-export function useViewState() {
-  const { ready, failed } = usePrefs();
-  return !ready ? "loading" : failed ? "error" : "default";
+
+const TranslationContext = createContext<Prefs["t"] | null>(null);
+export const EditorialTranslations = TranslationContext.Provider;
+
+export function useT() {
+  const global = useContext(Ctx);
+  const editorial = useContext(TranslationContext);
+  if (editorial) return editorial;
+  if (!global) throw new Error("Preferences unavailable");
+  return global.t;
 }
-export function formatDate(iso: string, lang: Lang, withTime = false, timeZone = "UTC") {
-  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(iso) ? iso.replace(" ", "T") + "Z" : iso;
-  const date = new Date(normalized);
-  if (!Number.isFinite(date.getTime())) return "";
-  const options: Intl.DateTimeFormatOptions = withTime ? { dateStyle: "medium", timeStyle: "short", timeZone } : { dateStyle: "long", timeZone };
-  try { return new Intl.DateTimeFormat(lang, options).format(date); }
-  catch { return new Intl.DateTimeFormat("en", options).format(date); }
+
+/** Demo view state from ?state=…; "loading" until preferences are ready. */
+export function useViewState(): string {
+  const { ready } = usePrefs();
+  if (!ready) return "loading";
+  return "default";
+}
+
+export function formatDate(iso: string, lang: Lang, withTime = false, timeZone = "UTC"): string {
+  const date=new Date(iso);
+  if(!Number.isFinite(date.getTime()))return "—";
+  const opts: Intl.DateTimeFormatOptions = withTime
+    ? { dateStyle: "medium", timeStyle: "short" }
+    : { dateStyle: "long" };
+  try {return new Intl.DateTimeFormat(lang,{...opts,timeZone}).format(date);}
+  catch {return new Intl.DateTimeFormat(lang,{...opts,timeZone:"UTC"}).format(date);}
 }

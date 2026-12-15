@@ -1,4 +1,4 @@
-import { clickEditorTool } from '../helpers/editor-tools';
+import { clickEditorTool, openPagePreview } from '../helpers/editor-tools';
 import { test, expect } from '@playwright/test';
 import { startWikiEditorServer } from '../helpers/wiki-editor-server';
 let server: any;
@@ -36,8 +36,7 @@ async function set(page: any, html: string) {
 }
 async function preview(page: any) {
 
-  await expect(page.locator('.wiki-editor-preview')).toBeVisible();
-  return page.locator('.wiki-editor-preview');
+  return openPagePreview(page);
 }
 for (const theme of ['light', 'dark'])
   test(
@@ -120,7 +119,7 @@ test('KaTeX formula insertion is available in the rich text toolbar', async ({ p
     editor.selection.select(editor.getBody().querySelector('p'));
     editor.selection.collapse(false);
   });
-  await clickEditorTool(page, 'Math formula');
+  await clickEditorTool(page, 'Math & TeX');
   const dialog = page.locator('.tox-dialog');
   await expect(dialog).toBeVisible();
   await dialog.getByRole('textbox', { name: 'LaTeX', exact: true }).fill('\\frac{a}{b}');
@@ -159,8 +158,9 @@ test('collection dialogs add and reorder steps without losing nested bodies', as
     '<section class="wiki-steps"><section class="wiki-step"><h3>First</h3><div class="wiki-item-body"><p><strong>Keep formatting</strong></p></div></section></section>',
   );
   await page.locator('#editContent .wiki-step h3').click();
-  await clickEditorTool(page, 'Insert');
-  await page.getByRole('menuitem', { name: 'Steps', exact: true }).click();
+  await page.locator('#editContent .wiki-steps').hover({ position: { x: 3, y: 12 } });
+  await page.getByRole('button', { name: 'Move or edit block' }).click();
+  await page.getByRole('dialog', { name: 'Edit block…' }).getByRole('button', { name: 'Edit steps', exact: true }).click();
   const dialog = page.locator('.tox-dialog');
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
   await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill('Second');

@@ -1,332 +1,136 @@
-import { test, expect } from '@playwright/test';
-import express from 'express';
-import { createRequire } from 'node:module';
-import path from 'node:path';
+import { test, expect } from "@playwright/test";
+import express from "express";
+import { createRequire } from "node:module";
+import { once } from "node:events";
+import path from "node:path";
 
-const require = createRequire(path.join(process.cwd(), 'playwright.config.js'));
-const { publicScripts, publicStaticOnly, sendStandaloneUpdaterHtml } = require(path.join(process.cwd(), 'scripts', 'public-scripts.js'));
-let server;
-let origin;
-
-test.beforeAll(async () => {
-  const app = express();
-  app.get('/', (req, res) => res.send('<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body><main id="updates"></main></body></html>'));
-  app.get('/admin/updates', (req, res) => res.send('<!doctype html><html><head><link rel="stylesheet" href="/styles.css"></head><body><nav id="adminNavigation">Administration menu</nav><main id="updates"></main></body></html>'));
-  app.get('/admin/updates/progress', sendStandaloneUpdaterHtml());
-  app.use(publicStaticOnly);
-  app.use(publicScripts);
-  await new Promise((resolve) => {
-    server = app.listen(0, '127.0.0.1', resolve);
-  });
-  origin = `http://127.0.0.1:${server.address().port}`;
-});
-
-test.afterAll(async () => {
-  await new Promise((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-  });
-});
-
-async function prepareUpdatePage(page, latest) {
-  await page.goto(origin);
-  await page.addScriptTag({ url: `${origin}/pagination.js` });
-  await page.addScriptTag({ url: `${origin}/admin-updates.js` });
-  await page.evaluate(async (releaseOverview) => {
-    const calls = [];
-    window.updateCalls = calls;
-    window.api = async (url) => {
-      calls.push(url);
-      if (url === '/api/admin/updates')
-        return { currentVersion: '1.2.0', configured: true, updates: [] };
-      if (url === '/api/admin/updates/latest') return releaseOverview;
-      if (url === '/api/admin/updates/validation-progress')
-        return window.validationStatus || { active: false, progress: 45, stage: 'verified', phase: 'verification', phaseProgress: 100 };
-      if (url === '/api/admin/updates/automatic/validate')
-        return window.validationPending || { token: 'validated-token' };
-      if (url === '/api/admin/updates/install') return { ok: true };
-      throw new Error(`Unexpected request: ${url}`);
-    };
-    window.TxDialog = { fire: async (options) => {
-      window.confirmationOptions = options;
-      return window.confirmationResult;
-    } };
-    window.backupNavigation = '';
-    window.TeralthAdminUpdates.render(document.getElementById('updates'), {
-      api: window.api,
-      t: (_spanish, english) => english,
-      esc: (value) => String(value).replace(/[&<>"']/g, (char) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-      })[char]),
-      showError: (_root, error) => { throw error; },
-      csrf: 'test-token',
-      canManageBackups: true,
-      navigate: async (tab) => { window.backupNavigation = tab; },
+const require=createRequire(path.join(process.cwd(),"playwright.config.js"));
+const {publicScripts,publicStaticOnly,sendPublicHtml}=require("./scripts/public-scripts");
+const originFixture=test.extend({
+  scenario:async ({},use)=>{
+    const state={available:true,assetAvailable:true,version:"1.4.0",validatedVersion:"1.4.0",configured:true,progress:30,failAt:"",validations:0,installs:0,requestedPages:[]};
+    const app=express();
+    app.use(express.json());
+    app.get("/api/auth/me",(_req,res)=>res.json({user:{id:1,username:"owner",role:"administrator"},csrfToken:"test-csrf"}));
+    app.get("/api/config",(_req,res)=>res.json({site:{name:"Wiki"},languages:["en"],spaces:[{slug:"main",name:"Docs"}]}));
+    app.get("/api/admin/updates",(req,res)=>{
+      const page=Number(req.query.page)||1;
+      state.requestedPages.push(page);
+      res.json({currentVersion:"1.2.0",configured:state.configured,page,totalPages:2,updates:[{update_id:"history-"+page,release_version:page===1?"1.2.0":"1.1.0",applied_at:"2026-11-26T10:00:00Z"}]});
     });
-  }, latest);
+    app.get("/api/admin/updates/latest",(_req,res)=>res.json({available:state.available,assetAvailable:state.assetAvailable,latestVersion:state.version}));
+    app.get("/api/updates/progress",(_req,res)=>res.json({active:true,progress:state.progress,stage:"preflight"}));
+    app.post("/api/admin/updates/automatic/validate",async(req,res)=>{
+      state.validations++;
+      if(req.get("X-CSRF-Token")!=="test-csrf")return res.sendStatus(403);
+      if(state.waitForValidation)await state.waitForValidation;
+      if(state.failAt==="validation")return res.status(400).json({error:"The official package could not be validated."});
+      res.json({ok:true,token:"validated-token",version:state.validatedVersion});
+    });
+    app.post("/api/admin/updates/install",async(req,res)=>{
+      state.installs++;
+      if(req.get("X-CSRF-Token")!=="test-csrf"||req.body.token!=="validated-token")return res.sendStatus(403);
+      if(state.failAt==="install")return res.status(500).json({error:"The update could not be applied."});
+      res.status(202).json({ok:true,version:state.validatedVersion});
+    });
+    app.use(publicScripts,publicStaticOnly);
+    app.get(/^\/admin(?:\/.*)?$/,sendPublicHtml("index.html"));
+    const listener=app.listen(0,"127.0.0.1");
+    await once(listener,"listening");
+    try{await use({state,origin:"http://127.0.0.1:"+listener.address().port});}
+    finally{listener.closeAllConnections();await new Promise(resolve=>listener.close(resolve));}
+  },
+});
+
+async function show(page,origin){
+  await page.addInitScript(()=>{localStorage.setItem("txwiki.admin.lang","en");localStorage.setItem("txwiki.lang","en");});
+  await page.goto(origin+"/admin/updates");
+  await expect(page.getByRole("heading",{name:"Updates",exact:true})).toBeVisible();
+  const check=page.getByRole("button",{name:"Check for updates",exact:true});
+  await check.click();
+  return page.getByRole("button",{name:"Install update",exact:true});
+}
+async function confirm(page,install){
+  await install.click();
+  await page.getByRole("alertdialog").getByRole("button",{name:"Install update",exact:true}).click();
 }
 
-test('updates page shows an official release and supports automatic and manual updates', async ({ page }) => {
-  await prepareUpdatePage(page, {
-    currentVersion: '1.2.0',
-    latestVersion: '1.4.0',
-    releaseTag: 'v1.4.0',
-    available: true,
-    versionsBehind: 2,
-    assetAvailable: true,
-  });
-
-  await expect(page.locator('#updateReleaseStatus')).toContainText('2 versions behind');
-  await expect(page.locator('#updateVersionBadge')).toHaveClass(/is-available/);
-  await expect(page.locator('#applyAutomaticUpdate')).toBeEnabled();
-  await expect(page.locator('#siteUpdateFile')).toBeVisible();
-  await expect(page.locator('#siteUpdateFile')).toHaveAttribute('data-max-size', '67108864');
-  await expect(page.locator('#applySiteUpdate')).toContainText('Update manually');
-
-  await page.evaluate(() => { window.confirmationResult = { isDenied: true, isConfirmed: false }; });
-  await page.locator('#applyAutomaticUpdate').click();
-  await expect.poll(() => page.evaluate(() => window.backupNavigation)).toBe('backups');
-  await expect(page.locator('#applyAutomaticUpdate')).toBeEnabled();
-
-  await page.evaluate(() => { window.confirmationResult = { isDenied: false, isConfirmed: true }; });
-  await page.locator('#applyAutomaticUpdate').click();
-  await expect.poll(() => page.evaluate(() => window.updateCalls)).toContain('/api/admin/updates/install');
-  expect(await page.evaluate(() => window.updateCalls)).toContain('/api/admin/updates/automatic/validate');
-  expect(await page.evaluate(() => window.updateCalls)).toContain('/api/admin/updates/install');
+originFixture("shows two sections and checks availability before allowing installation",async({page,scenario})=>{
+  const {state,origin}=scenario;
+  const install=await show(page,origin);
+  await expect(page.getByText("Updates are available. Latest version: 1.4.0")).toBeVisible();
+  await expect(page.locator("main .admin-section")).toHaveCount(2);
+  await expect(page.getByRole("heading",{name:"Update history"})).toBeVisible();
+  await expect(page.locator("input[type=file]")).toHaveCount(0);
+  await install.click();
+  await page.getByRole("alertdialog").getByRole("button",{name:"Cancel"}).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(state.validations).toBe(0);
+  expect(state.installs).toBe(0);
+  await page.getByRole("button",{name:"Next",exact:true}).click();
+  await expect(page.getByRole("cell",{name:"1.1.0"})).toBeVisible();
+  expect(state.requestedPages).toContain(2);
 });
 
-test('updates page keeps manual installation available when no newer release exists', async ({ page }) => {
-  await prepareUpdatePage(page, {
-    currentVersion: '1.4.0',
-    latestVersion: '1.4.0',
-    releaseTag: 'v1.4.0',
-    available: false,
-    versionsBehind: 0,
-    assetAvailable: true,
-  });
-
-  await expect(page.locator('#updateReleaseStatus')).toContainText('You are on the latest system version');
-  await expect(page.locator('#applyAutomaticUpdate')).toBeDisabled();
-  await expect(page.locator('#siteUpdateFile')).toBeVisible();
-  await expect(page.locator('#applySiteUpdate')).toBeEnabled();
+originFixture("blocks installation for a current system or an unavailable official asset",async({page,scenario})=>{
+  scenario.state.available=false;
+  const install=await show(page,scenario.origin);
+  await expect(page.getByText("Your system is up to date.")).toBeVisible();
+  await expect(install).toBeDisabled();
+  scenario.state.available=true;
+  scenario.state.assetAvailable=false;
+  await page.getByRole("button",{name:"Check for updates",exact:true}).click();
+  await expect(install).toBeDisabled();
+  expect(scenario.state.validations).toBe(0);
 });
 
-async function prepareAdminUpdatePage(page, progressStatus = {
-  active: false,
-  progress: 0,
-  stage: 'idle',
-  phase: 'preparation',
-  phaseProgress: 0,
-}) {
-  await page.route('**/api/auth/me', route => route.fulfill({
-    json: {
-      user: { username: 'Admin', role: 'administrator', permissions: ['updates.install'] },
-      csrfToken: 'test-token',
-    },
-  }));
-  await page.route('**/api/admin/updates/latest', route => route.fulfill({
-    json: { currentVersion: '1.2.0', latestVersion: '1.4.0', available: true, versionsBehind: 2, assetAvailable: true },
-  }));
-  await page.route('**/api/admin/updates', route => route.fulfill({
-    json: { currentVersion: '1.2.0', configured: true, updates: [] },
-  }));
-  await page.route('**/api/admin/updates/validation-progress', route => route.fulfill({
-    json: { active: false, progress: 0, stage: 'idle', phase: 'preparation', phaseProgress: 0 },
-  }));
-  await page.route('**/api/updates/progress', route => route.fulfill({ json: progressStatus }));
-  await page.goto(`${origin}/admin/updates`);
-  await page.addScriptTag({ url: `${origin}/pagination.js` });
-  await page.addScriptTag({ url: `${origin}/admin-updates.js` });
-  await page.evaluate(() => {
-    const t = (_spanish, english) => english;
-    window.TxDialog = { fire: async () => ({ isConfirmed: true }) };
-    const api = async (url, options = {}) => {
-      const response = await fetch(url, options);
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Update request failed');
-      return result;
-    };
-    window.TeralthAdminUpdates.render(document.getElementById('updates'), {
-      api,
-      t,
-      esc: value => String(value),
-      showError: (_root, error) => { throw error; },
-      csrf: 'test-token',
-      canManageBackups: true,
-      startSeparateUpdate: update => window.TeralthAdminUpdates.openProgressPage({ ...update, t }),
-    });
+originFixture("replaces content with radial progress, retains the URL and reloads on request",async({page,scenario})=>{
+  let release;
+  scenario.state.waitForValidation=new Promise(resolve=>{release=resolve;});
+  const install=await show(page,scenario.origin);
+  try{
+    await confirm(page,install);
+    await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow","30");
+    await expect(page.getByRole("heading",{name:"Update history"})).toHaveCount(0);
+    await expect(page).toHaveURL(scenario.origin+"/admin/updates");
+  }finally{release();}
+  await expect(page.getByRole("heading",{name:"Update complete"})).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow","100");
+  expect(scenario.state.installs).toBe(1);
+  await page.getByRole("button",{name:"Reload",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Update history"})).toBeVisible();
+});
+
+for(const failure of ["validation","install","changed release"]){
+  originFixture("handles "+failure+" with a recoverable error",async({page,scenario})=>{
+    scenario.state.failAt=failure;
+    if(failure==="changed release")scenario.state.validatedVersion="1.4.1";
+    const install=await show(page,scenario.origin);
+    await confirm(page,install);
+    await expect(page.getByRole("heading",{name:"Update failed"})).toBeVisible();
+    await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow","30");
+    await expect(page.getByRole("button",{name:"Reload",exact:true})).toBeEnabled();
+    expect(scenario.state.installs).toBe(failure==="install"?1:0);
   });
 }
 
-test('the admin keeps its sidebar until an update is confirmed, then opens the separate progress page', async ({ page }) => {
-  let installs = 0;
-  await page.route('**/api/admin/updates/automatic/validate', route => route.fulfill({ json: { token: 'validated-token' } }));
-  await page.route('**/api/admin/updates/install', route => {
-    installs++;
-    return route.fulfill({ json: { ok: true } });
-  });
-  await prepareAdminUpdatePage(page, {
-    active: true,
-    progress: 72,
-    stage: 'migrations',
-    phase: 'installation',
-    phaseProgress: 55,
-  });
-
-  await expect(page.locator('#adminNavigation')).toBeVisible();
-  await expect(page.locator('#updateReleaseStatus')).toContainText('2 versions behind');
-  await expect(page.locator('.standalone-updater-shell')).toHaveCount(0);
-  await page.locator('#applyAutomaticUpdate').click();
-  await expect(page).toHaveURL(/\/admin\/updates\/progress\?transfer=/);
-  await expect(page.locator('.standalone-updater-shell')).toBeVisible();
-  await expect(page.locator('#adminNavigation')).toHaveCount(0);
-  await expect(page.locator('body')).toHaveClass(/is-updating/);
-  await expect(page.locator('.update-phase-list > li')).toHaveCount(4);
-  await expect(page.locator('#updateValidationBar')).toBeVisible();
-  await expect(page.locator('#updateValidationPercent')).toHaveText('72%');
-  await expect(page.locator('#updateValidationStage')).toHaveText('Applying database changes…');
-  await expect(page.locator('[data-update-phase="installation"] [role="progressbar"]')).toHaveAttribute('aria-valuenow', '55');
-  await expect.poll(() => installs).toBe(1);
-});
-
-test('a manually selected package is carried to the separate update page', async ({ page }) => {
-  let uploadedPackage = '';
-  let installs = 0;
-  await page.route('**/api/admin/updates/validate', route => {
-    uploadedPackage = route.request().postData() || '';
-    return route.fulfill({ json: { token: 'validated-token' } });
-  });
-  await page.route('**/api/admin/updates/install', route => {
-    installs++;
-    return route.fulfill({ json: { ok: true } });
-  });
-  await prepareAdminUpdatePage(page);
-
-  await expect(page.locator('#updateReleaseStatus')).toContainText('2 versions behind');
-  await expect(page.locator('#applySiteUpdate')).toBeEnabled();
-  await page.locator('#siteUpdateFile').setInputFiles({
-    name: 'signed-update.zip',
-    mimeType: 'application/zip',
-    buffer: Buffer.from('signed update package'),
-  });
-  await page.locator('#applySiteUpdate').click();
-  await expect(page).toHaveURL(/\/admin\/updates\/progress\?transfer=/);
-  await expect(page.locator('#updateValidation')).toBeVisible();
-  await expect.poll(() => uploadedPackage).toContain('signed-update.zip');
-  await expect.poll(() => installs).toBe(1);
-});
-
-test('update progress places phase cards left of the overall ring and tracks each phase', async ({ page }) => {
-  await prepareUpdatePage(page, {
-    currentVersion: '1.2.0',
-    latestVersion: '1.4.0',
-    releaseTag: 'v1.4.0',
-    available: true,
-    versionsBehind: 2,
-    assetAvailable: true,
-  });
-  await page.evaluate(() => {
-    window.validationStatus = { active: true, progress: 34, stage: 'preflight', phase: 'verification', phaseProgress: 65 };
-    window.validationPending = new Promise((resolve) => { window.finishUpdateValidation = () => resolve({ token: 'validated-token' }); });
-  });
-  await expect(page.locator('.update-phase-list > li')).toHaveCount(4);
-  await expect(page.locator('.update-phase-list [role="progressbar"]')).toHaveCount(4);
-  await page.evaluate(() => { window.confirmationResult = { isDenied: false, isConfirmed: true }; });
-  await page.locator('#applyAutomaticUpdate').click();
-  await expect(page.locator('#updateValidation')).toBeVisible();
-  const phaseCards = await page.locator('.update-phase-list').boundingBox();
-  const overallRing = await page.locator('#updateValidationBar').boundingBox();
-  expect(phaseCards.x + phaseCards.width).toBeLessThan(overallRing.x);
-  await expect(page.locator('[data-update-phase="verification"] [role="progressbar"]')).toHaveAttribute('aria-valuenow', '65');
-  await expect(page.locator('[data-update-phase="preparation"] [role="progressbar"]')).toHaveAttribute('aria-valuenow', '100');
-  await expect(page.locator('[data-update-phase="installation"] [role="progressbar"]')).toHaveAttribute('aria-valuenow', '0');
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  const mobileCards = await page.locator('.update-phase-list').boundingBox();
-  const mobileRing = await page.locator('#updateValidationBar').boundingBox();
-  expect(mobileCards.y + mobileCards.height).toBeLessThanOrEqual(mobileRing.y);
-  await page.evaluate(() => window.finishUpdateValidation());
-  await expect.poll(() => page.evaluate(() => window.updateCalls)).toContain('/api/admin/updates/install');
-});
-
-test('photo and general-file controls use their respective FlyonUI presets and preserve FormData', async ({ page }) => {
-  await page.goto(origin);
-  await page.setContent(`
-    <html lang="en"><body><form id="uploads">
-      <input id="avatar" name="avatar" type="file" accept="image/png,image/jpeg">
-      <input id="documents" name="documents" type="file" accept=".pdf,.md" data-max-size="4" multiple>
-      <input id="imageDocuments" name="imageDocuments" type="file" accept="image/*,.pdf">
-    </form></body></html>
-  `);
-  await page.addScriptTag({ url: `${origin}/file-upload.js` });
-
-  const avatar = page.locator('#avatar');
-  await expect(page.locator('.tx-photo-upload')).toHaveCount(1);
-  await expect(page.locator('.tx-file-upload')).toHaveCount(2);
-  await expect(page.locator('.tx-photo-upload')).toContainText('Upload photo');
-  await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeHidden();
-  await avatar.setInputFiles({
-    name: 'avatar.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from('image bytes'),
-  });
-  await expect(page.locator('.tx-photo-upload img')).toBeHidden();
-  await expect(page.locator('.tx-photo-upload [role="status"]')).toContainText('File selected: avatar.png');
-  await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeVisible();
-  expect(await page.locator('#uploads').evaluate(form => new FormData(form).get('avatar').name)).toBe('avatar.png');
-
-  await page.locator('#documents').setInputFiles([
-    { name: 'guide.pdf', mimeType: 'application/pdf', buffer: Buffer.from('pdf') },
-    { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('markdown') },
-  ]);
-  await expect(page.locator('#documents').locator('..')).toContainText('guide.pdf');
-  await expect(page.locator('#documents').locator('..')).toContainText('notes.md');
-  await expect(page.locator('#documents').locator('..').locator('[role="progressbar"]')).toHaveCount(2);
-  const oversizedCard = page.locator('.tx-file-upload-card.is-invalid');
-  await expect(oversizedCard).toContainText('notes.md');
-  await expect(oversizedCard).toContainText('File exceeds size limit.');
-  await expect(oversizedCard.locator('[role="alert"]')).toBeVisible();
-  await expect(oversizedCard.locator('[role="progressbar"]')).toHaveAttribute('aria-valuenow', '0');
-  await expect(oversizedCard.locator('.tx-file-upload-progress-value')).toHaveText('0%');
-  expect(await page.locator('#uploads').evaluate(form => new FormData(form).getAll('documents').map(file => file.name)))
-    .toEqual(['guide.pdf', 'notes.md']);
-
-  await page.evaluate(() => { document.documentElement.lang = 'es'; });
-  await expect(page.locator('.tx-photo-upload button').first()).toContainText('Subir foto');
-  await expect(page.locator('.tx-file-upload').first()).toContainText('Examinar');
-  await page.locator('.tx-photo-upload button').last().click();
-  await expect(page.locator('.tx-photo-upload img')).toBeHidden();
-  await expect(page.locator('.tx-photo-upload').getByRole('button', { name: 'Delete photo' })).toBeHidden();
-  expect(await page.locator('#avatar').inputValue()).toBe('');
-});
-
-test('pagination controls use the active theme accent in light and dark modes', async ({ page }) => {
-  await page.goto(origin);
-  await page.addScriptTag({ url: `${origin}/pagination.js` });
-
-  for (const theme of ['dark', 'light']) {
-    const colors = await page.evaluate(async (activeTheme) => {
-      document.body.classList.toggle('light', activeTheme === 'light');
-      const nav = document.createElement('nav');
-      document.body.append(nav);
-      window.TxPagination.render(nav, 2, 4, 'data-file-page', {
-        previous: 'Previous',
-        next: 'Next',
-        page: 'Page',
-      });
-      const next = nav.querySelector('.btn-primary:not(.btn-outline)[data-file-page="3"]');
-      const reference = document.createElement('span');
-      reference.style.backgroundColor = 'var(--accent)';
-      document.body.append(reference);
-      const result = {
-        nextBackground: getComputedStyle(next).backgroundColor,
-        accentBackground: getComputedStyle(reference).backgroundColor,
-        activeBackground: getComputedStyle(nav.querySelector('[aria-current="page"]')).backgroundColor,
-      };
-      nav.remove();
-      reference.remove();
-      return result;
-    }, theme);
-    expect(colors.nextBackground).toBe(colors.accentBackground);
-    expect(colors.activeBackground).not.toBe('rgba(0, 0, 0, 0)');
+originFixture("keeps update cards and progress readable at each supported width and theme",async({page,scenario})=>{
+  await show(page,scenario.origin);
+  for(const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:780});
+    for(const dark of [false,true]){
+      await page.evaluate(value=>document.documentElement.classList.toggle("dark",value),dark);
+      await expect(page.getByRole("heading",{name:"Update history"})).toBeVisible();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
   }
+  let unblock;
+  scenario.state.waitForValidation=new Promise(resolve=>{unblock=resolve;});
+  try{
+    await page.setViewportSize({width:320,height:720});
+    await confirm(page,page.getByRole("button",{name:"Install update",exact:true}));
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  }finally{unblock();}
+  await expect(page.getByRole("heading",{name:"Update complete"})).toBeVisible();
 });

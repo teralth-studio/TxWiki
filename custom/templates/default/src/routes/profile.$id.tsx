@@ -26,7 +26,7 @@ function ProfileLayout() {
   return (
     <AppFrame>
       <PlainMain width="max-w-4xl">
-        {loading ? <ProfileSkeleton /> : failed ? <ErrorState /> : !user || !available ? <ProfileUnavailable /> : (
+        {(loading || state === "loading") ? <ProfileSkeleton /> : (failed || state === "load-error") ? <ErrorState /> : !user || !available ? <ProfileUnavailable /> : (
           <>
             <ProfileHeader user={user} own={own} ownerPreview={ownerPreview} />
             <nav aria-label={t("Secciones del perfil")} className="tx-scroll-x mt-4 flex gap-1 border-b">

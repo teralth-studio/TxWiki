@@ -1,9 +1,9 @@
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
-import { Bell, Globe, LayoutDashboard, Link2, Lock, UserCog } from "lucide-react";
+import { Bell, Globe, LayoutDashboard, Link2, Lock, KeyRound, UserCog } from "lucide-react";
 import { usePrefs, useViewState } from "@/lib/prefs";
 import { ErrorState, RestrictedState } from "@/components/common/ui";
 import { AppFrame, PlainMain } from "@/components/wiki/shell";
-import { SettingsSkeleton, useAccount } from "@/components/settings/sections";
+import { SettingsSkeleton } from "@/components/settings/sections";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -27,25 +27,15 @@ const NAV = [
   { section: "notifications", label: "Notificaciones", icon: Bell },
   { section: "connections", label: "Conexiones", icon: Link2 },
   { section: "security", label: "Seguridad", icon: Lock },
-  { section: "password", label: "Contraseña", icon: PasswordIcon },
+  { section: "password", label: "Contraseña", icon: KeyRound },
 ];
-
-function PasswordIcon({ className }: { className?: string }) {
-  return <i className={`fa-solid fa-key ${className ?? ""}`} aria-hidden="true" />;
-}
 
 function SettingsLayout() {
   const { t, me } = usePrefs();
   const state = useViewState();
-  return me ? <SignedSettings /> : <AppFrame><PlainMain>{state === "loading" ? <SettingsSkeleton /> : state === "error" ? <ErrorState /> : <RestrictedState text={t("Inicia sesión para gestionar los ajustes de tu cuenta.")} />}</PlainMain></AppFrame>;
-}
-function SignedSettings() {
-  const { t } = usePrefs();
-  const account = useAccount();
   return (
     <AppFrame>
       <PlainMain>
-        <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css" precedence="default" />
         <p className="tx-label">{t("Cuenta")}</p>
         <h1 className="mt-1.5 text-2xl font-semibold tracking-tight">{t("Ajustes de la cuenta")}</h1>
         <div className="mt-6 grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
@@ -59,7 +49,7 @@ function SignedSettings() {
             ))}
           </nav>
           <div className="min-w-0 space-y-4">
-            {account.isPending ? <SettingsSkeleton /> : account.isError ? <ErrorState /> : <Outlet />}
+            {state === "loading" ? <SettingsSkeleton /> : state === "error" ? <ErrorState /> : !me ? <RestrictedState text={t("Inicia sesión para gestionar los ajustes de tu cuenta.")} /> : <Outlet />}
           </div>
         </div>
       </PlainMain>

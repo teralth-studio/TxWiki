@@ -78,12 +78,11 @@ async function writeThemeSourceArchive(projectRoot = path.resolve(__dirname, '..
   const resolvedTarget = path.join(realOutputDirectory, ARCHIVE_NAME);
   const archive = new yazl.ZipFile();
   const files = await fs.promises.readdir(path.join(root, 'custom/templates/default/build/wiki-assets'));
-  const styles = files.filter(name => /^[A-Za-z0-9_.-]+\.css$/.test(name));
+  const styles = files.filter(name => /^[A-Za-z0-9_.-]+\.css$/.test(name)).sort();
   const sources = [
     ['scripts/default-theme/settings.json', 'settings.json'],
     ['scripts/default-theme/theme.css', 'theme.css'],
     ['public/index.html', 'source/public/index.html'],
-    ...styles.map(name => ['custom/templates/default/build/wiki-assets/' + name, 'source/public/styles.css']),
   ];
   try {
     for (const [source, archivePath] of sources) {
@@ -93,6 +92,8 @@ async function writeThemeSourceArchive(projectRoot = path.resolve(__dirname, '..
       }
       archive.addBuffer(content, archivePath, { mode: 0o600, compress: true });
     }
+    const stylesheet = await Promise.all(styles.map(name => readProjectFile(root, 'custom/templates/default/build/wiki-assets/' + name)));
+    archive.addBuffer(Buffer.from(stylesheet.map(content => content.toString('utf8')).join('\n')), 'source/public/styles.css', { mode: 0o600, compress: true });
     archive.addBuffer(Buffer.from(ARCHIVE_README, 'utf8'), 'README.txt', { mode: 0o600, compress: true });
     archive.end();
     const temporary = `${resolvedTarget}.partial-${crypto.randomUUID()}`;

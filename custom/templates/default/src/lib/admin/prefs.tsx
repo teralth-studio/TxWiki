@@ -1,0 +1,6 @@
+import {createContext,useContext,useEffect,useState,type ReactNode} from 'react';
+import {ADMIN_EN} from './translations';
+type AdminPrefs={ready:boolean;lang:'es'|'en';theme:'light'|'dark';setLang:(lang:'es'|'en')=>void;setTheme:(theme:'light'|'dark')=>void;t:(text:string)=>string};
+const Context=createContext<AdminPrefs|null>(null);
+export function AdminPrefsProvider({children}:{children:ReactNode}){const [ready,setReady]=useState(false);const [lang,setL]=useState<'es'|'en'>('es');const [theme,setT]=useState<'light'|'dark'>('light');useEffect(()=>{setL(localStorage.getItem('txwiki.admin.lang')==='en'?'en':'es');setT(document.documentElement.classList.contains('dark')?'dark':'light');setReady(true);},[]);function setLang(l:'es'|'en'){setL(l);localStorage.setItem('txwiki.admin.lang',l);}function setTheme(th:'light'|'dark'){setT(th);document.documentElement.classList.toggle('dark',th==='dark');localStorage.setItem('txwiki.theme',th);}return <Context.Provider value={{ready,lang,theme,setLang,setTheme,t:text=>lang==='es'?text:(ADMIN_EN[text]??text)}}>{children}</Context.Provider>}
+export function useAdmin(){const value=useContext(Context);if(!value)throw new Error('AdminPrefsProvider missing');return value;}

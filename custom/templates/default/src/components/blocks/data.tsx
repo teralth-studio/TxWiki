@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import katex from "katex";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useT } from "@/lib/prefs";
+import { useOptionalPrefs, useT } from "@/lib/prefs";
 import { CopyButton } from "@/components/common/ui";
 import { CodeBlock } from "./code";
 
@@ -10,10 +10,11 @@ const METHOD: Record<string, string> = {
   GET: "border-info/40 bg-info-soft text-info",
   POST: "border-success/40 bg-success-soft text-success",
   PUT: "border-warning/40 bg-warning-soft text-warning",
+  PATCH: "border-warning/40 bg-warning-soft text-warning",
   DELETE: "border-danger/40 bg-danger-soft text-danger",
 };
 export type EndpointDef = {
-  method: "GET" | "POST" | "PUT" | "DELETE";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   summary: string;
   params?: { name: string; in: "path" | "query" | "header"; type: string; required?: boolean; text: string }[];
@@ -86,38 +87,25 @@ export function OpenApiGroup({ title, source, endpoints }: { title: string; sour
   );
 }
 
-/* Diagrams: pre-rendered output with the loading and error states of the renderer. */
-export function Diagram({ engine, state = "ready", source }: { engine: "Mermaid" | "PlantUML"; state?: "ready" | "loading" | "error"; source: string }) {
-  const t = useT();
-  return (
-    <figure className="rounded-md border bg-card">
-      <div className="flex items-center justify-between border-b px-3.5 py-2"><span className="tx-label">{engine}</span><CopyButton text={source} label={t("Copiar código del diagrama")} className="size-6" /></div>
-      {state === "loading" ? (
-        <div role="status" aria-label={t("Cargando diagrama")} className="flex items-center justify-center gap-6 p-8"><span className="tx-skel h-12 w-28" /><span className="tx-skel h-1 w-10" /><span className="tx-skel h-12 w-28" /><span className="tx-skel h-1 w-10" /><span className="tx-skel h-12 w-28" /></div>
-      ) : state === "error" ? (
-        <div role="alert" className="space-y-2 p-4">
-          <p className="flex items-center gap-2 text-sm font-medium text-danger"><AlertTriangle className="size-4" aria-hidden />{t("No se pudo generar el diagrama. Se muestra el código fuente.")}</p>
-          <pre className="tx-scroll-x rounded bg-code p-3 font-mono text-xs">{source}</pre>
-        </div>
-      ) : (
-        <div className="tx-scroll-x p-5">
-          <svg viewBox="0 0 560 120" role="img" aria-label={t("Diagrama de flujo de publicación: borrador, revisión, publicada")} className="mx-auto block h-auto w-full max-w-xl min-w-[26rem]" fontFamily="var(--font-sans)" fontSize="14" textAnchor="middle">
-            {["Borrador", "Revisión", "Publicada"].map((l, i) => (
-              <g key={l}>
-                <rect x={10 + i * 200} y="36" width="140" height="48" rx={engine === "Mermaid" ? 6 : 24} fill="var(--card)" stroke={i === 2 ? "var(--primary)" : "var(--border-strong)"} strokeWidth="1.5" />
-                <text x={80 + i * 200} y="65" fill="var(--foreground)">{t(l)}</text>
-              </g>
-            ))}
-            {[0, 1].map((i) => (
-              <g key={i} stroke="var(--muted-foreground)" strokeWidth="1.5" fill="none"><path d={`M${150 + i * 200} 60 H${206 + i * 200}`} /><path d={`m${200 + i * 200} 54 6 6-6 6`} /></g>
-            ))}
-            <text x="180" y="50" fontSize="11" fill="var(--muted-foreground)">{t("enviar")}</text>
-            <text x="380" y="50" fontSize="11" fill="var(--muted-foreground)">{t("aprobar")}</text>
-          </svg>
-        </div>
-      )}
-    </figure>
-  );
+export function Diagram({engine,state,source}:{engine:"Mermaid"|"PlantUML";state?:"ready"|"loading"|"error";source:string}) {
+  const theme=useOptionalPrefs()?.theme;
+  const t=useT();
+  const [svg,setSvg]=useState("");
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    if(state==="error"||state==="loading")return;
+    let active=true;
+    setSvg("");setFailed(false);
+    void import("./diagram-render").then(({renderDiagram})=>renderDiagram(engine,source,theme==="dark"))
+      .then(result=>{if(active)setSvg(result);}).catch(()=>{if(active)setFailed(true);});
+    return ()=>{active=false;};
+  },[engine,source,theme,state]);
+  return <figure className="rounded-md border bg-card">
+    <div className="flex items-center justify-between border-b px-3.5 py-2"><span className="tx-label">{engine}</span><CopyButton text={source} label={t("Copiar código del diagrama")} className="size-6"/></div>
+    {failed||state==="error"?<div role="alert" className="space-y-2 p-4"><p className="flex gap-2 text-sm text-danger"><AlertTriangle className="size-4" aria-hidden/>{t("No se pudo generar el diagrama. Se muestra el código fuente.")}</p><pre className="tx-scroll-x rounded bg-code p-3 font-mono text-xs">{source}</pre></div>:
+    svg?<div className="tx-scroll-x p-5" role="img" aria-label={engine} dangerouslySetInnerHTML={{__html:svg}}/>:
+    <div className="tx-skel m-5 h-24" role="status" aria-label={t("Cargando diagrama")}/>}
+  </figure>;
 }
 
 export function MathInline({ tex }: { tex: string }) {
