@@ -1,1 +1,0 @@
-import{Vt as e}from"./dropdown-menu-BxShNZnR.js";import{m as t}from"./index-B9qXdsZS.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`404`});export{r as notFoundComponent};

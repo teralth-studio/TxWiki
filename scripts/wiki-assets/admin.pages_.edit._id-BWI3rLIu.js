@@ -1,1 +1,0 @@
-import{Vt as e}from"./dropdown-menu-BxShNZnR.js";import{t}from"./screens-CI3-oIHO.js";var n=e(),r=()=>(0,n.jsx)(t,{view:`page-edit`});export{r as component};

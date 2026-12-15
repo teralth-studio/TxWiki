@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
 import { LANGS, type Lang } from "@/lib/i18n";
+import { profileBannerUrl, profileImageTypes, useRasterPreview } from "@/lib/profile-images";
 import { SITE } from "@/data/site";
 import type { User, Visibility } from "@/data/users";
 import { CopyButton, EmptyState, PasswordDialog, PasswordField, Pill, RoleBadge, Spinner, TextField, UserAvatar } from "@/components/common/ui";
@@ -124,12 +125,13 @@ export function AccountSection() {
   const availableAt=account.data?.profile.usernameChangeAvailableAt || 0;
   const locked=availableAt>Date.now();
   const saver = useSaver();
-  const [photo, setPhoto] = useState<string | "none" | undefined>();
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const photo = useRasterPreview(upload, 2 * 1024 * 1024);
   const [f, setF] = useState({ username: me.username, name: me.name, lang });
   const [err, setErr] = useState<string | undefined>();
-  const dirty = upload !== undefined || zone !== (account.data?.profile.timeZone || "") || photo !== undefined || f.username !== me.username || f.name !== me.name || f.lang !== lang;
+  const dirty = upload !== undefined || zone !== (account.data?.profile.timeZone || "") || removePhoto || f.username !== me.username || f.name !== me.name || f.lang !== lang;
   useEffect(() => { setZone(account.data?.profile.timeZone || ""); }, [account.data]);
-  const reset = () => { setZone(account.data?.profile.timeZone || ""); setUpload(undefined); setPhoto(undefined); setF({ username: me.username, name: me.name, lang }); setErr(undefined); };
+  const reset = () => { setZone(account.data?.profile.timeZone || ""); setUpload(undefined); setRemovePhoto(false); setF({ username: me.username, name: me.name, lang }); setErr(undefined); };
 
   const [email, setEmail] = useState("");
   const [emailErr, setEmailErr] = useState<string | undefined>();
@@ -152,17 +154,17 @@ export function AccountSection() {
           setErr(undefined);
           saver.save(async () => {
             await saveAccount({body:{username:f.username,fullName:f.name,preferredLanguage:f.lang,timeZone:zone||null}});
-            if(photo==="none") await updateAvatar({method:"DELETE"});
+            if(removePhoto) await updateAvatar({method:"DELETE"});
             if(upload){const body=new FormData();body.set("avatar",upload);await updateAvatar({method:"POST",body});}
             await Promise.all([refreshSession(),account.refetch()]);
-          },()=>{setLang(f.lang);setPhoto(undefined);setUpload(undefined);});
+          },()=>{setLang(f.lang);setRemovePhoto(false);setUpload(undefined);});
         }} />}>
         <div className="flex flex-wrap items-center gap-4">
-          {photo && photo !== "none" ? <img src={photo} alt={t("Vista previa de la foto")} className="size-16 rounded-full object-cover" /> : <UserAvatar user={me} size={64} hidePhoto={photo === "none"} />}
+          {photo ? <img src={photo} alt={t("Vista previa de la foto")} className="size-16 rounded-full object-cover" /> : <UserAvatar user={me} size={64} hidePhoto={removePhoto} />}
           <div className="space-y-1.5">
             <div className="flex flex-wrap gap-2">
-              <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setUpload(file);setPhoto(previewableImageTypes.has(file.type)?URL.createObjectURL(file):undefined);} }} /></label></Button>
-              <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" onClick={() => {setUpload(undefined);setPhoto("none");}} disabled={photo === "none"}><Trash2 aria-hidden />{t("Quitar")}</Button>
+              <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept={profileImageTypes} className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setUpload(file);setRemovePhoto(false);} }} /></label></Button>
+              <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" onClick={() => {setUpload(undefined);setRemovePhoto(true);}} disabled={removePhoto}><Trash2 aria-hidden />{t("Quitar")}</Button>
             </div>
             <p className="text-xs text-muted-foreground">{t("JPG o PNG, mínimo 256 × 256 px.")}</p>
           </div>
@@ -209,7 +211,6 @@ export function AccountSection() {
 
 /* ---------- /settings/public ---------- */
 const VIS: [keyof Visibility, string][] = [["name", "Nombre"], ["email", "Correo electrónico"], ["avatar", "Avatar"], ["role", "Rol"], ["joined", "Fecha de registro"], ["lastActive", "Última actividad"], ["followers", "Seguidores"], ["activity", "Actividad"]];
-const previewableImageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 export function PublicSection() {
   const t = useT();
   const me = useMe();
@@ -222,13 +223,8 @@ export function PublicSection() {
   const [baseline,setBaseline]=useState(init);
   const [banner,setBanner]=useState<File|null>(null);
   const [bannerVersion,setBannerVersion]=useState(0);
-  const [preview,setPreview]=useState("");
-  useEffect(()=>{
-    if(!banner || !previewableImageTypes.has(banner.type)){setPreview("");return;}
-    const next=URL.createObjectURL(banner);
-    setPreview(next);
-    return ()=>URL.revokeObjectURL(next);
-  },[banner]);
+  const preview = useRasterPreview(banner, 5 * 1024 * 1024);
+  const cover = preview ?? profileBannerUrl(f.cover, bannerVersion);
   useEffect(()=>{
     const settings=profile.data?.settings;
     if (!settings) return;
@@ -269,10 +265,10 @@ export function PublicSection() {
 
         <div className="space-y-2">
           <p className="text-sm font-medium">{t("Portada")}</p>
-          {preview||f.cover ? <img src={preview||f.cover+"?v="+bannerVersion} alt={t("Vista previa de la portada")} className="h-28 w-full rounded-md object-cover sm:h-36"/>:
+          {cover ? <img src={cover} alt={t("Vista previa de la portada")} className="h-28 w-full rounded-md object-cover sm:h-36"/>:
             <div className="flex h-28 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground sm:h-36">{t("Sin portada")}</div>}
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Subir portada")}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setBanner(file);setDirty(true);} }} /></label></Button>
+            <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Subir portada")}<input type="file" accept={profileImageTypes} className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setBanner(file);setDirty(true);} }} /></label></Button>
             <Button type="button" size="sm" variant="ghost" className="text-danger hover:text-danger" disabled={!f.cover&&!banner} onClick={() => {setBanner(null);upd({ cover: undefined });}}><Trash2 aria-hidden />{t("Eliminar")}</Button>
           </div>
         </div>

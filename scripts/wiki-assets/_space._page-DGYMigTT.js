@@ -1,0 +1,1 @@
+import{Vt as e}from"./dropdown-menu-C8W8RFum.js";import{d as t}from"./index-DP5kpoZc.js";import{t as n}from"./live-page-BCIsalaH.js";var r=e();function i(){let{space:e,page:i}=t.useParams();return(0,r.jsx)(n,{first:e,slug:i})}export{i as component};

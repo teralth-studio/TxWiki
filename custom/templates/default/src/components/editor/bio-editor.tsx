@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Baseline, Bold, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MoreHorizontal, Redo2, Table2, Underline, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/prefs";
+import { biographyImageUrl, profileImageTypes, useRasterPreview } from "@/lib/profile-images";
+import { uploadBiographyImage } from "@wiki-client/endpoints";
 import { Spinner, TextField } from "@/components/common/ui";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,7 +13,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 
 const SWATCHES = ["--foreground", "--danger", "--warning", "--success", "--info", "--link"];
 const BG_SWATCHES = ["--syn-mark", "--danger-soft", "--success-soft", "--info-soft", "--tint", "--background"];
-const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const IMAGE_TYPES = new Set(profileImageTypes.split(","));
+const MAX_IMAGE_BYTES = 1024 * 1024;
 
 function TB({ label, onClick, pressed, disabled, children, className }: { label: string; onClick?: () => void; pressed?: boolean; disabled?: boolean | undefined; children: ReactNode; className?: string }) {
   return (
@@ -34,7 +37,8 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
   const [alt, setAlt] = useState("");
   const [fileErr, setFileErr] = useState<string | undefined>();
   const [uploading, setUploading] = useState(false);
-  const [img, setImg] = useState<string | undefined>();
+  const [imageFile, setImageFile] = useState<File>();
+  const img = useRasterPreview(imageFile, MAX_IMAGE_BYTES);
 
   useEffect(() => {
     if (ref.current && !loading) ref.current.innerHTML = DOMPurify.sanitize(initial);
@@ -73,7 +77,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
   const openDialog = (d: "link" | "image") => {
     saveSel();
     setFileErr(undefined);
-    setImg(undefined);
+    setImageFile(undefined);
     setAlt("");
     setUrl("https://");
     setDialog(d);
@@ -83,7 +87,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
     restoreSel();
     const editor = ref.current;
     const selection = document.getSelection();
-    if (!editor || !selection?.rangeCount || !editor.contains(selection.anchorNode)) return;
+    if (!editor || !selection?.rangeCount || !editor.contains(selection.anchorNode) || !editor.contains(selection.focusNode)) return;
     const image = document.createElement("img");
     image.src = src;
     image.alt = alternative;
@@ -100,14 +104,29 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
   const onFile = (file: File | undefined) => {
     if (!file) return;
     setFileErr(undefined);
-    setImg(undefined);
+    setImageFile(undefined);
+    if (!IMAGE_TYPES.has(file.type) || file.size === 0) return setFileErr("Elige una imagen JPEG, PNG o WebP.");
+    if (file.size > MAX_IMAGE_BYTES) return setFileErr("La imagen supera el límite de 1 MB. Elige un archivo más pequeño.");
+    setImageFile(file);
+  };
+  const uploadImage = async () => {
+    if (!imageFile || !img || uploading) return;
     setUploading(true);
-    window.setTimeout(() => {
+    setFileErr(undefined);
+    try {
+      const body = new FormData();
+      body.set("image", imageFile);
+      const result = await uploadBiographyImage<{ url?: string }>({body});
+      const src = biographyImageUrl(result.url);
+      if (!src) throw new Error(t("No se pudo cargar la imagen."));
+      setDialog(null);
+      setImageFile(undefined);
+      window.setTimeout(() => insertImage(src, alt), 50);
+    } catch (error) {
+      setFileErr(error instanceof Error ? error.message : "No se pudo cargar la imagen.");
+    } finally {
       setUploading(false);
-      if (!IMAGE_TYPES.has(file.type)) return setFileErr("El archivo no es una imagen compatible (PNG, JPG, WebP o GIF).");
-      if (file.size > 1024 * 1024) return setFileErr("La imagen supera el límite de 1 MB. Elige un archivo más pequeño.");
-      setImg(URL.createObjectURL(file));
-    }, 700);
+    }
   };
   const off = disabled || loading;
   const secondary = [
@@ -164,20 +183,20 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
           </form>
         </DialogContent>
       </Dialog>
-      <Dialog open={dialog === "image"} onOpenChange={(o) => !o && setDialog(null)}>
+      <Dialog open={dialog === "image"} onOpenChange={(o) => !o && !uploading && setDialog(null)}>
         <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>{t("Insertar imagen")}</DialogTitle><DialogDescription>{t("PNG, JPG, WebP o GIF de hasta 1 MB.")}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{t("Insertar imagen")}</DialogTitle><DialogDescription>{t("PNG, JPG o WebP de hasta 1 MB.")}</DialogDescription></DialogHeader>
           <div className="space-y-3">
             <label className={cn("flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground hover:border-border-strong", fileErr && "border-danger")}>
               {uploading ? <><Spinner />{t("Subiendo…")}</> : img ? <img src={img} alt="" className="max-h-28 rounded" /> : <><ImagePlus className="size-5" aria-hidden />{t("Elegir un archivo")}</>}
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
+              <input type="file" accept={profileImageTypes} disabled={uploading} className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
             </label>
             {fileErr ? <p role="alert" className="flex items-start gap-1.5 text-xs text-danger"><AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />{t(fileErr)}</p> : null}
             <TextField label={t("Texto alternativo")} value={alt} onChange={(e) => setAlt(e.target.value)} hint={t("Describe la imagen para quien no pueda verla.")} />
           </div>
           <DialogFooter className="mt-2 gap-2 sm:space-x-0">
-            <Button type="button" size="sm" variant="outline" onClick={() => setDialog(null)}>{t("Cancelar")}</Button>
-            <Button type="button" size="sm" disabled={!img} onClick={() => { const src = img; setDialog(null); window.setTimeout(() => { if (src) insertImage(src, alt); }, 50); }}>{t("Insertar")}</Button>
+            <Button type="button" size="sm" variant="outline" disabled={uploading} onClick={() => setDialog(null)}>{t("Cancelar")}</Button>
+            <Button type="button" size="sm" disabled={!img || uploading} onClick={() => void uploadImage()}>{t("Insertar")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

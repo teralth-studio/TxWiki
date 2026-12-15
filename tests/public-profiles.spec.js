@@ -6,13 +6,17 @@ const flags=['show_name','show_email','show_avatar','show_role','show_joined','s
 const preferences=(extra={})=>({is_public:true,biography:'<h2>About this author</h2><p>Clear <strong>documentation</strong> for everyone.</p>',...Object.fromEntries(flags.map(key=>[key,false])),feed_policy:'everyone',show_followers:true,...extra});
 async function request(page,url,method='GET',body){return page.evaluate(async({url,method,body})=>{const me=await(await fetch('/api/auth/me')).json();const res=await fetch(url,{method,headers:{'content-type':'application/json','x-csrf-token':me.csrfToken},body:body===undefined?undefined:JSON.stringify(body)});return{status:res.status,data:await res.json()};},{url,method,body});}
 async function login(page,id=1){await request(page,'/fixture/session/'+id,'POST');}
-test.beforeEach(async({page})=>{fixture=await startPublicProfileServer();await page.addInitScript(()=>{document.cookie='teralth_cookie_consent=accepted; path=/';localStorage.setItem('wiki-theme','dark');});await page.goto(fixture.origin+'/login');await expect(page.getByRole('button',{name:'Sign in with a passkey'})).toBeVisible();await login(page);await request(page,'/api/profile/public','GET');await request(page,'/api/profile/public','PUT',preferences());});
+test.beforeEach(async({page})=>{fixture=await startPublicProfileServer();await page.addInitScript(()=>{document.cookie='teralth_cookie_consent=accepted; path=/';localStorage.setItem('wiki-theme','dark');localStorage.setItem('txwiki.lang','en');});await page.goto(fixture.origin+'/login');await expect(page.getByRole('button',{name:'Sign in with a passkey'})).toBeVisible();await login(page);await request(page,'/api/profile/public','GET');await request(page,'/api/profile/public','PUT',preferences());});
 test.afterEach(async()=>{await fixture.close();});
 
 const main = page => page.getByRole('main');
 const save = page => page.getByRole('button', { name: 'Save', exact: true });
 const toggleTheme = page => page.getByRole('button', { name: /Switch to .* theme/ });
 const publicUrl = '/profile/1';
+async function expectImageWidth(locator, width) {
+  await expect(locator).toBeVisible();
+  await expect.poll(() => locator.evaluate(image => image.naturalWidth, undefined, { timeout: 1000 })).toBe(width);
+}
 
 test('profile email preferences can be saved and reloaded independently', async ({ page }) => {
   await page.goto(fixture.origin + '/settings/notifications');
@@ -75,6 +79,7 @@ test('profile settings persist formatted biography, banner and visibility', asyn
   await page.getByRole('switch', { name: 'Email', exact: true }).click();
   const bytes = await require('sharp')({ create: { width: 60, height: 30, channels: 3, background: '#777777' } }).png().toBuffer();
   await page.locator('input[type=file]').first().setInputFiles({ name: 'banner.png', mimeType: 'image/png', buffer: bytes });
+  await expectImageWidth(page.getByRole('img', { name: 'Cover preview' }), 60);
   await save(page).click();
   await expect(save(page)).toBeDisabled();
   await page.reload();
@@ -91,6 +96,48 @@ test('profile settings persist formatted biography, banner and visibility', asyn
   await page.goto(fixture.origin + publicUrl);
   await expect(page.getByRole('heading', { name: 'Profile unavailable' })).toBeVisible();
   expect((await page.request.get(fixture.origin + '/api/users/1/banner')).status()).toBe(404);
+});
+
+test('biography images are uploaded and use a persistent profile image URL', async ({ page }) => {
+  await page.goto(fixture.origin + '/settings/public');
+  const biography = page.getByRole('textbox', { name: 'Biography', exact: true });
+  await biography.click();
+  await biography.press('End');
+  const insertImage = page.getByRole('button', { name: 'Insert image', exact: true });
+  if (await insertImage.isVisible()) await insertImage.click();
+  else {
+    await page.getByRole('button', { name: 'More options', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Insert image', exact: true }).click();
+  }
+  const dialog = page.getByRole('dialog', { name: 'Insert image' });
+  const file = dialog.locator('input[type=file]');
+  const submit = dialog.getByRole('button', { name: 'Insert', exact: true });
+  await file.setInputFiles({ name: 'vector.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') });
+  await expect(submit).toBeDisabled();
+  await expect(dialog.getByRole('alert')).toHaveText('Choose a JPEG, PNG or WebP image.');
+  const bytes = await require('sharp')({ create: { width: 40, height: 20, channels: 3, background: '#a0b0c0' } }).png().toBuffer();
+  await file.setInputFiles({ name: 'bio.png', mimeType: 'image/png', buffer: bytes });
+  await expectImageWidth(dialog.locator('img'), 40);
+  await dialog.getByRole('textbox', { name: 'Alternative text' }).fill('Design & documentation');
+  await submit.click();
+  const image = biography.getByRole('img', { name: 'Design & documentation' });
+  await expect(image).toHaveAttribute('src', /^\/api\/users\/1\/images\/[a-f0-9]{32}$/);
+  await save(page).click();
+  await expect(save(page)).toBeDisabled();
+  await page.reload();
+  await expectImageWidth(image, 40);
+});
+
+test('an avatar preview renders a selected raster image before saving', async ({ page }) => {
+  await page.goto(fixture.origin + '/settings/settings');
+  await expect(main(page).getByRole('textbox', { name: 'Username', exact: true })).toHaveValue(fixture.usernames[1]);
+  const file = main(page).locator('input[type=file]');
+  const bytes = await require('sharp')({ create: { width: 32, height: 32, channels: 3, background: '#777777' } }).png().toBuffer();
+  await file.setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: bytes });
+  const preview = page.getByRole('img', { name: 'Photo preview' });
+  await expectImageWidth(preview, 32);
+  await main(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(preview).toHaveCount(0);
 });
 
 test('posts and replies use actual backend permissions and text rendering', async ({ page }) => {

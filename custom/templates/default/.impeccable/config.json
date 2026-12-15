@@ -1,0 +1,18 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/blocks/basic.tsx",
+          "src/components/blocks/editor-blocks.tsx"
+        ],
+        "createdAt": "2026-12-15T04:43:01.687Z",
+        "reason": "Usuario confirmó conservar el diseño de disenio_admin. Ambos componentes de página incrustada usan el borde de 2 px del diseño aprobado."
+      }
+    ]
+  }
+}
