@@ -1,29 +1,27 @@
-const test = require('node:test'),
-  fs = require('node:fs'),
-  vm = require('node:vm');
-test('native Help keyboard reference has a local fallback for the wiki dictionary', () => {
-  require('node:assert/strict').match(
-    fs.readFileSync(require("../../scripts/project-layout").publicFile("vendor/tinymce/8.11.0/plugins/help/js/i18n/keynav/wiki.js"), 'utf8'),
-    /tinymce\.html-i18n\.help-keynav\.wiki/,
-  );
-});
-for (const file of [
-  ...fs
-    .readdirSync(require("../../scripts/project-layout").publicFile("wiki-editor/plugins"))
-    .filter((file) => file.endsWith('.js'))
-    .map((file) => 'public/wiki-editor/plugins/' + file),
-  'public/wiki-blocks-extra.js',
-  'public/wiki-editor.js',
-])
-  test(
-    'editor module parses: ' + file,
-    () => new vm.Script(fs.readFileSync(require('../../scripts/project-layout').publicFile(file.slice(7)), 'utf8'), { filename: file }),
-  );
-test('every configured editor plugin is registered by the shipped bundle', () => {
-  const assert = require('node:assert/strict'),
-    context = { window: {} };
-  vm.runInNewContext(fs.readFileSync(require("../../scripts/project-layout").publicFile("wiki-editor-config.js"), 'utf8'), context);
-  vm.runInNewContext(fs.readFileSync(require("../../scripts/project-layout").publicFile("vendor/wiki/plugins.min.js"), 'utf8'), context);
-  for (const name of context.window.TxWikiEditorConfig.customPlugins)
-    assert.equal(typeof context.window.TxWikiEditorPlugins[name], 'function', name);
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const { test } = require('node:test');
+
+const root = path.join(__dirname, '..', '..');
+const editorFiles = [
+  'custom/templates/default/src/components/editor/bio-editor.tsx',
+  'custom/templates/default/src/components/blocks/article-content.tsx',
+  'custom/panel_templates/default/components/editor.tsx',
+];
+
+for (const relative of editorFiles) {
+  test('current editor source parses: ' + relative, () => {
+    const file = path.join(root, relative);
+    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    assert.deepEqual(source.parseDiagnostics.map(diagnostic => diagnostic.messageText), []);
+  });
+}
+
+test('built editor entry uses fingerprinted public assets', () => {
+  const { publicFile } = require('../../scripts/project-layout');
+  const html = fs.readFileSync(publicFile('index.html'), 'utf8');
+  assert.match(html, /src="\/wiki-assets\/index-[\w-]+\.js"/);
+  assert.doesNotMatch(html, /legacy-app\.js|wiki-editor\.js|wiki-blocks-extra\.js/);
 });

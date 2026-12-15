@@ -595,6 +595,7 @@ export const EN: Record<string, string> = {
   "Vincular": "Link",
   "Visitante: botón de inicio de sesión. Usuario: Ajustes, Ver perfil y Cerrar sesión. Administrador: añade Administración.": "Visitor: sign-in button. User: Settings, View profile and Sign out. Administrator: adds Administration.",
   "Vista previa de la foto": "Photo preview",
+  "Vista previa de la imagen": "Image preview",
   "Vista previa de la portada": "Cover preview",
   "Vista previa en vivo": "Live preview",
   "Vista previa privada": "Private preview",
@@ -850,7 +851,8 @@ export const DE: Record<string, string> = {
   "Seguidos": "Folgt",
   "Seguir": "Folgen",
   "Editar perfil": "Profil bearbeiten",
-  "Ingresa tu contraseña actual": "Geben Sie Ihr aktuelles Passwort ein"
+  "Ingresa tu contraseña actual": "Geben Sie Ihr aktuelles Passwort ein",
+  "Vista previa de la imagen": "Bildvorschau"
 };
 
 export const FR: Record<string, string> = {
@@ -922,7 +924,8 @@ export const FR: Record<string, string> = {
   "Seguidos": "Abonnements",
   "Seguir": "Suivre",
   "Editar perfil": "Modifier le profil",
-  "Ingresa tu contraseña actual": "Saisissez votre mot de passe actuel"
+  "Ingresa tu contraseña actual": "Saisissez votre mot de passe actuel",
+  "Vista previa de la imagen": "Aperçu de l’image"
 };
 
 export const PT: Record<string, string> = {
@@ -994,6 +997,7 @@ export const PT: Record<string, string> = {
   "Seguidos": "Seguindo",
   "Seguir": "Seguir",
   "Editar perfil": "Editar perfil",
-  "Ingresa tu contraseña actual": "Digite sua senha atual"
+  "Ingresa tu contraseña actual": "Digite sua senha atual",
+  "Vista previa de la imagen": "Prévia da imagem"
 };
 

@@ -3,26 +3,34 @@ import { useEffect, useState } from "react";
 export const profileImageTypes = "image/png,image/jpeg,image/webp";
 const rasterTypes = new Set(profileImageTypes.split(","));
 
-export function useRasterPreview(file: File | null | undefined, maxBytes: number) {
-  const [preview, setPreview] = useState<{ file: File; src: string }>();
+export type RasterPreview = { status: "ready"; bitmap: ImageBitmap } | { status: "error" };
+
+export function useRasterPreview(file: File | null | undefined, maxBytes: number, onError?: () => void) {
+  const [preview, setPreview] = useState<{ file: File; result: RasterPreview }>();
   useEffect(() => {
     setPreview(undefined);
     if (!file || !rasterTypes.has(file.type) || file.size === 0 || file.size > maxBytes) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") return;
-      const separator = reader.result.indexOf(",");
-      if (separator < 0) return;
-      const bytes = encodeURIComponent(reader.result.slice(separator + 1));
-      setPreview({ file, src: `data:${file.type};base64,${bytes}` });
-    };
-    reader.readAsDataURL(file);
+    let active = true;
+    let bitmap: ImageBitmap | undefined;
+    void createImageBitmap(file).then(decoded => {
+      if (!active) {
+        decoded.close();
+        return;
+      }
+      bitmap = decoded;
+      setPreview({ file, result: { status: "ready", bitmap: decoded } });
+    }, () => {
+      if (active) {
+        setPreview({ file, result: { status: "error" } });
+        onError?.();
+      }
+    });
     return () => {
-      reader.onload = null;
-      if (reader.readyState === FileReader.LOADING) reader.abort();
+      active = false;
+      bitmap?.close();
     };
-  }, [file, maxBytes]);
-  return preview && preview.file === file ? preview.src : undefined;
+  }, [file, maxBytes, onError]);
+  return preview && preview.file === file ? preview.result : undefined;
 }
 
 export function profileBannerUrl(value: string | undefined, version: number) {

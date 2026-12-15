@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
 import { LANGS, type Lang } from "@/lib/i18n";
 import { profileBannerUrl, profileImageTypes, useRasterPreview } from "@/lib/profile-images";
+import { RasterPreviewCanvas } from "@/components/common/raster-preview-canvas";
 import { SITE } from "@/data/site";
 import type { User, Visibility } from "@/data/users";
 import { CopyButton, EmptyState, PasswordDialog, PasswordField, Pill, RoleBadge, Spinner, TextField, UserAvatar } from "@/components/common/ui";
@@ -160,7 +161,7 @@ export function AccountSection() {
           },()=>{setLang(f.lang);setRemovePhoto(false);setUpload(undefined);});
         }} />}>
         <div className="flex flex-wrap items-center gap-4">
-          {photo ? <img src={photo} alt={t("Vista previa de la foto")} className="size-16 rounded-full object-cover" /> : <UserAvatar user={me} size={64} hidePhoto={removePhoto} />}
+          {photo && "bitmap" in photo ? <RasterPreviewCanvas bitmap={photo.bitmap} alt={t("Vista previa de la foto")} className="size-16 rounded-full object-cover" /> : <UserAvatar user={me} size={64} hidePhoto={removePhoto} />}
           <div className="space-y-1.5">
             <div className="flex flex-wrap gap-2">
               <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Elegir foto")}<input type="file" accept={profileImageTypes} className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setUpload(file);setRemovePhoto(false);} }} /></label></Button>
@@ -224,7 +225,7 @@ export function PublicSection() {
   const [banner,setBanner]=useState<File|null>(null);
   const [bannerVersion,setBannerVersion]=useState(0);
   const preview = useRasterPreview(banner, 5 * 1024 * 1024);
-  const cover = preview ?? profileBannerUrl(f.cover, bannerVersion);
+  const cover = preview?.status === "ready" ? undefined : profileBannerUrl(f.cover, bannerVersion);
   useEffect(()=>{
     const settings=profile.data?.settings;
     if (!settings) return;
@@ -265,7 +266,7 @@ export function PublicSection() {
 
         <div className="space-y-2">
           <p className="text-sm font-medium">{t("Portada")}</p>
-          {cover ? <img src={cover} alt={t("Vista previa de la portada")} className="h-28 w-full rounded-md object-cover sm:h-36"/>:
+          {preview && "bitmap" in preview ? <RasterPreviewCanvas bitmap={preview.bitmap} alt={t("Vista previa de la portada")} className="h-28 w-full rounded-md object-cover sm:h-36"/> : cover ? <img src={cover} alt={t("Vista previa de la portada")} className="h-28 w-full rounded-md object-cover sm:h-36"/>:
             <div className="flex h-28 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground sm:h-36">{t("Sin portada")}</div>}
           <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant="outline"><label className="cursor-pointer"><ImagePlus aria-hidden />{t("Subir portada")}<input type="file" accept={profileImageTypes} className="sr-only" onChange={(e) => { const file = e.target.files?.[0]; if(file){setBanner(file);setDirty(true);} }} /></label></Button>

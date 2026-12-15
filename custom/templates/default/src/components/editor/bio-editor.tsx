@@ -1,8 +1,9 @@
 import DOMPurify from "dompurify";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Baseline, Bold, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered, MoreHorizontal, Redo2, Table2, Underline, Undo2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/prefs";
+import { RasterPreviewCanvas } from "@/components/common/raster-preview-canvas";
 import { biographyImageUrl, profileImageTypes, useRasterPreview } from "@/lib/profile-images";
 import { uploadBiographyImage } from "@wiki-client/endpoints";
 import { Spinner, TextField } from "@/components/common/ui";
@@ -38,7 +39,8 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
   const [fileErr, setFileErr] = useState<string | undefined>();
   const [uploading, setUploading] = useState(false);
   const [imageFile, setImageFile] = useState<File>();
-  const img = useRasterPreview(imageFile, MAX_IMAGE_BYTES);
+  const previewError = useCallback(() => setFileErr("No se pudo leer la imagen. Elige otro archivo."), []);
+  const img = useRasterPreview(imageFile, MAX_IMAGE_BYTES, previewError);
 
   useEffect(() => {
     if (ref.current && !loading) ref.current.innerHTML = DOMPurify.sanitize(initial);
@@ -110,7 +112,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
     setImageFile(file);
   };
   const uploadImage = async () => {
-    if (!imageFile || !img || uploading) return;
+    if (!imageFile || img?.status === "error" || uploading) return;
     setUploading(true);
     setFileErr(undefined);
     try {
@@ -188,7 +190,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
           <DialogHeader><DialogTitle>{t("Insertar imagen")}</DialogTitle><DialogDescription>{t("PNG, JPG o WebP de hasta 1 MB.")}</DialogDescription></DialogHeader>
           <div className="space-y-3">
             <label className={cn("flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground hover:border-border-strong", fileErr && "border-danger")}>
-              {uploading ? <><Spinner />{t("Subiendo…")}</> : img ? <img src={img} alt="" className="max-h-28 rounded" /> : <><ImagePlus className="size-5" aria-hidden />{t("Elegir un archivo")}</>}
+              {uploading ? <><Spinner />{t("Subiendo…")}</> : img && "bitmap" in img ? <RasterPreviewCanvas bitmap={img.bitmap} alt={t("Vista previa de la imagen")} className="max-h-28 rounded" /> : <><ImagePlus className="size-5" aria-hidden />{t("Elegir un archivo")}</>}
               <input type="file" accept={profileImageTypes} disabled={uploading} className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
             </label>
             {fileErr ? <p role="alert" className="flex items-start gap-1.5 text-xs text-danger"><AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />{t(fileErr)}</p> : null}
@@ -196,7 +198,7 @@ export function BioEditor({ initial, onChange, disabled, loading }: { initial: s
           </div>
           <DialogFooter className="mt-2 gap-2 sm:space-x-0">
             <Button type="button" size="sm" variant="outline" disabled={uploading} onClick={() => setDialog(null)}>{t("Cancelar")}</Button>
-            <Button type="button" size="sm" disabled={!img || uploading} onClick={() => void uploadImage()}>{t("Insertar")}</Button>
+            <Button type="button" size="sm" disabled={!imageFile || img?.status === "error" || uploading} onClick={() => void uploadImage()}>{t("Insertar")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

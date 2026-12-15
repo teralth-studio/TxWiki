@@ -2,55 +2,39 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
+const ts = require('typescript');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..', '..');
-const appSource = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('legacy-app.js')), 'utf8');
+const source = path.join(root, 'custom/templates/default/src');
 
-function runApplicationHelper(startText, endText, name, state) {
-  const start = appSource.indexOf(startText);
-  const end = appSource.indexOf(endText, start);
-  assert.ok(start >= 0 && end > start, `Could not find ${name} in public/app.js`);
-  const context = { state };
-  vm.runInNewContext(`${appSource.slice(start, end)}\nglobalThis.result = ${name};`, context);
-  return { context, helper: context.result };
+function loadModule(file, dependencies = {}) {
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  vm.runInNewContext(code, {
+    module,
+    exports: module.exports,
+    require: name => {
+      if (!Object.hasOwn(dependencies, name)) throw new Error('Unexpected dependency: ' + name);
+      return dependencies[name];
+    },
+  }, { filename: file });
+  return module.exports;
 }
 
-test('inline UI copy uses English when the selected language has no translation', () => {
-  const { context, helper: translate } = runApplicationHelper(
-    'const t = (es, en) => {',
-    '\nfunction hasCookieConsent()',
-    't',
-    { lang: 'fr', translations: {} },
-  );
-  assert.equal(translate('Texto en español', 'English fallback'), 'English fallback');
-
-  context.state.translations['English fallback'] = 'Traduction française';
-  assert.equal(translate('Texto en español', 'English fallback'), 'Traduction française');
+test('React translations fall back to English, then the Spanish source string', () => {
+  const dictionary = loadModule(path.join(source, 'lib/i18n-dict.ts'));
+  const { translate } = loadModule(path.join(source, 'lib/i18n.ts'), { './i18n-dict': dictionary });
+  assert.equal(translate('fr', 'Llaves de acceso'), 'Passkeys');
+  assert.equal(translate('de', 'Cerrar sesión'), 'Abmelden');
+  assert.equal(translate('en', 'Texto sin traducir'), 'Texto sin traducir');
+  assert.equal(translate('en', 'Sitio cargado en {n}s', { n: '0.18' }), 'Site loaded in 0.18s');
 });
 
-test('untranslated API errors use English instead of Spanish for other locales', () => {
-  const { context, helper: localizedMessage } = runApplicationHelper(
-    'function localizedMessage(message) {',
-    '\nfunction showCouldNotStart(',
-    'localizedMessage',
-    { lang: 'de', translations: {} },
-  );
-  assert.equal(
-    localizedMessage('No encontramos esa página.'),
-    'We could not find that page.',
-  );
-  assert.equal(
-    localizedMessage('Un error nuevo sin traducción en languages.'),
-    'The request could not be completed. Check the information and try again.',
-  );
-
-  context.state.translations['We could not find that page.'] = 'Seite nicht gefunden.';
-  assert.equal(localizedMessage('No encontramos esa página.'), 'Seite nicht gefunden.');
-});
-
-test('public HTML shell uses English for static fallback copy', () => {
-  const html = fs.readFileSync(require("../../scripts/project-layout").publicFile(path.join('index.html')), 'utf8');
+test('public HTML shell contains no Spanish UI copy that bypasses React translations', () => {
+  const html = fs.readFileSync(require('../../scripts/project-layout').publicFile('index.html'), 'utf8');
   for (const phrase of [
     'Cerrar menú',
     'Documentación',
@@ -61,7 +45,4 @@ test('public HTML shell uses English for static fallback copy', () => {
     '¿Te resultó útil esta página?',
   ]) assert.ok(!html.includes(phrase), `Public HTML still has the Spanish fallback: ${phrase}`);
   assert.match(html, /Loading/);
-  const dictionary = fs.readFileSync(path.join(root, 'custom/templates/default/src/lib/i18n-dict.ts'), 'utf8');
-  assert.match(dictionary, /"Buscar…": "Search…"/);
-  assert.match(dictionary, /Was this page helpful/);
 });
