@@ -34,15 +34,24 @@ for(const theme of ['light','dark'])for(const width of [390,1440])test(`complete
   await page.route('https://www.youtube-nocookie.com/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Local video fixture</title><body style="background:#18181b;color:white">Video preview</body>'}));
   await page.route('**/api/page-embed/1**',route=>route.fulfill({json:{page:{id:1,slug:'home',title:'Home',excerpt:'Live page excerpt.',image:'/test-image.svg'}}}));
   await wiki.edit();await wiki.set(blocks);const frame=await wiki.preview();
+  const project = test.info().project.name;
+  const linuxWebKitDesktop = process.platform === 'linux' && project === 'webkit' && width === 1440;
   const screenshotHeight=width===390?4010:4860;
-  await frame.evaluate((element:HTMLElement,{height,narrow})=>{const width=narrow?330:element.getBoundingClientRect().width;document.body.append(element);for(const other of [...document.body.children])if(other!==element&&(other as HTMLElement).style)(other as HTMLElement).style.display='none';document.body.style.overflow='visible';document.body.style.height='auto';document.documentElement.style.overflow='visible';element.style.cssText=`display:block;position:absolute;left:0;top:0;width:${width}px;max-height:none;height:${height}px!important;overflow:visible;`;},{height:screenshotHeight,narrow:width===390});
+  const screenshotWidth = width === 390 ? 330 : linuxWebKitDesktop ? 926 : undefined;
+  if (linuxWebKitDesktop) {
+    const diagram = frame.getByRole('img', { name: 'Mermaid', exact: true }).locator('svg');
+    await expect(diagram).toBeVisible();
+    await expect(diagram).toContainText('Finish');
+    await page.evaluate(() => document.fonts.ready);
+  }
+  await frame.evaluate((element:HTMLElement,{height,fixedWidth})=>{const width=fixedWidth??element.getBoundingClientRect().width;document.body.append(element);for(const other of [...document.body.children])if(other!==element&&(other as HTMLElement).style)(other as HTMLElement).style.display='none';document.body.style.overflow='visible';document.body.style.height='auto';document.documentElement.style.overflow='visible';element.style.cssText=`display:block;position:absolute;left:0;top:0;width:${width}px;max-height:none;height:${height}px!important;overflow:visible;`;},{height:screenshotHeight,fixedWidth:screenshotWidth});
   await expect(frame.locator('.katex')).toBeVisible();await expect(frame.getByRole('img',{name:'Mermaid',exact:true}).locator('svg')).toContainText('Start');await expect(frame.locator('.wiki-page-embed')).toContainText('Live page excerpt.');
   const tab=frame.getByRole('tab',{name:'Windows',selected:true});await expect(tab).toBeVisible();await expect(tab).not.toHaveCSS('background-color','rgba(0, 0, 0, 0)');
   const video=await frame.locator('iframe').boundingBox();expect(Math.abs(video!.width/video!.height-16/9)).toBeLessThan(.05);
   await frame.locator('iframe').evaluate((element:HTMLIFrameElement)=>element.loading='eager');await expect(frame.frameLocator('iframe').getByText('Video preview')).toBeVisible();
   await frame.locator('img').evaluateAll(images=>images.forEach((image:HTMLImageElement)=>image.loading='eager'));
   await expect.poll(()=>frame.locator('img').evaluateAll(images=>images.every((image:HTMLImageElement)=>image.complete&&image.naturalWidth>0))).toBe(true);await page.evaluate(()=>document.fonts.ready);
-  // The pinned Linux Chromium runner has a distinct mobile rendering baseline.
-  const platformSuffix=width===390&&test.info().project.name==='chromium'&&process.platform==='linux'?'-linux':'';
+  const linuxChromiumMobile = process.platform === 'linux' && project === 'chromium' && width === 390;
+  const platformSuffix = linuxChromiumMobile || linuxWebKitDesktop ? '-linux' : '';
   await expect(frame).toHaveScreenshot(`all-blocks-${theme}-${width}${platformSuffix}.png`,{animations:'disabled',maxDiffPixelRatio:.01});
 });
