@@ -36,10 +36,11 @@ for(const theme of ['light','dark'])for(const width of [390,1440])test(`complete
   await wiki.edit();await wiki.set(blocks);const frame=await wiki.preview();
   const project = test.info().project.name;
   const linuxWebKitDesktop = process.platform === 'linux' && project === 'webkit' && width === 1440;
+  const linuxWebKitMobileLight = process.platform === 'linux' && project === 'webkit' && width === 390 && theme === 'light';
   const linuxFirefoxLight = process.platform === 'linux' && project === 'firefox' && theme === 'light';
   const screenshotHeight=width===390?4010:4860;
   const screenshotWidth = width === 390 ? 330 : linuxWebKitDesktop ? 926 : undefined;
-  if (linuxWebKitDesktop || linuxFirefoxLight) {
+  if (linuxWebKitDesktop || linuxFirefoxLight || linuxWebKitMobileLight) {
     const diagram = frame.getByRole('img', { name: 'Mermaid', exact: true }).locator('svg');
     await expect(diagram).toBeVisible();
     await expect(diagram).toContainText('Finish');
