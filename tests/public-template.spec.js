@@ -46,10 +46,10 @@ test('the new wiki reads real response shapes and submits search and reactions',
   await page.goto(origin);
   await expect(page.getByRole('heading', { name: 'Project guide' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Installation' })).toBeVisible();
-  await page.getByRole('button', { name: 'It was helpful', exact: false }).or(page.getByRole('button', { name: 'It was useful', exact: false })).or(page.getByRole('group').getByRole('button').first()).first().click();
+  await page.getByRole('button', { name: /^This was helpful:/ }).click();
   await expect.poll(() => picked).toEqual(['happy']);
   const feedback = page.getByRole('region', { name: 'Was this page helpful?' });
-  await expect(page.locator('.Toastify__toast--success')).toContainText("Thanks, we've recorded your feedback.");
+  await expect(page.getByRole('region', {name:/Notifications/}).getByText("Thanks, we've recorded your feedback.", {exact:true})).toBeVisible();
   await expect(feedback.getByText("Thanks, we've recorded your feedback.")).toHaveCount(0);
   await page.keyboard.press('Control+k');
   const search = page.getByRole('dialog').getByRole('combobox');
@@ -77,7 +77,7 @@ test('uses an installed external theme from the server and keeps the built-in de
   let active = 'default';
   await page.route('**/api/config', route => route.fulfill({ json: {
     site: { name: 'Project docs' }, spaces: [{ slug: 'main', name: 'Docs' }], languages: ['en'],
-    theme: { slug: active, version: '2', values: { 'primary-color': '#123456' } },
+    theme: { slug: active, version: '2', stylesheet: `/theme-assets/${active}/theme.css`, values: { 'primary-color': '#123456' } },
   } }));
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }));
   await page.route('**/api/pages', route => route.fulfill({ json: { pages: [], categories: [] } }));
@@ -89,7 +89,7 @@ test('uses an installed external theme from the server and keeps the built-in de
   await expect(page.locator('link[href^="/theme-assets/"]')).toHaveCount(0);
   active = 'operator';
   await page.reload();
-  await expect(page.locator('link[href="/theme-assets/operator/theme.css?v=2"]')).toHaveCount(1);
+  await expect(page.locator('link[href="/theme-assets/operator/theme.css"]')).toHaveCount(1);
   await expect.poll(() => page.locator('body').evaluate(body =>
     getComputedStyle(body).getPropertyValue('--external-theme-color').trim()
   )).toBe('#123456');

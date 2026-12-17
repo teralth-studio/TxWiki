@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import type { Editor } from "tinymce";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearch } from "@tanstack/react-router";
@@ -17,17 +17,24 @@ import { isContentField } from "./classic-editor-fields";
 import { blockSpecs, classicMenus, registerClassicMenus, tinySpanish } from "./classic-editor-menu";
 import { isRichText, readEditorDocument } from "./editor-document";
 import { loadEditor } from "./tiny-content";
+import { OpenApiImport } from "./openapi-import";
 import { Button, ConfirmDialog, Notice, download } from "./ui";
 import "tinymce/skins/ui/oxide/skin.min.css";
 
 const menuBar = "file edit view insert format tools table help";
+const archiveResourcePrefix = "/uploads/txwiki-import-resource/";
+type ArchiveImport = {
+  pages: { id: string; path: string; title: string; html: string; resources: string[] }[];
+  files: Record<string, { name: string; mime: string; bytes: string }>;
+};
 
 async function loadClassicRuntime() {
   const tiny = await loadEditor();
   await Promise.all([
     import("tinymce/plugins/advlist"), import("tinymce/plugins/charmap"), import("tinymce/plugins/fullscreen"),
     import("tinymce/plugins/link"), import("tinymce/plugins/searchreplace"), import("tinymce/plugins/table"),
-    import("tinymce/plugins/wordcount"),
+    import("tinymce/plugins/wordcount"), import("tinymce/plugins/emoticons"),
+    import("tinymce/plugins/emoticons/js/emojis.js"),
   ]);
   return tiny;
 }
@@ -61,6 +68,7 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
   const id = useId();
   const host = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
+  const previewDialog = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   const bookmark = useRef<ReturnType<Editor["selection"]["getBookmark"]> | null>(null);
   const pending = useRef(0);
@@ -74,6 +82,8 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
   const [component, setComponent] = useState<ComponentDialog | null>(null);
   const [remove, setRemove] = useState<ComponentDialog | null>(null);
   const [importer, setImporter] = useState<BlockSpec | null>(null);
+  const [archive, setArchive] = useState<ArchiveImport | null>(null);
+  const [archiveSelection, setArchiveSelection] = useState("all");
   const [preview, setPreview] = useState<EditorBlock[] | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [tool, setTool] = useState<{ name: string; result: string } | null>(null);
@@ -89,10 +99,10 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
   const conf = configuration.data;
 
   function allowed(spec: BlockSpec) {
-    if (spec.name.startsWith("Nota interna")) return Boolean(conf?.capabilities.internalNotes);
-    if (spec.name === "Importar sitio web") return Boolean(conf?.capabilities.sourceCode && conf.websiteImportConfigured);
-    if (["Código fuente", "Importar HTML", "Importar ZIP"].includes(spec.name)) return Boolean(conf?.capabilities.sourceCode);
-    if (spec.family === "Integraciones e incrustaciones") return Boolean(conf?.capabilities.iframe);
+    if (spec.name.startsWith("Nota interna")) return Boolean(conf?.capabilities?.internalNotes);
+    if (spec.name === "Importar sitio web") return Boolean(conf?.capabilities?.sourceCode && conf.websiteImportConfigured);
+    if (["Código fuente", "Importar HTML", "Importar ZIP"].includes(spec.name)) return Boolean(conf?.capabilities?.sourceCode);
+    if (spec.family === "Integraciones e incrustaciones") return Boolean(conf?.capabilities?.iframe);
     return true;
   }
 
@@ -191,10 +201,13 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
     const block=records.blockFor(element);
     const spec=block && blockSpecs.get(block.name);
     if (!instance || !block || !spec || !allowed(spec)) return;
-    void request(async () => {
+    return request(async () => {
       const patch=await upload(block.name,file);
-      const current=records.blockFor(element);
-      if (current && element.isConnected) replaceWidget(instance,element,{...current,values:{...current.values,...patch}});
+      if (editor.current !== instance) return;
+      const live=Array.from(instance.getBody().querySelectorAll<HTMLElement>("[data-editor-id]")).find(candidate =>
+        candidate.dataset["editorId"] === block.id && !candidate.closest(".mce-offscreen-selection"));
+      const current=live && records.blockFor(live);
+      if (current && live) replaceWidget(instance,live,{...current,values:{...current.values,...patch}});
     }).catch(reason=>setError(reason.message));
   }
 
@@ -219,21 +232,20 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
     const context=canvas.getContext("2d");
     if(!context)return;
     if(event.type==="pointerup"){
-      const save=()=>canvas.toBlob(data=>{if(data)attachFile(widget,new File([data],"drawing.png",{type:"image/png"}));});
-      const source=canvas.dataset["editorDrawingSource"];
-      if(!source){save();return;}
-      const previous=new Image();
-      previous.onload=()=>{
-        context.save();
-        context.globalCompositeOperation="destination-over";
-        context.drawImage(previous,0,0,canvas.width,canvas.height);
-        context.restore();
-        delete canvas.dataset["editorDrawingSource"];
-        canvas.style.backgroundImage="";
-        save();
-      };
-      previous.onerror=save;
-      previous.src=source;
+      void request(async () => {
+        const source=canvas.dataset["editorDrawingSource"];
+        if(source){
+          const previous=new Image();
+          previous.src=source;
+          await previous.decode();
+          context.save();
+          context.globalCompositeOperation="destination-over";
+          context.drawImage(previous,0,0,canvas.width,canvas.height);
+          context.restore();
+        }
+        const data=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
+        if(data)await attachFile(widget,new File([data],"drawing.png",{type:"image/png"}));
+      }).catch(reason=>setError(reason.message));
       return;
     }
     const bounds=canvas.getBoundingClientRect();
@@ -288,15 +300,68 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
             method: "POST", space, body: { html: await file.text() },
           })).html;
         } else {
-          const result = await api<{ pages: { html: string }[] }>("/api/admin/editor/import/archive", {
+          const result = await api<ArchiveImport>("/api/admin/editor/import/archive", {
             method: "POST", space, body: { archive: await fileBase64(file) },
           });
-          html = result.pages.map(page => page.html).join("<hr>");
+          setArchive(result);
+          setArchiveSelection("all");
+          return;
         }
       }
       insertMarkup(instance, records.toEditor(readEditorDocument(html)));
       setImporter(null);
     });
+  }
+
+  async function insertArchive() {
+    const instance = editor.current;
+    if (!instance || !archive || !conf?.capabilities.sourceCode || working) return;
+    setError("");
+    setWorking(true);
+    try {
+      await request(async () => {
+        const pages = archive.pages.filter(page => archiveSelection === "all" || page.id === archiveSelection);
+        const urls = new Map<string, string>();
+        for (const resource of new Set(pages.flatMap(page => page.resources))) {
+          const item = Object.hasOwn(archive.files, resource) ? archive.files[resource] : undefined;
+          if (!item) continue;
+          const bytes = Uint8Array.from(atob(item.bytes), character => character.charCodeAt(0));
+          const saved = await upload("Imagen de bloque", new File([bytes], item.name, { type: item.mime }));
+          if (saved["Vista local"]) urls.set(archiveResourcePrefix + encodeURIComponent(resource), saved["Vista local"]);
+        }
+        const suffix = Array.from(crypto.getRandomValues(new Uint32Array(3)), value => value.toString(36)).join("-");
+        const selected = new Map(pages.map(page => ["#" + page.id, `${page.id}-${suffix}`]));
+        const html = pages.map(page => {
+          const section = document.createElement("section");
+          section.id = selected.get("#" + page.id) ?? page.id;
+          const heading = document.createElement("h2");
+          heading.textContent = page.path;
+          const body = document.createElement("template");
+          body.innerHTML = DOMPurify.sanitize(page.html);
+          for (const image of body.content.querySelectorAll("img[src]")) {
+            const src = image.getAttribute("src") ?? "";
+            if (!src.startsWith(archiveResourcePrefix)) continue;
+            const url = urls.get(src);
+            if (url) image.setAttribute("src", url);
+            else image.remove();
+          }
+          for (const link of body.content.querySelectorAll('a[href^="#wiki-b-import-"]')) {
+            const target = selected.get(link.getAttribute("href") ?? "");
+            if (target) link.setAttribute("href", "#" + target);
+            else link.removeAttribute("href");
+          }
+          section.append(heading, body.content);
+          return section.outerHTML;
+        }).join("");
+        insertMarkup(instance, records.toEditor(readEditorDocument(html)));
+        setArchive(null);
+        setImporter(null);
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setWorking(false);
+    }
   }
 
   function open(spec: BlockSpec) {
@@ -314,7 +379,7 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
         .then(result => download("txwiki-page.md", result.markdown)).catch(reason => toast.error(reason.message));
       return;
     }
-    if (spec.family === "Importación y exportación") { setImporter(spec); return; }
+    if (spec.family === "Importación y exportación" || spec.name === "OpenAPI") { setArchive(null); setImporter(spec); return; }
     if (spec.name === "Ayuda") {
       setTool({ name: spec.name, result: t("Usa el menú Insertar o Componentes para añadir contenido.") });
       return;
@@ -344,25 +409,60 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
       event.preventDefault();
       return;
     }
-    const button = event.target.closest("[data-edit-component], [data-add-faq]");
+    const button = event.target.closest("[data-edit-component], [data-add-faq], [data-add-step], [data-move-step]");
     if (!button || !editor.current) return;
     const widget = button.closest<HTMLElement>("[data-editor-block]");
     const block = widget && records.blockFor(widget);
     const spec = block && blockSpecs.get(block.name);
     if (block && widget && spec && allowed(spec)) {
       event.preventDefault();
-      if (button.hasAttribute("data-add-faq")) {
-        const questions=(block.values["Elementos"] ?? block.values["Título"] ?? "").split("\n");
-        if(questions.length>=100)return;
-        questions.push(t("Pregunta"));
-        const count=questions.length;
-        replaceWidget(editor.current,widget,{...block,values:{...block.values,Elementos:questions.join("\n"),
+      if (button.hasAttribute("data-add-faq") || button.hasAttribute("data-add-step")) {
+        const entries=(block.values["Elementos"] ?? block.values["Título"] ?? "").split("\n");
+        if(entries.length>=100)return;
+        entries.push(t(block.name === "Pasos" ? "Nuevo paso" : "Pregunta"));
+        const count=entries.length;
+        replaceWidget(editor.current,widget,{...block,values:{...block.values,Elementos:entries.join("\n"),
           Textos:JSON.stringify({...records.itemBodies(block),[count-1]:""})}});
         editor.current.getBody().querySelector<HTMLElement>(`[data-editor-id="${block.id}"] [data-editor-field="Elementos"][data-editor-key="${count-1}"]`)?.focus();
+      } else if (button.hasAttribute("data-move-step") && block.name === "Pasos") {
+        const entries=(block.values["Elementos"] ?? "").split("\n");
+        const index=Number(button.getAttribute("data-move-step"));
+        if (!Number.isInteger(index) || index < 1 || index >= entries.length) return;
+        const order=entries.map((_, position) => position === index ? index-1 : position === index-1 ? index : position);
+        const texts=records.itemBodies(block);
+        const slots=Object.fromEntries(order.flatMap((position, destination) => {
+          const children=block.slots?.[position];
+          return children ? [[String(destination), children]] : [];
+        }));
+        replaceWidget(editor.current,widget,{...block,slots,values:{...block.values,
+          Elementos:order.map(position=>entries[position]).join("\n"),
+          Textos:JSON.stringify(Object.fromEntries(order.map((position,destination)=>[destination,texts[position] ?? ""]))) }});
       } else {
         setComponent({block,element:widget,spec:{...spec,fields:spec.fields.filter(field=>!isContentField(field,spec.name))}});
       }
     }
+  }
+
+  function moveHotspot(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const target = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-editor-hotspot]") : null;
+    const delta = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] }[event.key];
+    const instance = editor.current;
+    if (!target || !delta || !instance) return;
+    const widget = target.closest<HTMLElement>("[data-editor-block]");
+    const block = widget && records.blockFor(widget);
+    const index = Number(target.dataset["editorHotspot"]);
+    if (!widget || block?.name !== "Puntos interactivos" || !Number.isInteger(index) || index < 0 || index >= 30) return;
+    const rows = (block.values["Contenido"] ?? "").split("\n");
+    const point = rows[index]?.split("|");
+    if (!point || point.length < 3) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const adjust = (value: string | undefined, step: number) => String(Math.min(100,Math.max(0,Number(value) + step)));
+    point[0] = adjust(point[0],delta[0] ?? 0);
+    point[1] = adjust(point[1],delta[1] ?? 0);
+    rows[index] = point.join("|");
+    replaceWidget(instance,widget,{...block,values:{...block.values,Contenido:rows.join("\n")}});
+    instance.getBody().querySelector<HTMLElement>(`[data-editor-id="${block.id}"] [data-editor-hotspot="${index}"]`)?.focus();
   }
 
   const callbacks = useRef({ allowed, open, sync });
@@ -380,25 +480,42 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
         target, inline: true, skin: false, content_css: false, fixed_toolbar_container_target: fixedToolbar,
         toolbar_persist: true, toolbar_mode: "sliding", toolbar: "undo redo | tx_components | blocks | bold italic underline strikethrough | forecolor backcolor | lineheight align | bullist numlist outdent indent | link table",
         menubar: menuBar, mobile: { menubar: menuBar, toolbar_mode: "sliding" }, menu: classicMenus, language: lang,
-        plugins: "lists advlist link table charmap fullscreen searchreplace wordcount",
+        plugins: "lists advlist link table charmap emoticons fullscreen searchreplace wordcount",
         font_size_formats: "12px 14px 16px 18px 20px 24px 28px 32px 36px 48px",
-        contextmenu: false, branding: false, promotion: false, license_key: "gpl",
+        contextmenu: false, branding: false, promotion: false, license_key: "gpl", table_header_type: "sectionCells",
+        custom_ui_selector: "[data-editor-hotspot]",
         paste_preprocess: (_instance, event) => { event.content = records.pastedWidgets(event.content); },
-        extended_valid_elements: "button[type|class|title|aria-label|data-edit-component|data-add-faq],canvas[width|height|class|style|aria-label|data-editor-drawing|data-editor-drawing-source],input[type|accept|data-editor-upload],svg[width|height|viewBox|fill|aria-hidden],circle[cx|cy|r]",
+        extended_valid_elements: "button[type|class|style|title|aria-label|data-editor-hotspot|data-edit-component|data-add-faq|data-add-step|data-move-step],canvas[width|height|class|style|aria-label|data-editor-drawing|data-editor-drawing-source],input[type|accept|data-editor-upload],svg[width|height|viewBox|fill|aria-hidden],circle[cx|cy|r]",
         setup(instance) {
           registerClassicMenus(instance, t, spec => callbacks.current.allowed(spec), spec => callbacks.current.open(spec));
+          instance.on("focusin", event => {
+            if (event.target instanceof Element && event.target.closest("[data-editor-hotspot]")) event.stopImmediatePropagation();
+          }, true);
           function insertFieldBreak(event: KeyboardEvent | InputEvent) {
             if (event.defaultPrevented || event.isComposing || !event.cancelable) return;
             const field = instance.selection.getNode().closest('[data-editor-multiline="true"]');
             if (!field?.contains(instance.selection.getRng().endContainer)) return;
             event.preventDefault();
-            instance.execCommand("InsertLineBreak");
+            const range = instance.selection.getRng();
+            instance.undoManager.transact(() => {
+              range.deleteContents();
+              const line = instance.getDoc().createElement("br");
+              range.insertNode(line);
+              const remaining = instance.getDoc().createRange();
+              remaining.selectNodeContents(field);
+              remaining.setStartAfter(line);
+              if (!remaining.toString() && !remaining.cloneContents().querySelector("br")) line.after(line.cloneNode());
+              range.setStartAfter(line);
+              range.collapse(true);
+              instance.selection.setRng(range);
+            });
+            callbacks.current.sync(instance);
           }
           instance.on("keydown", event => {
-            if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) insertFieldBreak(event);
+            if (event.key === "Enter" && !event.altKey && !event.ctrlKey && !event.metaKey) insertFieldBreak(event);
           }, true);
           instance.on("beforeinput", event => {
-            if (event.inputType === "insertParagraph") insertFieldBreak(event);
+            if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") insertFieldBreak(event);
           }, true);
           instance.on("init", () => {
             if (cancelled) return;
@@ -419,7 +536,7 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
             if(event.targetClone instanceof Element)event.targetClone.setAttribute("aria-hidden","true");
           });
           instance.on("mousedown", event => {
-            if (event.target instanceof Element && event.target.closest("[data-edit-component], [data-add-faq]")) event.preventDefault();
+            if (event.target instanceof Element && event.target.closest("[data-edit-component], [data-add-faq], [data-add-step], [data-move-step]")) event.preventDefault();
           });
         },
       });
@@ -437,15 +554,39 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
     <div ref={toolbar} className="admin-classic-toolbar" aria-label={t("Contenido de la página")}/>
     {!ready && !error && <div className="tx-skel h-40 m-4" role="status" aria-label={t("Cargando")}/>}
     <div ref={host} id={id} hidden={!ready} data-tinymce-mount="txwiki-admin-editor" className="tx-prose admin-classic-content"
-      aria-label={t("Contenido de la página")} onClick={editComponent}
+      aria-label={t("Contenido de la página")} onClick={editComponent} onKeyDownCapture={moveHotspot}
+      onFocusCapture={event => { if (event.target.closest("[data-editor-hotspot]")) event.stopPropagation(); }}
       onPointerDown={drawInline} onPointerMove={drawInline} onPointerUp={drawInline}
       onInput={inlineInput}/>
     {error && <Notice error>{error}</Notice>}
-    {importer && <section className="admin-editor-task" aria-label={t(importer.name)}>
+    {importer?.name === "OpenAPI" && <OpenApiImport space={space} onCancel={() => setImporter(null)} onImport={html => {
+      const instance = editor.current;
+      if (instance) insertMarkup(instance, records.toEditor(readEditorDocument(html)));
+      setImporter(null);
+    }}/>}
+    {importer && importer.name !== "OpenAPI" && <section className="admin-editor-task" aria-label={t(importer.name)}>
       <h3>{t(importer.name)}</h3>
       {importer.name === "Importar Markdown" && <p className="admin-muted">{t("Selecciona un archivo .md.")}</p>}
-      <BlockFields key={importer.name} spec={importer} submitLabel="Importar" onCancel={() => setImporter(null)}
-        onSubmit={(values, file) => importFile(importer, values, file)}/>
+      {archive ? <>
+        <label className="admin-field"><span>{t("Páginas del archivo")}</span>
+          <select className="admin-input" value={archiveSelection} disabled={working}
+            onChange={event => setArchiveSelection(event.target.value)}>
+            <option value="all">{t("Todas las páginas")}</option>
+            {archive.pages.map(page => <option key={page.id} value={page.id}>{page.title} ({page.path})</option>)}
+          </select>
+        </label>
+        <div className="mt-3 max-h-72 space-y-3 overflow-auto" aria-label={t("Vista previa")}>
+          {archive.pages.filter(page => archiveSelection === "all" || page.id === archiveSelection).map(page =>
+            <details key={page.id}><summary>{page.path}</summary><Prose><ArticleContent html={page.html}/></Prose></details>)}
+        </div>
+        <div className="admin-actions">
+          <Button type="button" variant="outline" disabled={working}
+            onClick={() => { setArchive(null); setImporter(null); }}>{t("Cancelar")}</Button>
+          <Button type="button" disabled={working} onClick={() => void insertArchive()}>{t("Importar")}</Button>
+        </div>
+      </> : <BlockFields key={importer.name} spec={importer}
+        submitLabel={importer.name === "Importar ZIP" ? "Continuar" : "Importar"} onCancel={() => setImporter(null)}
+        onSubmit={(values, file) => importFile(importer, values, file)}/>}
     </section>}
     {component && <Dialog open onOpenChange={open => { if (!open && !pending.current) setComponent(null); }}>
       <DialogContent className="admin-modal max-w-2xl max-h-[90dvh] overflow-auto">
@@ -468,7 +609,12 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
         setRemove(null);
       }}/>
     {preview && <Dialog open onOpenChange={open => { if (!open) setPreview(null); }}>
-      <DialogContent className="admin-modal max-w-5xl max-h-[90dvh] overflow-auto">
+      <DialogContent ref={previewDialog} className="admin-modal admin-editor-preview-dialog" onEscapeKeyDown={event => {
+        const glossary = previewDialog.current?.querySelector<HTMLButtonElement>('[data-wiki-glossary-trigger][aria-expanded="true"]');
+        if (!glossary) return;
+        event.preventDefault();
+        glossary.click();
+      }}>
         <DialogTitle>{t("Vista previa")}</DialogTitle>
         <DialogDescription className="sr-only">{t("Contenido de la página")}</DialogDescription>
         <Prose className="wiki-editor-preview space-y-5">
@@ -484,7 +630,7 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
         <textarea className="admin-input font-mono min-h-72" aria-label={t("Código fuente")} value={source} onChange={event => setSource(event.target.value)}/>
         <Button disabled={working} onClick={() => {
           const instance = editor.current;
-          if (!instance || !conf?.capabilities.sourceCode) return;
+          if (!instance || !conf?.capabilities?.sourceCode) return;
           setWorking(true);
           void request(() => api<{ html: string }>("/api/admin/editor/source", { method: "POST", space, body: { html: source } }))
             .then(result => {

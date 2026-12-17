@@ -10,7 +10,7 @@ test.beforeAll(async()=>{fixture=await startPublicProfileServer();avatar=await s
 test.afterAll(async()=>{await fixture?.close();});
 async function prepare(page,lang,width){
  await page.setViewportSize({width,height:1000});
- await page.addInitScript(lang=>{localStorage.setItem('wiki-language',lang);localStorage.setItem('wiki-theme','dark');document.cookie='teralth_cookie_consent=accepted;path=/';},lang);
+ await page.addInitScript(lang=>{localStorage.setItem('txwiki.lang',lang);localStorage.setItem('txwiki.theme','dark');document.cookie='teralth_cookie_consent=accepted;path=/';},lang);
  await page.route('**/languages/language_*.json',route=>{const code=path.basename(new URL(route.request().url()).pathname).slice(9,-5);return route.fulfill({json:catalogs[code]||{}});});
  await page.route('**/api/config',async route=>{const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),languages:codes}});});
  await page.route('**/api/auth/me',async route=>{const response=await route.fetch(),data=await response.json();if(data.user)data.user.avatar='/media/fixture-avatar.png';await route.fulfill({response,json:data});});
@@ -47,7 +47,7 @@ for (const lang of codes) for (const width of [390, 1440]) {
     const field = page.locator('[contenteditable=true]');
     await expect(field).toContainText('Original biography');
     await field.fill('Unsaved biography survives theme changes.');
-    await page.getByRole('banner').getByRole('button', { name: /Switch to light theme|Cambiar a tema claro|Passer au th.me clair|Zum hellen Design wechseln|Mudar para o tema claro/i }).click();
+    await page.getByRole('banner').getByRole('button', { name: /Switch to light theme|Cambiar al? tema claro|Passer au th.me clair|Zum hellen Design wechseln|Mudar para o tema claro/i }).click();
     await expect(page.locator('html')).not.toHaveClass(/dark/);
     await expect(field).toContainText('Unsaved biography survives theme changes.');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -63,7 +63,7 @@ for (const lang of codes) for (const width of [390, 1440]) {
 
 test('public language picker lists only enabled languages, including installed custom languages', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('wiki-language', 'de');
+    localStorage.setItem('txwiki.lang', 'de');
     document.cookie = 'teralth_cookie_consent=accepted;path=/';
   });
   await page.route('**/api/config', async route => {
@@ -79,6 +79,8 @@ test('public language picker lists only enabled languages, including installed c
     } });
   });
   await page.route('**/languages/language_it.json', route => route.fulfill({ json: { 'Idioma': 'Lingua' } }));
+  const article = { id: 1, slug: 'home', titles: { en: 'Home' }, content: { en: '<p>Documentation.</p>' } };
+  await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: { page: article, pages: [article], categories: [], homePageSlug: 'home' } }));
   await page.goto(fixture.origin);
   await page.getByRole('button', { name: 'Language: English' }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Deutsch' })).toHaveCount(0);

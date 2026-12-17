@@ -30,7 +30,8 @@ export async function loadAdminList(view: AdminView, space: string, lang: string
     rows.push({
       id: String(row.id), slug: row.slug, name: localize(row.titles, lang) || row.slug,
       detail: category ? localize(category.names, lang) : "Sin categoría",
-      status: home ? "Inicio" : row.publication_status === "draft" ? "Borrador" : row.is_wip ? "WIP" : "Publicada",
+      status: home ? "Inicio" : row.publication_status === "draft" ? "Borrador" : "Publicada",
+      wip: Boolean(row.is_wip),
       protected: home,
     });
   }

@@ -258,6 +258,37 @@ html:has(.tx-admin, .tx-wiki-viewport) body {
 }
 
 /* ---------- Editorial prose ---------- */
+[data-diagram-engine="Mermaid"] :is(.node, .cluster) :is(rect, circle, ellipse, polygon, path) {
+  fill: var(--muted);
+  stroke: var(--border-strong);
+}
+
+[data-diagram-engine="Mermaid"] .flowchart-link {
+  fill: none;
+  stroke: var(--foreground);
+}
+
+[data-diagram-engine="Mermaid"] marker path {
+  fill: var(--foreground);
+  stroke: var(--foreground);
+}
+
+[data-diagram-engine="Mermaid"] text {
+  fill: var(--foreground);
+}
+
+.tx-prose .wiki-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
+}
+
+@media (min-width: 48rem) {
+  .tx-prose .wiki-card-grid[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tx-prose .wiki-card-grid[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tx-prose .wiki-card-grid[data-columns="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
 .tx-prose {
   font-size: 1rem;
   line-height: 1.7;
@@ -348,6 +379,16 @@ html:has(.tx-admin, .tx-wiki-viewport) body {
   color: var(--muted-foreground);
   font-style: italic;
 }
+.tx-announcement[data-style="info"] {
+  background-color: var(--tint);
+  background-color: oklch(from var(--primary) 0.963 min(c, 0.02) h);
+  color: color-mix(in oklch, var(--primary) 48%, var(--foreground));
+}
+
+.dark .tx-announcement[data-style="info"] {
+  background-color: oklch(from var(--primary) 0.25 min(c, 0.035) h);
+}
+
 .tx-prose hr {
   border: 0;
   border-top: 1px solid var(--border);

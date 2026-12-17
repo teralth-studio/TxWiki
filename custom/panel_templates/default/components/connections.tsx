@@ -38,7 +38,9 @@ export function Connections() {
 }
 function ConnectionForm({catalog,existing,onCancel,onSave}:{catalog:Catalog;existing:Connection|undefined;onCancel:()=>void;onSave:()=>Promise<void>}) {
   const {t}=useAdmin();
-  const options=catalog.providers.filter(row=>existing?row.provider===existing.provider:!catalog.connections.some(item=>item.provider===row.provider));
+  const options=catalog.providers.filter(row=>existing
+    ? row.provider===existing.provider
+    : !row.provider.startsWith("custom-")&&!catalog.connections.some(item=>item.provider===row.provider));
   const [provider,setProvider]=useState(existing?.provider||options[0]?.provider||(catalog.customAllowed?"custom":""));
   const [slug,setSlug]=useState(existing?.provider.startsWith("custom-")?existing.provider.slice(7):"");
   const [fields,setFields]=useState(existing?.customConfig||blank);
@@ -50,7 +52,7 @@ function ConnectionForm({catalog,existing,onCancel,onSave}:{catalog:Catalog;exis
   const custom=provider==="custom"||provider.startsWith("custom-");
   const valid=/^[a-z0-9][a-z0-9-]{0,12}$/.test(slug);
   const base=catalog.providers[0]?.redirectUri||location.origin;
-  const callback=custom&&valid?new URL(`/auth/oauth/custom-${slug}/callback`,base).href:options.find(item=>item.provider===provider)?.redirectUri||"";
+  const callback=existing?.redirectUri||(custom&&valid?new URL(`/auth/oauth/custom-${slug}/callback`,base).href:options.find(item=>item.provider===provider)?.redirectUri||"");
   return <Section title={existing?"Editar conexión":"Añadir conexión"}>
     <form className="space-y-4" onSubmit={event=>{
       event.preventDefault();
@@ -63,7 +65,7 @@ function ConnectionForm({catalog,existing,onCancel,onSave}:{catalog:Catalog;exis
       <div className="admin-grid" onChange={()=>setDirty(true)}>
         <label className="admin-field"><span>{t("Proveedor")}</span><select className="admin-input" value={provider} disabled={Boolean(existing)} onChange={event=>{setProvider(event.target.value);setClientId("");setClientSecret("");setDirty(true);}}>
           {options.map(item=><option key={item.provider} value={item.provider}>{item.name}</option>)}
-          {!existing&&catalog.customAllowed&&<option value="custom">OAuth2</option>}
+          {!existing&&catalog.customAllowed&&<option value="custom">{t("OAuth2 personalizado")}</option>}
         </select></label>
         <Field label="Client ID" value={clientId} onChange={setClientId} required/>
         <Field label="Client Secret" type="password" value={clientSecret} onChange={setClientSecret} required={!existing}/>
@@ -78,7 +80,7 @@ function ConnectionForm({catalog,existing,onCancel,onSave}:{catalog:Catalog;exis
         </>}
       </div>
       {error&&<Notice error>{error}</Notice>}
-      <div className="admin-actions"><Button variant="outline" disabled={busy} onClick={onCancel}>{t("Cancelar")}</Button>
+      <div className="admin-actions"><Button type="button" variant="outline" disabled={busy} onClick={onCancel}>{t("Cancelar")}</Button>
         <Button type="submit" disabled={busy||!provider||(custom&&!valid)}>{t("Guardar cambios")}</Button></div>
     </form>
     <LeaveGuard dirty={dirty}/>

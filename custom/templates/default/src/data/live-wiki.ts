@@ -1,17 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { readConfig, readWiki } from "@wiki-client/endpoints";
 import { usePrefs } from "@/lib/prefs";
+import type { Language } from "@/lib/i18n";
 import type { Page, Space, TreeNode } from "./wiki";
 
 type Localized = Record<string, string>;
 type SpaceRow = { slug: string; name: string; titles?: Localized; icon?: string; logo?: string };
 type PageRow = {
   id: number; slug: string; titles: Localized; content?: Localized; tags?: string[];
-  category_id?: number; icon?: string; is_wip?: number; page_type?: string; redirect_url?: string;
+  category_id?: number; icon?: string; is_wip?: number; page_type?: string; redirect_url?: string; publication_status?: string;
   updated_at?: string; updated_by?: number; updated_by_name?: string;
 };
 type CategoryRow = { id: number; parent_id?: number; names: Localized; icon?: string; is_open?:number };
-type WikiResult = {
+export type WikiResult = {
   pages?: PageRow[]; categories?: CategoryRow[]; page?: PageRow | null; homePageSlug?: string;
   reactions?: { mood: string; count: number }[]; myReaction?: string | null;
 };
@@ -32,8 +33,8 @@ export type SiteConfig = {
   captcha?: PublicCaptcha;
   theme?: {slug:string;stylesheet?:string;values?:Record<string,string>};
   headerLinks?: SiteLink[];
-  site?: { name?: string; logo?:string; appearance?:{logoLight?:string;logoDark?:string}; timeZone?: string; supportUrl?: string; sidebarLabel?: string; wipContent?: Localized; support?: SiteSupport; layout?: SiteLayout; seo?: Record<string, unknown>; analytics?: { enabled?: boolean; measurementId?: string }; robots?: string };
-  spaces?: SpaceRow[]; languages?: string[]; registrationEnabled?: boolean; registrationValidation?:{required:boolean;smtpAvailable:boolean};
+  site?: { name?: string; logo?:string; favicon?:string; appearance?:{logoLight?:string;logoDark?:string}; timeZone?: string; supportUrl?: string; sidebarLabel?: string; wipContent?: Localized; support?: SiteSupport; layout?: SiteLayout; seo?: Record<string, unknown>; analytics?: { enabled?: boolean; measurementId?: string }; robots?: string };
+  spaces?: SpaceRow[]; languages?: string[]; languageCatalog?: Language[]; registrationEnabled?: boolean; registrationValidation?:{required:boolean;smtpAvailable:boolean};
 };
 
 export const wikiConfigQuery = {
@@ -66,7 +67,7 @@ export function useLivePage(space: string, slug?: string, navigation = false, en
   });
 }
 export function wikiTree(space: string, data: WikiResult, lang: string) {
-  const pages = data.pages || [];
+  const pages = (data.pages ?? []).filter(page => page.publication_status !== "draft");
   const categories = data.categories || [];
   function branch(parent: number, visited: ReadonlySet<number>): TreeNode[] {
     const leaves = pages.filter(page => (Number(page.category_id) || 0) === parent).map<TreeNode>(page => ({
@@ -74,7 +75,7 @@ export function wikiTree(space: string, data: WikiResult, lang: string) {
     }));
     const children = categories.filter(category => (Number(category.parent_id) || 0) === parent && !visited.has(category.id));
     return [...leaves, ...children.map(category => ({
-      title: localize(category.names, lang), expanded:Boolean(category.is_open),
+      title: localize(category.names, lang), expanded:Number(category.is_open) === 1,
       ...(category.icon?.startsWith("/media/")?{logo:category.icon}:category.icon?{icon:category.icon}:{}),
       children: branch(category.id, new Set([...visited, category.id])),
     }))];

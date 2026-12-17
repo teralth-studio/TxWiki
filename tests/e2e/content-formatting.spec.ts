@@ -1,8 +1,9 @@
 import {test,expect} from '../helpers/editor-browser';
+import {editablePage} from '../helpers/classic-editor';
 test('TinyMCE serializes the supported heading, list and cell appearance through the server sanitizer',async({page,wiki})=>{
  await wiki.edit();
  await wiki.set('<h2 style="text-align:right">Heading</h2><p style="padding-left:40px;line-height:1.8">Indented text</p><p><span style="font-family:Courier New;font-size:24px;color:#112233;background-color:#ffeeaa">Formatted sample</span></p><ol style="list-style-type:upper-roman" start="3"><li>Third</li></ol><table><tr><td style="text-align:right;vertical-align:middle;padding:12px;border-style:dashed;border-width:2px;border-color:#112233;background-color:#ffeeaa"><span style="color:#112233">Cell</span></td></tr></table>');
- const saved=await page.evaluate(()=> (window as any).tinymce.get('editContent').getContent());
+ const saved=await editablePage(page).innerHTML();
  for(const value of ['text-align: right','padding-left: 40px','line-height: 1.8','list-style-type: upper-roman','vertical-align: middle','padding: 12px','border: 2px dashed #112233'])expect(saved).toContain(value);
  const frame=await wiki.preview();
  await expect(frame.locator('h2')).toHaveCSS('text-align','right');

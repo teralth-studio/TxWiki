@@ -4,6 +4,7 @@ import { Check, Download, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@wiki-client/api";
 import { wikiConfigQuery, type SiteConfig } from "@/data/live-wiki";
+import { hasAdminPermission, sessionQuery } from "@/lib/session";
 
 export const adminConfigQuery = {
   ...wikiConfigQuery, queryKey: ["admin-config"],
@@ -56,9 +57,9 @@ export function ConfigForm({ title, initial, endpoint, body, children, onSaved }
     <LeaveGuard dirty={dirty}/>
   </Section>;
 }
-export function SelectField({ label, value, values, onChange }: { label: string; value: string; values: Record<string,string>; onChange: (value: string) => void }) {
+export function SelectField({ label, value, values, onChange, disabled }: { label: string; value: string; values: Record<string,string>; onChange: (value: string) => void; disabled?: boolean }) {
   const {t}=useAdmin();
-  return <label className="admin-field"><span>{t(label)}</span><select className="admin-input" value={value} onChange={event=>onChange(event.target.value)}>
+  return <label className="admin-field"><span>{t(label)}</span><select className="admin-input" value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>
     {Object.entries(values).map(([id,name])=><option key={id} value={id}>{t(name)}</option>)}
   </select></label>;
 }
@@ -69,20 +70,27 @@ export function LiveSettings({view}:{view:AdminView}) {
 }
 
 function SiteSettings({view}:{view:AdminView}) {
+  const {t}=useAdmin();
   const config=useQuery(adminConfigQuery);
+  const user=useQuery(sessionQuery).data?.user;
+  const identity=Boolean(user && hasAdminPermission(user,"settings.identity"));
+  const support=Boolean(user && hasAdminPermission(user,"settings.support"));
   const site=config.data?.site;
   if (config.error) return <Notice error>{config.error.message}</Notice>;
   if (!site) return <div className="tx-skel h-52" role="status"/>;
-  if (view==="settings") return <>
-    <ConfigForm title="Zona horaria del sitio" initial={{timeZone:site.timeZone||"UTC"}} endpoint={shared} onSaved={config.refetch}>
+  if (view==="settings") {
+    if (!identity && !support) return <Notice error>{t("No tienes permiso para esta acción.")}</Notice>;
+    return <>
+    {identity&&<><ConfigForm title="Zona horaria del sitio" initial={{timeZone:site.timeZone||"UTC"}} endpoint={shared} onSaved={config.refetch}>
       {(value,change)=><Field label="Zona horaria" value={str(value["timeZone"])} onChange={next=>change("timeZone",next)}
         options={["UTC",...Intl.supportedValuesOf("timeZone")]}/>}
-    </ConfigForm>
-    <SiteVisibility/>
-    <ConfigForm title="Soporte" initial={{supportUrl:site.supportUrl||""}} endpoint={shared} onSaved={config.refetch}>
+    </ConfigForm><SiteVisibility/></>}
+    {support&&<ConfigForm title="Soporte" initial={{supportUrl:site.supportUrl||""}} endpoint={shared} onSaved={config.refetch}>
       {(value,change)=><Field label="URL de soporte" type="url" value={str(value["supportUrl"])} onChange={next=>change("supportUrl",next)}/>}
-    </ConfigForm>
+    </ConfigForm>}
   </>;
+  }
+  if (!user || !hasAdminPermission(user,"settings.seo")) return <Notice error>{t("No tienes permiso para esta acción.")}</Notice>;
   if(view==="analytics") return <ConfigForm title="Google Analytics" initial={{enabled:site.analytics?.enabled===true,measurementId:site.analytics?.measurementId||""}} endpoint={shared} body={analytics=>({analytics})}>
     {(value,change)=><><Toggle label="Activar Google Analytics" checked={Boolean(value["enabled"])} onChange={next=>change("enabled",next)}/><Field label="ID de medición" value={str(value["measurementId"])} onChange={next=>change("measurementId",next)}/></>}
   </ConfigForm>;
@@ -112,8 +120,8 @@ function CaptchaSettings() {
   if(captcha.error)return <Notice error>{captcha.error.message}</Notice>;
   if(!captcha.data)return <div className="tx-skel h-32" role="status"/>;
   const data=captcha.data.captcha;
-  return <ConfigForm title="Captcha" initial={{enabled:data.enabled,provider:data.provider||"turnstile",variant:data.variant||"managed",siteKey:data.siteKey,secret:"",minScore:data.minScore}} endpoint="/api/admin/captcha"
-    body={values=>{const kind=values["provider"] as keyof typeof captchas;const variants:readonly string[]=captchas[kind].variants;return {...values,variant:variants.includes(str(values["variant"]))?values["variant"]:variants[0]};}}>
+  return <ConfigForm title="Captcha" initial={{enabled:data.enabled,provider:data.provider||"turnstile",variant:data.variant||"managed",siteKey:data.siteKey,secret:"",minScore:String(data.minScore ?? 0.5)}} endpoint="/api/admin/captcha"
+    body={values=>{const kind=values["provider"] as keyof typeof captchas;const variants:readonly string[]=captchas[kind].variants;return {...values,minScore:Number(values["minScore"] || data.minScore || 0.5),variant:variants.includes(str(values["variant"]))?values["variant"]:variants[0]};}}>
     {(value,change)=>{
       const provider=value["provider"] as keyof typeof captchas;
       return <><Toggle label="Activar captcha" checked={Boolean(value["enabled"])} onChange={next=>change("enabled",next)}/>
@@ -122,6 +130,7 @@ function CaptchaSettings() {
           <Field label="Versión" value={str(value["variant"])} options={captchas[provider].variants} onChange={next=>change("variant",next)}/>
           <Field label="Clave pública" value={str(value["siteKey"])} onChange={next=>change("siteKey",next)}/>
           <Field label="Secreto" type="password" value={str(value["secret"])} onChange={next=>change("secret",next)}/>
+          {provider==="recaptcha"&&value["variant"]==="v3"&&<Field label="Puntuación mínima" type="number" min={0.1} max={0.9} step={0.01} required value={str(value["minScore"])} onChange={next=>change("minScore",next)}/>}
         </div>}</>;
     }}
   </ConfigForm>;

@@ -220,7 +220,7 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-3">
                   <UserAvatar user={a} size={40} />
                   <div className="min-w-0">
-                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Link to="/profile/$id" params={{ id: a.id }} className="font-semibold hover:underline">{a.name}</Link><time dateTime={p.created_at} className="text-xs text-muted-foreground">{formatDate(p.created_at, lang, true)}</time></p>
+                    <p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Link to="/profile/$id" params={{ id: a.id }} className="font-semibold hover:underline">{a.name}</Link><time dateTime={p.created_at} className="text-xs text-muted-foreground">{formatDate(p.created_at, lang, true, timeZone)}</time></p>
                     <p className="mt-1 text-[0.94rem] break-words">{p.body}</p>
                     <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><MessageSquare className="size-3.5" aria-hidden />{(p.replies?.length || 0)} {t("respuestas")}</p>
                   </div>
@@ -237,7 +237,7 @@ export function ProfilePosts({ user, own }: { user: User; own: boolean }) {
                     {p.replies?.map((r, i) => { const ra = postAuthor(r); return ra ? (
                       <li key={i} className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
                         <UserAvatar user={ra} size={28} />
-                        <div className="min-w-0"><p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Reply className="size-3 text-muted-foreground" aria-hidden /><Link to="/profile/$id" params={{ id: ra.id }} className="font-semibold hover:underline">{ra.name}</Link><time dateTime={r.created_at} className="text-xs text-muted-foreground">{formatDate(r.created_at, lang, true)}</time></p><p className="text-sm break-words">{r.body}</p></div>
+                        <div className="min-w-0"><p className="flex flex-wrap items-baseline gap-x-2 text-sm"><Reply className="size-3 text-muted-foreground" aria-hidden /><Link to="/profile/$id" params={{ id: ra.id }} className="font-semibold hover:underline">{ra.name}</Link><time dateTime={r.created_at} className="text-xs text-muted-foreground">{formatDate(r.created_at, lang, true, timeZone)}</time></p><p className="text-sm break-words">{r.body}</p></div>
                       </li>
                     ) : null; })}
                   </ul>
@@ -279,7 +279,7 @@ export function ProfileActivity({ user, own }: { user: User; own: boolean }) {
             {pg.slice.map((a) => { const [verb, Icon] = VERB[a.verb]; return (
               <li key={a.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 px-3.5 py-3">
                 <span className="mt-0.5 flex size-7 items-center justify-center rounded-full border bg-background text-muted-foreground"><Icon className="size-3.5" aria-hidden /></span>
-                <div className="min-w-0"><p className="text-sm break-words">{t(verb)} {a.to !== undefined ? <PageLink path={a.to} className="font-medium text-link underline underline-offset-4">{a.target}</PageLink> : <strong>{a.target}</strong>}</p><time dateTime={a.date} className="text-xs text-muted-foreground">{formatDate(a.date, lang, true)}</time></div>
+                <div className="min-w-0"><p className="text-sm break-words">{t(verb)} {a.to !== undefined ? <PageLink path={a.to} className="font-medium text-link underline underline-offset-4">{a.target}</PageLink> : <strong>{a.target}</strong>}</p><time dateTime={a.date} className="text-xs text-muted-foreground">{formatDate(a.date, lang, true, timeZone)}</time></div>
               </li>
             ); })}
           </ol>

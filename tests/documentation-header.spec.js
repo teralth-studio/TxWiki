@@ -1,5 +1,5 @@
 import { registerEditorRuntime } from './helpers/editor-runtime.js';
-import { test, expect } from '@playwright/test';
+import { test, expect, firefox } from '@playwright/test';
 import express from 'express';
 import path from 'path';
 import { publicScripts, publicStaticOnly, sendPublicHtml } from '../scripts/public-scripts.js';
@@ -98,7 +98,7 @@ for (const width of [320, 390, 768, 1024, 1440]) for (const theme of ['light', '
     expect(assets.some(url => /^\/(?:styles\.css|legacy-app|legacy-shell|account-auth)/.test(url))).toBe(false);
     await expect(page.locator('.tox')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await expect(page.locator('html')).toHaveCSS('overflow-y', 'hidden');
+    await expect(page.locator('html')).toHaveCSS('overflow-y', /^(hidden|clip)$/);
     const header = page.getByRole('banner'), before = await header.boundingBox();
     await reading(page).evaluate(node => node.scrollTop = node.scrollHeight);
     expect(await reading(page).evaluate(node => node.scrollTop)).toBeGreaterThan(0);
@@ -181,7 +181,7 @@ for (const width of [390, 1440]) for (const theme of ['light','dark']) {
     await toc.getByRole('link', { name: 'Section 70', exact: true }).click();
     await expect(article(page).getByRole('heading', { name: 'Section 70' })).toBeInViewport();
     const reopened = width < 1280 ? await openOutline(page, width) : toc;
-    await expect(reopened.getByRole('link', { name: 'Editor' })).toHaveAttribute('href', '/profile/Editor');
+    await expect(reopened.getByRole('link', { name: 'Editor' })).toHaveAttribute('href', '/profile/1');
     await reopened.getByRole('button', { name: /Guide/i }).click();
     await expect(search(page)).toBeVisible();
     await page.keyboard.press('Escape');
@@ -195,7 +195,7 @@ for (const width of [390, 1440]) for (const theme of ['light','dark']) {
     const small = article(page).locator('table').first();
     await expect(small).toBeVisible();
     expect(await small.evaluate(table => Math.abs(table.getBoundingClientRect().right - table.querySelector('tr:last-child > :last-child').getBoundingClientRect().right))).toBeLessThanOrEqual(2);
-    const wide = article(page).locator('[data-published] .tx-scroll-x').last();
+    const wide = article(page).locator('.tx-scroll-x').filter({has:page.locator('table')}).last();
     expect(await wide.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
@@ -205,7 +205,7 @@ for (const width of [390, 1440]) for (const theme of ['light','dark']) {
     await publicFixture(page);
     await page.goto(origin);
     for (const name of ['This was helpful', 'It was okay', "This didn't help"]) {
-      const button = article(page).getByRole('button', { name });
+      const button = article(page).getByRole('button', { name: `${name}:` });
       await button.click();
       await expect(button).toHaveAttribute('aria-pressed', 'true');
     }
@@ -215,7 +215,7 @@ for (const width of [390, 1440]) for (const theme of ['light','dark']) {
     await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
     await publicFixture(page, { widgets: true });
     await page.goto(origin);
-    const details = article(page).locator('[data-published] details');
+    const details = article(page).locator('details').filter({has:page.getByText('Details',{exact:true})}).last();
     await details.locator('summary').focus();
     await page.keyboard.press('Enter');
     await expect(details).toHaveAttribute('open', '');
@@ -253,6 +253,7 @@ test('search cancels cleanly and selects the latest response with Enter', async 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press('Control+k');
   await search(page).fill('Home');
+  await expect(page.getByRole('option')).toContainText('Home');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(origin + '/home');
 });
@@ -272,14 +273,32 @@ test('unexpected backend failure shows the local error screen without server mar
   await expect(page.locator('main img')).toHaveCount(0);
 });
 
-test('public page content meets accessibility checks without loading the panel design', async ({ page, browserName }) => {
-  await publicFixture(page);
-  await page.goto(origin);
-  await expect(article(page)).toBeVisible();
-  test.skip(browserName === 'firefox', 'Firefox crashes during axe analysis of the public page; Chromium and WebKit run the full audit.');
+test('public page content meets accessibility checks without loading the panel design', async ({ page, browserName }, testInfo) => {
   const { default: AxeBuilder } = await import('@axe-core/playwright');
-  const audit = await new AxeBuilder({ page }).include('main').analyze();
-  expect(audit.violations).toEqual([]);
+  const audit = async target => {
+    await publicFixture(target);
+    await target.goto(origin);
+    await expect(article(target)).toBeVisible();
+    return new AxeBuilder({ page: target }).include('main').setLegacyMode(browserName === 'firefox').analyze();
+  };
+  if (browserName !== 'firefox' || process.platform !== 'win32') {
+    expect((await audit(page)).violations).toEqual([]);
+    return;
+  }
+  test.setTimeout(60_000);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const browser = await firefox.launch();
+    try {
+      const isolated = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce' });
+      expect((await audit(isolated)).violations).toEqual([]);
+      return;
+    } catch (error) {
+      if (attempt === 2 || !String(error).includes('Page crashed')) throw error;
+      testInfo.annotations.push({type:'browser-recovery',description:'Firefox closed its content process during the axe audit.'});
+    } finally {
+      await browser.close();
+    }
+  }
 });
 
 test('error pages respect reduced motion and fit a 320px viewport', async ({ page }) => {

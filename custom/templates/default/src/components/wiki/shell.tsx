@@ -1,4 +1,6 @@
 import { chooseCookies } from "./page-metrics";
+import { SupportCard } from "./support-card";
+import { socialIcon } from "./social-icons";
 import { searchWiki } from "@wiki-client/endpoints";
 import { wikiPath } from "@/data/live-wiki";
 import { localize, siteHref, useLiveSpaces, wikiConfigQuery } from "@/data/live-wiki";
@@ -59,10 +61,11 @@ function hasPath(n: TreeNode, path: string | undefined): boolean {
 }
 function TreeItem({ node, active, depth, onNavigate }: { node: TreeNode; active: string | undefined; depth: number; onNavigate?: (() => void) | undefined }) {
   const t = useT();
-  const [open, setOpen] = useState(() => hasPath(node, active)||Boolean(node.expanded));
+  const containsActive = hasPath(node, active);
+  const [open, setOpen] = useState(() => containsActive || Boolean(node.expanded));
   useEffect(() => {
-    if (hasPath(node, active)) setOpen(true);
-  }, [node, active]);
+    if (containsActive) setOpen(true);
+  }, [containsActive, active]);
   const isActive = node.path !== undefined && node.path === active;
   const row = cn("flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-1.5 text-[0.875rem] leading-snug break-words", isActive ? "bg-accent font-semibold text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground");
   const label = (
@@ -95,20 +98,20 @@ function TreeItem({ node, active, depth, onNavigate }: { node: TreeNode; active:
 }
 
 export function SidebarNav({ space, active, onNavigate }: { space: Space; active?: string | undefined; onNavigate?: () => void }) {
-  const { t, theme } = usePrefs();
+  const { t, lang, theme } = usePrefs();
   const { openSearch } = useSearchDialog();
   const [mac, setMac] = useState(false);
   useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.platform)), []);
   const { data: config } = useQuery(wikiConfigQuery);
   const support = config?.site?.support;
-  const language = document.documentElement.lang;
-  const fields = support?.translations?.[language] || support?.translations?.["en"] || Object.values(support?.translations || {})[0];
   const destination = config?.site?.supportUrl;
   const supportUrl = siteHref(destination?.includes("@") && !destination.includes(":") ? "mailto:" + destination : destination, true);
-  const validColor=(color:string|undefined)=>color&&/^#[a-f0-9]{6}$/i.test(color)?color:"";
-  const gradient=(start:string|undefined,end:string|undefined)=>validColor(start)&&validColor(end)?`linear-gradient(135deg, ${start}, ${end})`:validColor(start);
-  const background=gradient(support?.background,support?.backgroundEnd)||SITE.support.colors[theme].bg;
-  const buttonBackground=gradient(support?.buttonBackground,support?.buttonBackgroundEnd);
+  const copy = support?.translations?.[lang] || support?.translations?.["en"] || Object.values(support?.translations || {})[0];
+  const fields = copy || supportUrl ? {
+    title: copy?.title || t(SITE.support.title),
+    description: copy?.description || t(SITE.support.text),
+    button: copy?.button || t(SITE.support.cta),
+  } : null;
   const spaces = useLiveSpaces();
   return (
     <div className="flex min-h-full flex-col gap-4">
@@ -147,8 +150,8 @@ export function SidebarNav({ space, active, onNavigate }: { space: Space; active
         {space.tree.length === 0 ? (
           <p className="rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">{t("Este espacio aún no tiene páginas.")}</p>
         ) : (
-          space.tree.map((cat) => cat.path !== undefined ? (
-            <ul key={cat.path}><TreeItem node={cat} active={active} depth={0} onNavigate={onNavigate} /></ul>
+          space.tree.map((cat) => cat.path !== undefined || cat.expanded !== undefined ? (
+            <ul key={cat.path ?? cat.title}><TreeItem node={cat} active={active} depth={0} onNavigate={onNavigate} /></ul>
           ) : (
             <div key={cat.title}>
               <p className="tx-label mb-1.5 px-2">{t(cat.title)}</p>
@@ -160,11 +163,7 @@ export function SidebarNav({ space, active, onNavigate }: { space: Space; active
         )}
       </nav>
 
-      <div className="mt-auto rounded-md p-3.5 text-sm" hidden={!fields || support?.enabled === false} style={{ background, color: SITE.support.colors[theme].fg }}>
-        {fields ? <><p className="font-semibold">{fields.title}</p>
-        <p className="mt-1 opacity-85">{fields.description}</p>
-        {supportUrl && <a href={supportUrl} className="mt-2.5 inline-flex items-center gap-1 rounded px-2 py-1 font-medium underline underline-offset-4" style={{background:buttonBackground}}>{fields.button}<ArrowUpRight className="size-3.5" aria-hidden /></a>}</> : null}
-      </div>
+      {fields && support?.enabled !== false && <SupportCard {...fields} support={support} theme={theme} url={supportUrl} className="mt-auto"/>}
     </div>
   );
 }
@@ -269,7 +268,10 @@ export function SiteFooter() {
     {site?.layout?.social?.length ? <nav aria-label={t("Redes sociales")} className="mx-auto mt-4 flex max-w-[46rem] flex-wrap justify-center gap-2">
       {site.layout.social.map(link=>{
         const href=siteHref(link.url);
-        return href?<a key={link.network} className="grid size-9 place-items-center rounded-md border hover:text-foreground" href={href} target="_blank" rel="noreferrer" aria-label={link.network}><NamedIcon name={link.network.toLowerCase()} className="size-4"/></a>:null;
+        const icon=socialIcon(link.network);
+        return href&&icon?<a key={link.network} className="grid size-9 place-items-center rounded-md border hover:text-foreground" href={href} target="_blank" rel="noreferrer" aria-label={link.network}>
+          <span aria-hidden className="size-4 bg-current" style={{mask:`url("${icon}") center / contain no-repeat`}}/>
+        </a>:null;
       })}
     </nav>:null}
   </footer>;
@@ -287,6 +289,9 @@ function SearchDialog({ space }: { space: string }) {
   const [results, setResults] = useState<{ path: string; title: string; summary: string }[]>([]);
   const [sel, setSel] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
+  const queuedEnter = useRef("");
+  const queryKey = JSON.stringify([space, lang, tag, q]);
+  const [resolvedKey, setResolvedKey] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -305,27 +310,42 @@ function SearchDialog({ space }: { space: string }) {
           path: wikiPath(space, hit.slug), title: hit.title, summary: hit.excerpt,
         })) : []);
         setSel(0);
+        setResolvedKey(queryKey);
       }).catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) {
+          if (queuedEnter.current === queryKey) queuedEnter.current = "";
+          setFailed(true);
+        }
       }).finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     }, 220);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [q, tag, open, space, lang]);
+  }, [q, tag, open, space, lang, queryKey]);
   useEffect(() => {
-    if (!open) setQ("");
+    if (!open) {
+      setQ("");
+      setResolvedKey("");
+      queuedEnter.current = "";
+    }
   }, [open]);
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [sel]);
 
-  const pick = (p: { path: string } | undefined) => {
+  const pick = useCallback((p: { path: string } | undefined) => {
     if (!p) return;
+    queuedEnter.current = "";
     close();
     go(p.path);
     if (q.trim() || tag) void searchWiki(new URLSearchParams({ q: q.trim().slice(0, 200), tag: tag || "", lang }), { space, commitSearch: true }).catch(() => {});
-  };
+  }, [close, go, q, tag, lang, space]);
+  useEffect(() => {
+    if (open && !loading && resolvedKey === queryKey && queuedEnter.current === queryKey) {
+      queuedEnter.current = "";
+      pick(results[0]);
+    }
+  }, [loading, open, pick, queryKey, resolvedKey, results]);
   const idle = !q.trim() && !tag;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
@@ -337,7 +357,7 @@ function SearchDialog({ space }: { space: string }) {
           <input
             autoFocus
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { queuedEnter.current = ""; setQ(e.target.value); }}
             role="combobox"
             aria-expanded={results.length > 0}
             aria-controls="tx-search-results"
@@ -348,7 +368,12 @@ function SearchDialog({ space }: { space: string }) {
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(s + 1, Math.max(results.length - 1, 0))); }
               if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
-              if (e.key === "Enter") { e.preventDefault(); pick(results[sel]); }
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (idle) return;
+                if (resolvedKey === queryKey && !loading) pick(results[sel]);
+                else if (!failed) queuedEnter.current = queryKey;
+              }
             }}
           />
           <button type="button" onClick={close} aria-label={t("Cerrar búsqueda")} className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><X className="size-4" aria-hidden /></button>
@@ -391,12 +416,21 @@ function AnnouncementBanner(){
   const {t}=usePrefs();
   const {data}=useQuery(wikiConfigQuery);
   const announcement=data?.site?.layout?.announcement;
-  const [dismissed,setDismissed]=useState("");
-  if(!announcement?.enabled||!announcement.message||announcement.message===dismissed)return null;
-  const variants={success:[CircleCheck,"bg-success-soft text-success"],warning:[TriangleAlert,"bg-warning-soft text-warning"],error:[AlertCircle,"bg-danger-soft text-danger"],info:[Info,"bg-tint text-link"]} as const;
-  const [Icon,tone]=variants[announcement.style as keyof typeof variants]||variants.info;
+  const key="txwiki.dismissed-announcement";
+  const [dismissed,setDismissed]=useState(()=>{
+    try { return sessionStorage.getItem(key); } catch { return null; }
+  });
+  if(!announcement?.enabled||!announcement.message)return null;
+  const signature=JSON.stringify([announcement.style,announcement.message,announcement.url,announcement.label]);
+  if(signature===dismissed)return null;
+  const variants={success:[CircleCheck,"bg-success-soft text-success"],warning:[TriangleAlert,"bg-warning-soft text-warning"],error:[AlertCircle,"bg-danger-soft text-danger"],info:[Info,""]} as const;
+  const style=Object.hasOwn(variants,announcement.style)?announcement.style as keyof typeof variants:"info";
+  const [Icon,tone]=variants[style];
   const href=siteHref(announcement.url);
-  return <div className={cn("flex shrink-0 items-center gap-2 px-4 py-2 text-sm",tone)}><Icon className="size-4 shrink-0" aria-hidden/><p className="min-w-0 flex-1 break-words">{announcement.message} {href&&<a href={href} className="font-semibold underline" rel="noreferrer">{announcement.label}</a>}</p><button type="button" aria-label={t("Cerrar")} onClick={()=>setDismissed(announcement.message)}><X className="size-4"/></button></div>;
+  return <div className={cn("tx-announcement flex shrink-0 items-center gap-2 px-4 py-2 text-sm",tone)} data-style={style}><Icon className="size-4 shrink-0" aria-hidden/><p className="min-w-0 flex-1 break-words">{announcement.message} {href&&<a href={href} className="font-semibold underline" rel="noreferrer">{announcement.label}</a>}</p><button type="button" aria-label={t("Cerrar")} onClick={()=>{
+    setDismissed(signature);
+    try { sessionStorage.setItem(key,signature); } catch {}
+  }}><X className="size-4"/></button></div>;
 }
 
 /* ---------- Frame: header + regions + cookie notice ---------- */

@@ -7,6 +7,7 @@ const { checkExternalLink } = require('./editor-link-checker');
 const { importRichMarkdown, exportMarkdown } = require('./editor-markdown');
 const { renderPlantUml } = require('./editor-diagrams');
 const { allowedWebsiteOrigins, importWebsite, importArchive } = require('./editor-imports');
+const { parseOpenApi } = require('./editor-openapi');
 const parse = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 function registerEditorRoutes(
   app,
@@ -41,6 +42,13 @@ function registerEditorRoutes(
   app.post('/api/admin/editor/markdown/import', ...author, conversionLimit, (req, res, next) => {
     try {
       res.set('Cache-Control', 'private, no-store').json(importRichMarkdown(req.body?.markdown));
+    } catch (error) {
+      next(error);
+    }
+  });
+  app.post('/api/admin/editor/import/openapi', auth, requirePermission('pages.create_edit'), conversionLimit, (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'private, no-store').json({ endpoints: parseOpenApi(req.body?.source) });
     } catch (error) {
       next(error);
     }

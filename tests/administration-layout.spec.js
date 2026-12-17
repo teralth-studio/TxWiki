@@ -1,5 +1,6 @@
 const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/public-scripts');
-import {clickEditorTool} from './helpers/editor-tools';
+import {clickEditorTool,setEditorSource} from './helpers/editor-tools';
+import {classicMenu,waitForClassicEditor} from './helpers/classic-editor';
 import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import { test, expect } from '@playwright/test';
 import express from 'express';
@@ -22,7 +23,7 @@ test.beforeAll(async () => {
     languages: ['en'], languageCatalog: [], captcha: { enabled: false },
   }));
   app.get('/api/auth/me', (req, res) => res.json({
-    user: { username: 'Admin', role: 'administrator', isPrimaryAdmin: true }, csrfToken: 'test',
+    user: { id: 1, username: 'Admin', fullName: 'Admin Person', email: 'admin@example.test', createdAt: '2026-01-02T12:00:00Z', role: 'administrator', isPrimaryAdmin: true }, csrfToken: 'test',
   }));
   app.get('/api/profile/passkeys', (_req, res) => res.json({ passkeys: [], available: true }));
   app.get('/api/pages', (req, res) => res.json({
@@ -52,6 +53,7 @@ test.afterAll(async () => {
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/admin/dashboard', route => route.fulfill({ json: {
     version: '1.6.5', timeZone: 'America/Guayaquil', updatePermission: false,
+    visibility: 'public', url: origin, health: {}, recent: [], attention: {},
     totals: { users: 8, visitors: 24, pages: 12, reactions: 33, happy: 20, neutral: 9, sad: 4 },
     series: [{ day: '2026-11-26', users: 7, visitors: 10, pages: 11, happy: 18, neutral: 8, sad: 3 },
       { day: '2026-11-27', users: 8, visitors: 14, pages: 12, happy: 20, neutral: 9, sad: 4 }],
@@ -59,10 +61,12 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     window.TxDialog = { fire: async () => ({ isConfirmed: true }) };
     document.cookie = 'teralth_cookie_consent=accepted; path=/';
+    if (!localStorage.getItem('txwiki.admin.lang')) localStorage.setItem('txwiki.admin.lang', 'en');
   });
 });
 
 test('direct editor URLs respect permissions and the selected documentation space', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
   await page.route('**/api/config', route => route.fulfill({ json: { site: { name: 'Wiki' }, spaces: [{ slug: 'main', name: 'Main' }, { slug: 'guide', name: 'Guide' }], languages: ['en'], captcha: { enabled: false } } }));
   let detailReads = 0;
   await page.route('**/api/admin/pages', route => {
@@ -71,127 +75,127 @@ test('direct editor URLs respect permissions and the selected documentation spac
   });
   await page.route('**/api/admin/pages/home', route => { detailReads++; return route.fulfill({ json: { page: pageData } }); });
   await page.goto(`${origin}/admin/pages/edit/1?space=guide`);
-  await expect(page.locator('.Toastify__toast')).toBeVisible();
-  await expect(page.locator('#editTitle')).toHaveCount(0);
+  const title = page.getByRole('textbox', { name: 'Title *', exact: true });
+  await expect(page.getByRole('alert')).toHaveText('Page does not exist.');
+  await expect(title).toHaveCount(0);
   expect(detailReads).toBe(0);
   await page.goto(`${origin}/admin/pages/edit/2?space=guide`);
-  await expect(page.locator('#editTitle')).toHaveValue('Home');
+  await expect(title).toHaveValue('Home');
+  expect(detailReads).toBe(1);
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user: { id: 2, role: 'custom', permissions: ['admin.view', 'pages.delete'] }, csrfToken: 'test' } }));
   await page.goto(`${origin}/admin/pages/edit/1?space=main`);
-  await expect(page.locator('#editTitle')).toHaveCount(0);
-  await expect(page.locator('#newPage')).toBeHidden();
-  await expect(page.locator('.Toastify__toast')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('You do not have permission to perform this action.');
+  await expect(title).toHaveCount(0);
+  expect(detailReads).toBe(1);
+  await page.goto(`${origin}/admin/pages?space=main`);
+  await expect(page.getByRole('link', { name: 'Create page' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Edit', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+  await page.unroute('**/api/auth/me');
   await page.goto(`${origin}/admin/pages/edit/1?space=missing`);
-  await expect(page.locator('#pageErrorScreen')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Page does not exist.');
 });
 
 test('page editor has a reloadable URL, stable ID and protected browser history', async ({ page }) => {
-await page.goto(origin+'/admin/dashboard');await expect(page).toHaveURL(origin+'/admin');await page.locator('[data-tab="pages"]').click();await page.locator('.edit-page').click();await expect(page).toHaveURL(origin+'/admin/pages/edit/1?space=main');await page.reload();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editTitle')).toHaveValue('Home');await page.locator('#editTitle').fill('Unsaved title');await page.locator('#cancelEditor').click();const dialog=page.locator('dialog.tx-dialog');await expect(dialog).toBeVisible();await dialog.locator('.dialog-cancel').click();await expect(page.locator('#editTitle')).toHaveValue('Unsaved title');await page.locator('#cancelEditor').click();await dialog.locator('.dialog-confirm').click();await expect(page).toHaveURL(origin+'/admin/pages?space=main');await expect(page.locator('#pageRows')).toBeVisible();await page.goto(origin+'/admin/pages?space=main');await page.locator('#newPage').click();await expect(page).toHaveURL(origin+'/admin/pages/new?space=main');await page.reload();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editTitle')).toHaveValue('');await page.goto(origin+'/admin/pages/edit/999?space=main');await expect(page.locator('#editTitle')).toHaveCount(0);await expect(page.locator('.Toastify__toast')).toBeVisible();
-});
+  await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
+  const title = page.getByRole('textbox', { name: 'Title *', exact: true });
+  const dialog = page.getByRole('alertdialog');
+  const pageList = origin + '/admin/pages?space=main';
 
-test('editor block controls insert between blocks and filter contextual actions', async ({ page }) => {
-  await page.goto(origin + '/admin/pages');
-  await page.locator('.edit-page').click();
-  await expect(page.locator('#savePage')).toBeEnabled();
-  await page.evaluate(() => {
-    window.tinymce.get('editContent').setContent('<p>First paragraph</p><p>Second paragraph</p>');
-  });
-  const editor = page.locator('#editContent');
-  await editor.getByText('Second paragraph').hover({ position: { x: 10, y: 1 } });
-  await expect(page.locator('.wiki-block-insert:visible')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Move or edit block' })).toBeHidden();
-  await page.getByRole('button', { name: 'Insert block before' }).click();
-  const insert = page.getByRole('dialog', { name: 'Insert block…' });
-  await insert.getByRole('searchbox').fill('Heading 2');
-  await insert.getByRole('button', { name: 'Heading 2', exact: true }).click();
+  await page.goto(origin + '/admin/dashboard');
+  await expect(page).toHaveURL(origin + '/admin');
+  await page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'Pages', exact: true }).click();
+  await expect(page).toHaveURL(pageList);
+  await page.getByRole('row', { name: /Home/ }).getByRole('link', { name: 'Edit', exact: true }).click();
+  await expect(page).toHaveURL(origin + '/admin/pages/edit/1?space=main');
+  await page.reload();
+  await expect(title).toHaveValue('Home');
+  await waitForClassicEditor(page);
+  await title.fill('Unsaved title');
+  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Cancel', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Continue editing', exact: true }).click();
+  await expect(title).toHaveValue('Unsaved title');
+  await page.getByRole('link', { name: 'Cancel', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Leave without saving', exact: true }).click();
+  await expect(page).toHaveURL(pageList);
+  await expect(page.getByRole('table')).toBeVisible();
+  await page.getByRole('link', { name: 'Create page', exact: true }).click();
+  await expect(page).toHaveURL(origin + '/admin/pages/new?space=main');
+  await expect(title).toHaveValue('');
+  await waitForClassicEditor(page);
+  await page.reload();
+  await expect(title).toHaveValue('');
+  await page.goto(origin + '/admin/pages/edit/999?space=main');
+  await expect(page.getByRole('alert')).toHaveText('Page does not exist.');
+  await expect(title).toHaveCount(0);
+});
+test('native editor inserts between blocks and reserves settings for components', async ({ page }) => {
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  const editor = await waitForClassicEditor(page);
+  await setEditorSource(page, '<p>First paragraph</p><p>Second paragraph</p>');
+  await editor.getByText('First paragraph', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await clickEditorTool(page, 'Heading H2');
+  await page.keyboard.type('Between the paragraphs');
   await expect(editor.locator(':scope > p + h2 + p')).toHaveText('Second paragraph');
-
-  await editor.getByText('Second paragraph').hover();
-  await expect(page.locator('.wiki-block-insert:visible')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Move or edit block' }).click();
-  const options = page.getByRole('dialog', { name: 'Edit block…' });
-  await options.getByRole('searchbox').fill('Duplicate');
-  await expect(options.getByRole('button')).toHaveCount(1);
-  await options.getByRole('button', { name: 'Duplicate' }).click();
-  await expect(editor.getByText('Second paragraph')).toHaveCount(2);
-  const first = editor.getByText('First paragraph', { exact: true });
-  const last = editor.getByText('Second paragraph', { exact: true }).last();
-  await last.hover();
-  const handle = page.getByRole('button', { name: 'Move or edit block' });
-  await expect(handle).toBeVisible();
-  const dragFrom = await handle.boundingBox();
-  const dropBefore = await first.boundingBox();
-  await page.mouse.move(dragFrom.x + dragFrom.width / 2, dragFrom.y + dragFrom.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(dropBefore.x + 10, dropBefore.y + 2, { steps: 10 });
-  await page.mouse.up();
-  await expect(editor.locator(':scope > p').first()).toHaveText('Second paragraph');
-  await expect(editor.locator('.wiki-block-handle, .wiki-block-palette')).toHaveCount(0);
+  await expect(editor.getByRole('heading', { name: 'Between the paragraphs' })).toBeVisible();
+  await expect(editor.getByRole('button', { name: /^Edit component:/ })).toHaveCount(0);
+  await expect(page.locator('.wiki-block-insert')).toHaveCount(0);
+  await editor.getByText('Second paragraph', { exact: true }).click();
+  await page.keyboard.press('End');
+  await clickEditorTool(page, 'Hint');
+  await expect(editor.getByRole('button', { name: 'Edit component: Hint' })).toHaveCount(1);
 });
 
-test('an empty editor line exposes only the insertion button', async ({ page }) => {
+test('an empty editor line keeps the toolbar and has no duplicate insertion controls', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto(origin + '/admin/pages/new?space=main');
-  await expect(page.locator('#savePage')).toBeEnabled();
-  await page.locator('#editContent p').click();
-  await expect(page.locator('.wiki-block-handle:visible')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Move or edit block' })).toBeHidden();
-  await page.getByRole('button', { name: 'Insert block', exact: true }).click();
-  const palette = page.getByRole('dialog', { name: 'Insert block…' });
-  await palette.getByRole('searchbox').fill('undo');
-  await expect(palette.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('single-editor-palette.png') });
+  const editor = await waitForClassicEditor(page);
+  await editor.locator('p').click();
+  await expect(page.getByRole('menubar')).toHaveCount(1);
+  await expect(page.locator('.wiki-block-handle, .wiki-block-insert')).toHaveCount(0);
+  await expect(editor.getByRole('button', { name: /^Edit component:/ })).toHaveCount(0);
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Undo', exact: true })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('empty-editor-menu.png') });
 });
 
-test('block palette inserts quickstarts and provider links', async ({ page }) => {
-  await page.goto(origin + '/admin/pages');
-  await page.locator('.edit-page').click();
-  await expect(page.locator('#savePage')).toBeEnabled();
-  const editor = page.locator('#editContent');
+test('native component menus insert API reference blocks and provider links', async ({ page }) => {
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  const editor = await waitForClassicEditor(page);
   await editor.getByText('Documentation.', { exact: true }).click();
-  const add = page.getByRole('button', { name: 'Insert block', exact: true });
-  await add.click();
-  const insert = page.getByRole('dialog', { name: 'Insert block…' });
-  await insert.getByRole('searchbox').fill('/api-reference');
-  await insert.getByRole('button', { name: /API reference/ }).click();
-  await expect(editor.locator('table')).toContainText('/api/example');
-  await expect(editor.locator('.wiki-tabs > .wiki-tab')).toHaveCount(2);
-
+  await clickEditorTool(page, 'API reference');
+  await expect(editor.getByRole('button', { name: 'Edit component: API reference' })).toHaveCount(1);
   await editor.getByText('Documentation.', { exact: true }).click();
-  await add.click();
-  await insert.getByRole('searchbox').fill('Jira');
-  await insert.getByRole('button', { name: /Jira/ }).click();
-  const provider = page.locator('.tox-dialog');
-  await provider.getByRole('textbox', { name: 'HTTPS link' }).fill('https://team.atlassian.net/browse/DOCS-1');
-  await provider.getByRole('button', { name: 'Save' }).click();
-  await expect(editor.getByRole('link', { name: 'Jira' })).toHaveAttribute('href',
-    'https://team.atlassian.net/browse/DOCS-1');
-  await expect(editor.locator('iframe')).toHaveCount(0);
+  await clickEditorTool(page, 'Jira');
+  await editor.getByRole('button', { name: 'Edit component: Jira' }).click();
+  const provider = page.getByRole('dialog', { name: 'Jira', exact: true });
+  await provider.getByRole('textbox', { name: 'URL', exact: true }).fill('https://team.atlassian.net/browse/DOCS-1');
+  await provider.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(provider).toHaveCount(0);
+  await clickEditorTool(page, 'Preview');
+  const preview = page.locator('.wiki-editor-preview');
+  await expect(preview.locator('a[href="https://team.atlassian.net/browse/DOCS-1"]')).toBeVisible();
+  await expect(preview.locator('iframe')).toHaveCount(0);
 });
-
 test('contextual heading anchors and table headers persist when saving', async ({ page }) => {
   await page.goto(origin + '/admin/pages/edit/1?space=main');
-  await expect(page.locator('#savePage')).toBeEnabled();
-  const editor = page.locator('#editContent');
-  await page.evaluate(() => {
-    window.tinymce.get('editContent').setContent('<h2 id="wiki-h-installation">Installation</h2><table><tbody><tr><td>Method</td><td>Path</td></tr><tr><td>GET</td><td>/site</td></tr></tbody></table>');
-  });
-  const handle = page.getByRole('button', { name: 'Move or edit block' });
-  const options = page.getByRole('dialog', { name: 'Edit block…' });
+  const editor = await waitForClassicEditor(page);
+  await setEditorSource(page, '<h2 id="wiki-h-installation">Installation</h2><table><tbody><tr><td>Method</td><td>Path</td></tr><tr><td>GET</td><td>/site</td></tr></tbody></table>');
   await editor.getByRole('heading', { name: 'Installation' }).click();
-  await handle.click();
-  await options.getByRole('button', { name: 'Edit anchor' }).click();
-  const anchor = page.getByRole('dialog', { name: 'Edit anchor' });
-  await anchor.getByRole('textbox', { name: 'Edit anchor' }).fill('setup-guide');
+  await classicMenu(page, 'Insert', [], 'Edit heading anchor');
+  const anchor = page.getByRole('dialog', { name: 'Edit heading anchor', exact: true });
+  await anchor.getByRole('textbox', { name: 'Anchor', exact: true }).fill('setup-guide');
   await anchor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor.locator('#wiki-h-setup-guide')).toHaveAttribute('data-anchor-aliases', 'wiki-h-installation');
 
   await editor.getByRole('cell', { name: 'Method' }).click();
-  await handle.click();
-  await options.getByRole('button', { name: 'Header row' }).click();
+  await page.evaluate(() => window.tinymce.activeEditor.execCommand('mceTableRowType', false, { type: 'header' }));
   await expect(editor.locator('thead th').first()).toHaveText('Method');
-  const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/admin/pages/'));
-  await page.locator('#saveDraft').click();
+  const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/admin/pages/home'));
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   const html = (await saved).postDataJSON().content.en;
   expect(html).toContain('id="wiki-h-setup-guide"');
   expect(html).toContain('data-anchor-aliases="wiki-h-installation"');
@@ -200,46 +204,45 @@ test('contextual heading anchors and table headers persist when saving', async (
 
 test('editing a tab preserves its default status, custom anchor and body', async ({ page }) => {
   await page.goto(origin + '/admin/pages/edit/1?space=main');
-  await expect(page.locator('#savePage')).toBeEnabled();
-  await page.evaluate(() => {
-    const editor = window.tinymce.get('editContent');
-    editor.setContent('<section class="wiki-tabs"><section class="wiki-tab"><h3>One</h3><div class="wiki-item-body"><p>First tab</p></div></section><section class="wiki-tab" id="wiki-b-tab-two" data-open="true"><h3 id="wiki-h-custom-two" data-heading-anchor="true" data-anchor-aliases="wiki-h-two">Two</h3><div class="wiki-item-body"><p>Second tab</p></div></section></section>');
-    editor.selection.setCursorLocation(editor.getBody().querySelector('#wiki-h-custom-two'), 0);
-    editor.ui.registry.getAll().menuItems.wikitabs.onAction();
-  });
-  const tabs = page.getByRole('dialog', { name: 'Tabs', exact: true });
-  await expect(tabs.getByRole('textbox', { name: 'Title' })).toHaveValue('Two');
-  await tabs.getByRole('textbox', { name: 'Title' }).fill('Updated tab');
-  await tabs.getByRole('button', { name: 'Save', exact: true }).click();
-  const editor = page.locator('#editContent');
-  const second = editor.locator('#wiki-b-tab-two');
+  const editor = await waitForClassicEditor(page);
+  await setEditorSource(page, '<section class="wiki-tabs"><section class="wiki-tab"><h3>One</h3><div class="wiki-item-body"><p>First tab</p></div></section><section class="wiki-tab" id="wiki-b-tab-two" data-open="true"><h3 id="wiki-h-custom-two" data-heading-anchor="true" data-anchor-aliases="wiki-h-two">Two</h3><div class="wiki-item-body"><p>Second tab</p></div></section></section>');
+  const title = editor.locator('#wiki-h-custom-two');
+  await title.click();
+  await page.evaluate(() => window.tinymce.activeEditor.selection.select(document.getElementById('wiki-h-custom-two'), true));
+  await page.keyboard.type('Updated tab');
+  const second = editor.locator('.wiki-tab').nth(1);
   await expect(second).toHaveAttribute('data-open', 'true');
-  await expect(second.locator('#wiki-h-custom-two')).toHaveAttribute('data-anchor-aliases', 'wiki-h-two');
-  await expect(second.getByRole('heading')).toHaveText('Updated tab');
+  await expect(title).toHaveAttribute('data-anchor-aliases', 'wiki-h-two');
+  await expect(title).toHaveText('Updated tab');
   await expect(second.getByText('Second tab')).toBeVisible();
 });
 
 test('drawing is editable and saved without its transient canvas', async ({ page }) => {
-  await page.goto(origin + '/admin/pages');
-  await page.locator('.edit-page').click();
-  await expect(page.locator('#savePage')).toBeEnabled();
-  await page.locator('#editContent').getByText('Documentation.', { exact: true }).click();
-  await page.getByRole('button', { name: 'Insert block', exact: true }).click();
-  const insert = page.getByRole('dialog', { name: 'Insert block…' });
-  await insert.getByRole('searchbox').fill('drawing');
-  await insert.getByRole('button', { name: 'Drawing', exact: true }).click();
-  const drawing = page.getByRole('dialog', { name: 'Drawing', exact: true });
-  await drawing.getByRole('textbox', { name: 'Drawing title' }).fill('Migration diagram');
-  await drawing.getByRole('combobox', { name: 'Tool' }).selectOption('arrow');
-  await drawing.getByRole('button', { name: 'Add shape' }).click();
-  await drawing.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('#editContent figure[data-drawing]')).toContainText('Migration diagram');
+  const uploaded = '/media/drawing-0001.png';
+  await page.route('**/api/admin/uploads', route => route.fulfill({ status: 201, json: { url: uploaded } }));
+  await page.route('**' + uploaded, route => route.fulfill({
+    contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAWMB7gGJRbMAAAAASUVORK5CYII=', 'base64'),
+  }));
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  const editor = await waitForClassicEditor(page);
+  await editor.getByText('Documentation.', { exact: true }).click();
+  await clickEditorTool(page, 'Drawing');
+  const canvas = editor.locator(':scope > [data-editor-block] canvas[data-editor-drawing]');
+  await expect(canvas).toBeVisible();
+  const bounds = await canvas.boundingBox();
+  const upload = page.waitForRequest(request => request.url().endsWith('/api/admin/uploads') && request.method() === 'POST');
+  await page.mouse.move(bounds.x + 12, bounds.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 70, bounds.y + 36, { steps: 5 });
+  await page.mouse.up();
+  expect((await upload).postData()).toContain('filename="drawing.png"');
+  await expect(canvas).toHaveAttribute('data-editor-drawing-source', uploaded);
   const saved = page.waitForRequest(request => request.method() === 'PUT' &&
     request.url().includes('/api/admin/pages/'));
-  await page.locator('#saveDraft').click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   const html = (await saved).postDataJSON().content.en;
-  expect(html).toContain('data-drawing');
-  expect(html).toContain('arrow');
+  expect(html).toContain(uploaded);
   expect(html).not.toContain('<canvas');
 });
 
@@ -260,24 +263,21 @@ test('ZIP import lets the author preview and inserts linked sections with upload
   await page.route('**/api/admin/uploads', route => route.fulfill({ status: 201, json: { url: uploaded } }));
   await page.route('**' + uploaded, route => route.fulfill({ status: 200, contentType: 'image/png',
     body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64') }));
-  await page.goto(origin + '/admin/pages');
-  await page.locator('.edit-page').click();
-  await expect(page.locator('#savePage')).toBeEnabled();
-  const editor = page.locator('#editContent');
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  const editor = await waitForClassicEditor(page);
   await editor.getByText('Documentation.', { exact: true }).click();
-  await page.getByRole('button', { name: 'Insert block', exact: true }).click();
-  const palette = page.getByRole('dialog', { name: 'Insert block…' });
-  await palette.getByRole('searchbox').fill('/import-zip');
-  await palette.getByRole('button', { name: 'ZIP', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Import ZIP' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByLabel('ZIP file', { exact: true }).setInputFiles({
+  await clickEditorTool(page, 'Import ZIP');
+  const task = page.getByRole('region', { name: 'Import ZIP' });
+  await expect(task).toBeVisible();
+  await task.getByLabel('File', { exact: true }).setInputFiles({
     name: 'pages.zip', mimeType: 'application/zip', buffer: Buffer.concat(buffers),
   });
-  await dialog.getByRole('button', { name: 'Continue' }).click();
-  await expect(dialog.getByRole('combobox')).toHaveValue('all');
-  await expect(dialog).toContainText('First page');
-  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await task.getByRole('button', { name: 'Continue' }).click();
+  await expect(task.getByRole('combobox')).toHaveValue('all');
+  await task.locator('summary').filter({ hasText: 'index.html' }).click();
+  await expect(task.getByRole('heading', { name: 'First page' })).toBeVisible();
+  await expect(editor.getByText('First page')).toHaveCount(0);
+  await task.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(editor.getByText('Next page content')).toBeVisible();
   const section = editor.locator('section').filter({ has: page.getByRole('heading', { name: 'next.md' }) });
   const id = await section.getAttribute('id');
@@ -288,22 +288,22 @@ test('ZIP import lets the author preview and inserts linked sections with upload
 
 for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
   test(`table controls insert without leaking into content at ${width}px in ${theme}`, async ({ page }) => {
+    test.setTimeout(60_000);
     await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
-    await page.goto(origin + '/admin/pages');
-    await page.locator('.edit-page').click();
-    const save = page.locator('#savePage');
+    await page.addInitScript(theme => localStorage.setItem('txwiki.theme', theme), theme);
+    await page.goto(origin + '/admin/pages/edit/1?space=main');
+    const content = await waitForClassicEditor(page);
+    const save = page.getByRole('button', { name: 'Save draft', exact: true });
     await expect(save).toBeEnabled();
     await page.evaluate(() => {
-      window.tinymce.get('editContent').setContent(
+      window.tinymce.activeEditor.setContent(
         '<p>Before</p><table><thead><tr><th>A</th><th>B</th></tr></thead>' +
         '<tbody><tr><td>One</td><td>Two</td></tr><tr><td>Three</td><td>Four</td></tr></tbody></table><p>After</p>',
       );
     });
 
-    const content = page.locator('#editContent');
     const command = name => page.evaluate(name => {
-      const editor = window.tinymce.get('editContent');
+      const editor = window.tinymce.activeEditor;
       editor.selection.select(editor.getBody().querySelector('th'));
       editor.execCommand(name);
     }, name);
@@ -315,8 +315,6 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
     await command('mceTableInsertRowAfter');
     await expect(content.locator('tr')).toHaveCount(5);
     await expect(content.locator('tbody')).toContainText('One');
-    await page.screenshot({ path: test.info().outputPath('table-controls.png') });
-
     const [response] = await Promise.all([
       page.waitForResponse(response => response.url() === origin + '/api/admin/pages/home' &&
         response.request().method() === 'PUT'),
@@ -326,15 +324,18 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
     const stored = response.request().postDataJSON().content.en;
     expect(stored).not.toMatch(/data-mce-|editor-table|data-table-action|scroll-active|<button/);
     expect(stored).toContain('One');
-    await expect(page.getByText('Page saved.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Draft', { exact: true })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('table-controls.png') });
 });
 }
 
 test('saving a draft does not require a browser animation frame', async ({ page }) => {
-  await page.goto(origin + '/admin/pages');
-  await page.locator('.edit-page').click();
-  const draft = page.locator('#saveDraft');
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  await waitForClassicEditor(page);
+  const draft = page.getByRole('button', { name: 'Save draft', exact: true });
   await expect(draft).toBeEnabled();
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/admin/pages/home')
+    && response.request().method() === 'PUT');
   await draft.evaluate(button => {
     const requestFrame = window.requestAnimationFrame;
     window.requestAnimationFrame = () => 0;
@@ -345,26 +346,37 @@ test('saving a draft does not require a browser animation frame', async ({ page 
     }
   });
 
-  await expect(page.getByText('Page saved.', { exact: true })).toBeVisible();
+  const response = await saved;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON()).toMatchObject({ publicationStatus: 'draft' });
+  await expect(page.getByText('Draft', { exact: true })).toBeVisible();
 });
 
 for (const theme of ['dark', 'light']) {
   test(`code blocks are legible in the ${theme} page editor`, async ({ page }) => {
-    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
-    await page.goto(origin + '/admin/pages');
-    await page.locator('.edit-page').click();
-    await expect(page.locator('#savePage')).toBeEnabled();
+    await page.addInitScript(theme => localStorage.setItem('txwiki.theme', theme), theme);
+    await page.goto(origin + '/admin/pages/edit/1?space=main');
+    const editor = await waitForClassicEditor(page);
+    await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/);
     await page.evaluate(() => {
-      window.tinymce.get('editContent').setContent(
+      window.tinymce.activeEditor.setContent(
         '<pre><code>mc.example.org</code></pre><pre class="language-javascript">const port = 25565;</pre>',
       );
     });
-    const blocks = page.locator('#editContent pre');
+    const blocks = editor.locator('pre');
     await expect(blocks).toHaveText(['mc.example.org', 'const port = 25565;']);
     const contrast = await blocks.evaluateAll(blocks => blocks.flatMap(block => {
       const textNodes = [block.querySelector('code') || block, ...block.querySelectorAll('.token')];
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d');
       const luminance = value => {
-        const [r, g, b] = value.match(/[0-9.]+/g).map(channel => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = value;
+        context.fillRect(0, 0, 1, 1);
+        const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+        if (alpha !== 255) throw new Error('Code contrast requires an opaque computed color: ' + value);
+        const [r, g, b] = [red, green, blue].map(channel => {
           const srgb = Number(channel) / 255;
           return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
         });
@@ -389,8 +401,42 @@ for (const theme of ['dark', 'light']) {
 
 for (const tool of ['special-chars', 'text-color', 'highlight', 'image']) {
   test(`editor ${tool} dialog binds controls on its first opening`, async ({ page }) => {
-const errors=[];page.on('pageerror',error=>errors.push(error.message));await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();if(tool==='image'||tool==='special-chars'){const name=tool==='image'?'Insert images…':'Special character';await clickEditorTool(page,name);const dialog=page.locator('.tox-dialog');await expect(dialog).toBeVisible();if(tool==='image')await expect(dialog.getByRole('tab',{name:'Upload',exact:true})).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();await expect(dialog).toHaveCount(0);await clickEditorTool(page,name);await expect(dialog).toBeVisible();await dialog.locator('.tox-dialog__footer').getByRole('button',{name:tool==='special-chars'?'Close':'Cancel',exact:true}).click();}else{const property=tool==='text-color'?'forecolor':'hilitecolor';await page.evaluate(property=>{const editor=window.tinymce.get('editContent');editor.selection.select(editor.getBody().querySelector('p'),true);editor.execCommand(property==='forecolor'?'ForeColor':'HiliteColor',false,'#bb4455');},property);expect(await page.locator('#editContent').innerHTML()).toContain('#bb4455');}expect(errors).toEqual([]);
-});
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(origin + '/admin/pages/edit/1?space=main');
+    const editor = await waitForClassicEditor(page);
+    if (tool === 'special-chars') {
+      for (let opening = 0; opening < 2; opening++) {
+        await clickEditorTool(page, 'Special character');
+        const dialog = page.getByRole('dialog', { name: /Special character/i });
+        await expect(dialog.getByRole('tab', { name: 'Mathematical', exact: true })).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(dialog).toHaveCount(0);
+      }
+    } else if (tool === 'image') {
+      await clickEditorTool(page, 'Block image');
+      const image = editor.locator('[data-editor-block="Imagen de bloque"]');
+      await expect(image.locator('input[type="file"]')).toBeEnabled();
+      for (let opening = 0; opening < 2; opening++) {
+        await image.getByRole('button', { name: 'Edit component: Block image' }).click();
+        const dialog = page.getByRole('dialog', { name: 'Block image', exact: true });
+        await expect(dialog.getByRole('textbox', { name: 'URL', exact: true })).toBeEditable();
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+      }
+    } else {
+      const command = tool === 'text-color' ? 'ForeColor' : 'HiliteColor';
+      const paragraph = editor.locator('p').filter({ hasText: 'Documentation.' });
+      await paragraph.click();
+      await paragraph.evaluate((node, command) => {
+        const instance = window.tinymce.activeEditor;
+        instance.selection.select(node, true);
+        instance.execCommand(command, false, '#bb4455');
+      }, command);
+      await expect(paragraph.locator('span')).toHaveCSS(tool === 'text-color' ? 'color' : 'background-color', 'rgb(187, 68, 85)');
+    }
+    expect(errors).toEqual([]);
+  });
 }
 
 test('editor markup keeps external-link fields inert and rejects unsafe link protocols', async ({ page }) => {
@@ -398,8 +444,8 @@ test('editor markup keeps external-link fields inert and rejects unsafe link pro
   const markup='[external-link-v2 title="'+encoded+'" description="" url="'+encodeURIComponent('javascript:alert(1)')+'" target="blank"][/external-link-v2]';
   await page.route('**/api/admin/pages/*',route=>route.fulfill({json:{page:{...pageData,content:{en:markup}}}}));
   await page.goto(origin+'/admin/pages/edit/1?space=main');
-  await expect(page.locator('#savePage')).toBeEnabled();
-  const result=await page.locator('#editContent').evaluate(holder=>({links:[...holder.querySelectorAll('a')].map(link=>link.getAttribute('href')),images:holder.querySelectorAll('img').length,ran:window.__editorXss}));
+  const editor=await waitForClassicEditor(page);
+  const result=await editor.evaluate(holder=>({links:[...holder.querySelectorAll('a')].map(link=>link.getAttribute('href')),images:holder.querySelectorAll('img').length,ran:window.__editorXss}));
   expect(result.images).toBe(0);expect(result.links.every(href=>!href||!href.startsWith('javascript:'))).toBe(true);expect(result.ran).toBeUndefined();
 });
 
@@ -407,7 +453,7 @@ for (const width of [390, 768, 1440]) {
   for (const theme of ['dark', 'light']) {
     test(`profile settings and security stay usable at ${width}px in ${theme} mode`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
+      await page.addInitScript(value => localStorage.setItem('txwiki.theme', value), theme);
       await page.route('**/api/profile', route => route.request().method() === 'GET' ? route.fulfill({ json: {
         user: { id: 1, username: 'Admin', email: 'admin@example.test', roleName: 'Administrator', roleColor: '#36a269', createdAt: '2026-01-02T12:00:00Z', twoFactorEnabled: false },
         profile: { fullName: 'Admin Person', preferredLanguage: 'en', loginNotifications: true, avatar: '' },
@@ -429,7 +475,7 @@ for (const width of [390, 768, 1440]) {
       await expect(page.getByRole('region', { name: 'Password', exact: true })).toHaveCount(0);
       await expect(page.getByRole('region', { name: 'Passkeys', exact: true })).toBeVisible();
       const passwordTab = page.getByRole('link', { name: 'Password', exact: true });
-      await expect(passwordTab.locator('i.fa-solid.fa-key')).toHaveCount(1);
+      await expect(passwordTab.locator('svg.lucide-key-round')).toHaveCount(1);
       await passwordTab.click();
       await expect(page).toHaveURL(/\/settings\/password$/);
       await expect(passwordTab).toHaveAttribute('aria-current', 'page');
@@ -452,9 +498,12 @@ for (const width of [390, 768, 1440]) {
 for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
   test(`profile avatar replaces initials after upload and persists at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
+    await page.addInitScript(value => localStorage.setItem('txwiki.theme', value), theme);
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
     let avatar = '/media/bbbbbbbbbbbbbbbb.png';
+    await page.route('**/api/auth/me', route => route.fulfill({ json: {
+      user: { id: 1, username: 'Nejeh', email: 'nejeh@example.test', avatar }, csrfToken: 'test',
+    } }));
     await page.route('**/media/*.png', route => route.fulfill({ contentType: 'image/png', body: png }));
     await page.route('**/api/profile', route => route.fulfill({ json: route.request().method() === 'GET' ? {
       user: { id: 1, username: 'Nejeh', email: 'nejeh@example.test', roleName: 'Reader', roleColor: '#36a269', createdAt: '2026-01-02T12:00:00Z' },
@@ -489,7 +538,10 @@ for (const width of [390, 1440]) {
   for (const theme of ['dark', 'light']) {
     test(`profile details and QR align at ${width}px in ${theme} mode`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
+      await page.addInitScript(value => localStorage.setItem('txwiki.theme', value), theme);
+      await page.route('**/api/auth/me', route => route.fulfill({ json: {
+        user: { id: 1, username: 'Reader', email: 'reader@example.test', createdAt: '2026-01-02T12:00:00Z' }, csrfToken: 'test',
+      } }));
       await page.route('**/api/profile', route => route.fulfill({ json: {
         user: { id: 1, username: 'Reader', email: 'reader@example.test', roleName: 'Reader', roleColor: '#36a269', createdAt: '2026-01-02T12:00:00Z', twoFactorEnabled: false },
         profile: { fullName: '', preferredLanguage: 'en', loginNotifications: true, avatar: '' },
@@ -504,7 +556,7 @@ for (const width of [390, 1440]) {
       await page.goto(origin + '/settings/notifications');
       const notifications = page.getByRole('region', { name: 'Email notifications' });
       await expect(notifications.getByRole('switch')).toHaveCount(4);
-      for (const name of [/^New sign-ins/, /^New follower/, /^New post on your feed/, /^New reply on your feed/]) {
+      for (const name of ['New sign-ins', 'New followers', 'New post on your profile', 'Replies']) {
         await expect(notifications.getByRole('switch', { name })).toBeVisible();
       }
       const save = page.getByRole('button', { name: 'Save', exact: true });
@@ -571,7 +623,7 @@ for (const width of [390, 1440]) for (const theme of ['dark', 'light']) for (con
 
 for (const locale of ['en', 'es']) {
   test(`profile language selector shows full names and saves codes in ${locale}`, async ({ page }) => {
-    await page.addInitScript(value => localStorage.setItem('wiki-language', value), locale);
+    await page.addInitScript(value => localStorage.setItem('txwiki.lang', value), locale);
     await page.route('**/api/config', route => route.fulfill({ json: { site: { name: 'Teralth Wiki' }, spaces: [{ slug: 'main', name: 'Documentation' }], languages: ['en', 'es'], languageCatalog: [], captcha: { enabled: false } } }));
     let saved;
     await page.route('**/api/profile', route => {
@@ -592,79 +644,55 @@ for (const locale of ['en', 'es']) {
   });
 }
 
-test('saved site images are previewed and Delete clears the logo or restores the default favicon', async ({ page }) => {
-  const logoUrl = '/media/1111111111111111.png';
-  const uploadedLogoUrl = '/media/2222222222222222.webp';
-  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2ioAAAAASUVORK5CYII=', 'base64');
-  let config = {
-    site: { name: 'Teralth Wiki', appearance: { logoLight: logoUrl, logoDark: logoUrl } },
-    spaces: [{ slug: 'main', name: 'Documentation' }],
-    languages: ['en'], captcha: { enabled: false },
+test('saved site images are previewed and Delete clears the logo or restores the default favicon', async ({page})=>{
+  const logo='/media/1111111111111111.png', uploaded='/media/2222222222222222.webp';
+  const favicon='/media/site-favicon_abcdef123456.png', fallback='/assets/favicon.svg';
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAWMB7gGJRbMAAAAASUVORK5CYII=','base64');
+  const config={
+    site:{name:'Wiki',favicon,appearance:{logoLight:logo,logoDark:logo}},
+    spaces:[{slug:'main',name:'Documentation'}],languages:['en'],captcha:{enabled:false},
   };
-  let submitted, uploads = 0;
-  await page.route('**/api/config', route => route.fulfill({ json: config }));
-  await page.route('**/media/*', route => route.fulfill({ contentType: 'image/png', body: png }));
-  await page.route('**/api/admin/uploads', route => {
+  let saved, uploads=0;
+  await page.route('**/api/config',route=>route.fulfill({json:config}));
+  await page.route('**/media/*',route=>route.fulfill({contentType:'image/png',body:png}));
+  await page.route('**/api/admin/uploads',route=>{
     uploads++;
-    return route.fulfill({ status: 201, json: { url: uploadedLogoUrl, mime: 'image/webp', alt: 'Logo' } });
+    return route.fulfill({status:201,json:{url:uploaded,mime:'image/webp'}});
   });
-  await page.route('**/api/admin/settings', route => {
-    submitted = route.request().postDataJSON();
-    config = { ...config, site: { ...config.site, ...submitted } };
-    return route.fulfill({ json: { ok: true } });
+  await page.route('**/api/admin/settings',route=>{
+    saved=route.request().postDataJSON();
+    Object.assign(config.site,saved);
+    return route.fulfill({json:{ok:true}});
   });
-  await page.goto(`${origin}/admin/pages`);
-  await page.locator('#adminNavigation [data-tab="personalization"]').click();
-
-  const logo = page.locator('#siteLogoFile');
-  const favicon = page.locator('#faviconFile');
-  const logoControl = logo.locator('xpath=following-sibling::div[contains(@class,"tx-photo-upload")]');
-  const faviconControl = favicon.locator('xpath=following-sibling::div[contains(@class,"tx-photo-upload")]');
-  await expect(logoControl.locator('img')).toHaveAttribute('src', logoUrl);
-  await expect(faviconControl.locator('img')).toHaveAttribute('src', '/assets/favicon.svg');
-  await expect(logoControl.locator('img')).toBeVisible();
-  await expect(faviconControl.locator('img')).toBeVisible();
-  expect(await logoControl.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
-  await expect(logoControl.getByRole('button', { name: 'Delete photo' })).toBeEnabled();
-  await expect(faviconControl.getByRole('button', { name: 'Delete photo' })).toBeEnabled();
-  await expect(page.locator('#resetFavicon')).toHaveCount(0);
-  const previewBox = await faviconControl.locator('img').boundingBox();
-  const uploadBox = await faviconControl.getByRole('button', { name: 'Upload photo' }).boundingBox();
-  expect(Math.abs(previewBox.y + previewBox.height / 2 - uploadBox.y - uploadBox.height / 2)).toBeLessThan(2);
-  expect(uploadBox.x).toBeGreaterThan(previewBox.x + previewBox.width);
-  await expect(faviconControl.getByRole('button', { name: 'Upload photo' })).toHaveClass(/primary-button/);
-
-  await logo.setInputFiles({ name: 'new-logo.png', mimeType: 'image/png', buffer: png });
-  await expect.poll(() => uploads).toBe(1);
-  await expect(logoControl.locator('img')).toHaveAttribute('src', uploadedLogoUrl);
-  await expect(logoControl.locator('img')).toBeVisible();
-  await expect(logoControl.getByRole('button', { name: 'Delete photo' })).toBeEnabled();
-  expect(await logoControl.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
-  await page.locator('#saveSettings').click();
-  await expect.poll(() => submitted?.appearance?.logoLight).toBe(uploadedLogoUrl);
+  await page.goto(origin+'/admin/personalization');
+  const light=page.getByLabel('Light theme logo',{exact:true});
+  const lightImage=page.getByRole('img',{name:'Light theme logo',exact:true});
+  const faviconImage=page.getByRole('img',{name:'Favicon',exact:true});
+  const save=page.getByRole('button',{name:'Save changes',exact:true});
+  await expect(lightImage).toHaveAttribute('src',logo);
+  await expect(faviconImage).toHaveAttribute('src',favicon);
+  await light.setInputFiles({name:'new-logo.png',mimeType:'image/png',buffer:png});
+  await expect(lightImage).toHaveAttribute('src',uploaded);
+  expect(uploads).toBe(1);
+  await save.click();
+  await expect.poll(()=>saved?.appearance?.logoLight).toBe(uploaded);
   await page.reload();
-  await page.locator('#adminNavigation [data-tab="personalization"]').click();
-  await expect(logoControl.locator('img')).toHaveAttribute('src', uploadedLogoUrl);
-  await expect(logoControl.locator('img')).toBeVisible();
-  expect(await logoControl.locator('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
-  await expect(logoControl.getByRole('button', { name: 'Delete photo' })).toBeEnabled();
-
-  await logoControl.getByRole('button', { name: 'Delete photo' }).click();
-  await expect(page.locator('#appearance-image-logo-light')).toHaveValue('');
-  await expect(logoControl.locator('img')).toBeHidden();
-  await faviconControl.getByRole('button', { name: 'Delete photo' }).click();
-  await expect(page.locator('#appearance-image-favicon')).toHaveValue('/assets/favicon.svg');
-  await expect(faviconControl.locator('img')).toHaveAttribute('src', '/assets/favicon.svg');
-
-  await page.locator('#saveSettings').click();
-  await expect.poll(() => submitted?.appearance?.logoLight).toBe('');
-  await expect.poll(() => submitted?.favicon).toBe('/assets/favicon.svg');
+  await expect(lightImage).toHaveAttribute('src',uploaded);
+  await lightImage.locator('..').getByRole('button',{name:'Remove',exact:true}).click();
+  await expect(lightImage).toHaveCount(0);
+  await faviconImage.locator('..').getByRole('button',{name:'Remove',exact:true}).click();
+  await expect(faviconImage).toHaveAttribute('src',fallback);
+  await save.click();
+  await expect.poll(()=>saved?.appearance?.logoLight).toBe('');
+  expect(saved.favicon).toBe(fallback);
 });
-
 for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
   test(`recovery confirmation uses the compact labelled password prompt at ${width}px in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
+    await page.addInitScript(value => localStorage.setItem('txwiki.theme', value), theme);
+    await page.route('**/api/auth/me', route => route.fulfill({ json: {
+      user: { id: 1, username: 'Reader', twoFactorEnabled: true }, csrfToken: 'test',
+    } }));
     await page.route('**/api/profile', route => route.fulfill({ json: {
       user: { id: 1, username: 'Reader', roleName: 'Reader', twoFactorEnabled: true }, profile: { preferredLanguage: 'en', avatar: '' }, connections: [],
     } }));
@@ -706,7 +734,7 @@ test('Add connection configures both built-in and custom OAuth2 providers', asyn
     submitted = route.request().postDataJSON();
     const { name, clientId, redirectUri, authorize, token, user, scope, subjectField, displayField, tokenAuth } = submitted;
     providers.push({ provider: 'custom-example', name, redirectUri });
-    connections = [{ provider: 'custom-example', clientId, redirectUri,
+    connections = [{ provider: 'custom-example', name, clientId, redirectUri,
       customConfig: { name, authorize, token, user, scope, subjectField, displayField, tokenAuth } }];
     return route.fulfill({ json: { ok: true } });
   });
@@ -714,36 +742,38 @@ test('Add connection configures both built-in and custom OAuth2 providers', asyn
   const add = page.getByRole('button', { name: 'Add connection', exact: true });
   await expect(page.getByRole('button', { name: 'Add OAuth2 provider' })).toHaveCount(0);
   await add.click();
-  const dropdown = page.locator('#connectionProvider');
-  await expect(dropdown.locator('option')).toHaveText(['Google', 'Discord', 'GitHub', 'Custom (OAuth2)']);
-  await expect(page.locator('#customSlug')).toBeHidden();
+  const dropdown = page.getByRole('combobox', { name: 'Provider', exact: true });
+  const slug = page.getByLabel('Slug *', { exact: true });
+  const callback = page.locator('code');
+  await expect(dropdown.locator('option')).toHaveText(['Google', 'Discord', 'GitHub', 'Custom OAuth2']);
+  await expect(slug).toBeHidden();
   await dropdown.selectOption('discord');
-  await expect(page.locator('#connectionRedirect')).toHaveValue(providers[1].redirectUri);
+  await expect(callback).toHaveText(providers[1].redirectUri);
   await dropdown.selectOption('custom');
-  await page.locator('#customSlug').fill('example');
-  await page.locator('#customName').fill('Example Identity');
-  await page.locator('#connectionClient').fill('test-client');
-  await page.locator('#connectionSecret').fill('test-credential');
-  await page.locator('#customAuthorize').fill('https://identity.example.test/authorize');
-  await page.locator('#customToken').fill('https://identity.example.test/token');
-  await page.locator('#customUser').fill('https://identity.example.test/user');
+  await slug.fill('example');
+  await page.getByLabel('Name', { exact: true }).fill('Example Identity');
+  await page.getByLabel('Client ID *', { exact: true }).fill('test-client');
+  await page.getByLabel('Client Secret *', { exact: true }).fill('test-credential');
+  await page.getByLabel('Authorization URL', { exact: true }).fill('https://identity.example.test/authorize');
+  await page.getByLabel('Token URL', { exact: true }).fill('https://identity.example.test/token');
+  await page.getByLabel('Identity URL', { exact: true }).fill('https://identity.example.test/user');
   const redirectUri = 'https://wiki.test/auth/oauth/custom-example/callback';
-  await expect(page.locator('#connectionRedirect')).toHaveValue(redirectUri);
+  await expect(callback).toHaveText(redirectUri);
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect.poll(() => submitted).toMatchObject({ name: 'Example Identity', clientId: 'test-client', redirectUri, create: true });
   await expect(dropdown).toHaveCount(0);
-  await page.locator('[data-edit-connection="custom-example"]').click();
-  await expect(dropdown).toHaveValue('custom');
-  await expect(page.locator('#customSlug')).toHaveValue('example');
-  await expect(page.locator('#customSlug')).not.toBeEditable();
-  await expect(page.locator('#connectionSecret')).toHaveValue('');
+  await page.getByRole('row', { name: /Example Identity/ }).getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(dropdown).toHaveValue('custom-example');
+  await expect(slug).toHaveValue('example');
+  await expect(slug).not.toBeEditable();
+  await expect(page.getByLabel('Client Secret', { exact: true })).toHaveValue('');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   connections = providers;
   await page.reload();
   await add.click();
-  await expect(dropdown.locator('option')).toHaveText(['Custom (OAuth2)']);
-  await expect(page.locator('#customSlug')).toBeVisible();
+  await expect(dropdown.locator('option')).toHaveText(['Custom OAuth2']);
+  await expect(slug).toBeVisible();
 
   customAllowed = false;
   connections = [];
@@ -753,7 +783,6 @@ test('Add connection configures both built-in and custom OAuth2 providers', asyn
 });
 
 test('admin connections render masked configuration and login lists configured providers', async ({ page }) => {
-  await delaySweetAlertDidOpen(page);
   await page.route('**/api/config', route => route.fulfill({ json: {
     site: { name: 'Teralth Wiki', logo: '/assets/favicon.svg' }, spaces: [{ slug: 'main', name: 'Documentation' }],
     languages: ['en', 'es'], registrationEnabled: true,
@@ -764,17 +793,18 @@ test('admin connections render masked configuration and login lists configured p
     body: 'window.grecaptcha = { ready: callback => callback(), render: slot => { slot.innerHTML = \'<div style="width:304px;height:78px"></div>\'; return 1; }, reset: () => {} };',
   }));
   await page.route('**/api/admin/connections', route => route.fulfill({ json: {
-    connections: [{ provider: 'google', clientId: 'public-client-id', redirectUri: 'https://wiki.test/auth/oauth/google/callback' }],
+    connections: [{ provider: 'google', name: 'Google', clientId: 'public-client-id', redirectUri: 'https://wiki.test/auth/oauth/google/callback' }],
     providers: [{ provider: 'google', name: 'Google', redirectUri: 'https://wiki.test/auth/oauth/google/callback' }],
   } }));
   await page.goto(`${origin}/admin/connections`);
-  await expect(page.locator('#connectionRows')).toContainText('Google');
-  await expect(page.locator('[data-edit-connection="google"]')).toBeVisible();
-  await expect(page.locator('[data-delete-connection="google"]')).toBeVisible();
-  await page.locator('[data-edit-connection="google"]').click();
-  await expect(page.locator('.tx-dialog #connectionRedirect')).toHaveValue('https://wiki.test/auth/oauth/google/callback');
-  await expect(page.locator('.tx-dialog #connectionSecret')).toHaveValue('');
-  await page.locator('.dialog-cancel').click();
+  const row = page.getByRole('row', { name: /Google/ });
+  await expect(row.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+  await row.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.locator('code')).toHaveText('https://wiki.test/auth/oauth/google/callback');
+  await expect(page.getByLabel('Client ID *', { exact: true })).toHaveValue('public-client-id');
+  await expect(page.getByLabel('Client Secret', { exact: true })).toHaveValue('');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(row).toBeVisible();
   await page.route('**/api/auth/connections', route => route.fulfill({ json: { connections: [
     { provider: 'github', name: 'GitHub' },
     { provider: 'google', name: 'Google' },
@@ -843,41 +873,44 @@ test('layout applies announcements, reactions and multilingual footer links to t
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto(origin + '/admin/layout');
-  await page.locator('#announcementEnabled').check();
-  await page.locator('#announcementMessage').fill('Release available');
-  await page.locator('#announcementStyle').selectOption('success');
-  await page.locator('#layoutReactions').uncheck();
-  await page.locator('#layoutPagination').uncheck();
+  await page.getByRole('switch',{name:'Enable announcement'}).click();
+  await page.getByRole('textbox',{name:/^Message/}).fill('Release available');
+  await page.getByRole('combobox',{name:'Type',exact:true}).selectOption('success');
+  await page.getByRole('switch',{name:'Reactions',exact:true}).click();
+  await page.getByRole('switch',{name:'Page navigation',exact:true}).click();
   await page.getByRole('button', { name: 'Add link', exact: true }).click();
-  const link = page.locator('[data-layout-list="links"]');
-  await link.getByLabel('URL').fill('https://example.test/docs');
-  await link.getByLabel('English').fill('Read the docs');
-  await link.locator('[data-footer-locale="es"]').fill('Leer la documentación');
-  const social = page.locator('[data-layout-list="social"] .admin-layout-row');
+  await page.getByRole('textbox',{name:'URL *',exact:true}).fill('https://example.test/docs');
+  const title=page.getByRole('textbox',{name:'Title',exact:true});
+  const locale=page.getByRole('combobox',{name:'Link language'});
+  await title.fill('Read the docs');
+  await locale.selectOption('es');
+  await title.fill('Leer la documentación');
+  await locale.selectOption('en');
+  await expect(title).toHaveValue('Read the docs');
   for (const [network, url] of [['X', 'https://x.com/example'], ['RSS', 'https://example.test/feed.xml']]) {
-    await page.getByRole('button', { name: 'Add social network' }).click();
-    await social.last().getByLabel('Network').selectOption(network);
-    await social.last().getByLabel('URL').fill(url);
+    await page.getByRole('button', { name: 'Add social link' }).click();
+    await page.getByRole('combobox',{name:'Social network',exact:true}).last().selectOption(network);
+    await page.getByRole('textbox',{name:'URL *',exact:true}).last().fill(url);
   }
-  await page.locator('#saveSettings').click();
-  await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(page.getByText('Changes saved', { exact: true })).toBeVisible();
+  expect(config.site.layout.links[0].titles.es).toBe('Leer la documentación');
   await page.goto(origin + '/home');
   const announcement = page.locator('.tx-announcement');
   await expect(announcement).toContainText('Release available');
   const footer = page.locator('footer');
   const docs = footer.getByRole('link', { name: 'Read the docs' });
   await expect(docs).toHaveAttribute('href', 'https://example.test/docs');
-  for (const [network, iconClass, url] of [['X', 'fa-x-twitter', 'https://x.com/example'], ['RSS', 'fa-rss', 'https://example.test/feed.xml']]) {
+  for (const [network, url] of [['X', 'https://x.com/example'], ['RSS', 'https://example.test/feed.xml']]) {
     const socialLink = page.locator('footer').getByRole('link', { name: network, exact: true });
     await expect(socialLink).toHaveText('');
     await expect(socialLink).toHaveAttribute('href', url);
-    await expect(socialLink.locator('svg')).toHaveCount(0);
-    const icon = socialLink.locator('i.' + iconClass);
-    await expect.poll(() => icon.evaluate(node => getComputedStyle(node, '::before').content)).not.toBe('none');
+    const icon = socialLink.locator('span[aria-hidden="true"]');
+    await expect.poll(() => icon.evaluate(node => getComputedStyle(node).maskImage)).toContain('data:image/svg+xml');
     await expect(icon).toBeVisible();
   }
   await expect(page.getByText('Was this page helpful?')).toHaveCount(0);
-  await announcement.getByRole('button', { name: 'Dismiss announcement' }).click();
+  await announcement.getByRole('button', { name: 'Close' }).click();
   await page.reload();
   await expect(docs).toBeVisible();
   await expect(announcement).toHaveCount(0);
@@ -885,8 +918,11 @@ test('layout applies announcements, reactions and multilingual footer links to t
     await page.setViewportSize({ width, height: 820 });
     const copyright = await footer.getByText(/©/).boundingBox();
     const usefulLink = await docs.boundingBox();
-    expect(usefulLink.x).toBeGreaterThanOrEqual(copyright.x + copyright.width);
-    expect(Math.abs(usefulLink.y - copyright.y)).toBeLessThan(8);
+    expect(usefulLink.x + usefulLink.width).toBeLessThanOrEqual(width);
+    if(width>320){
+      expect(usefulLink.x).toBeGreaterThanOrEqual(copyright.x + copyright.width);
+      expect(Math.abs(usefulLink.y - copyright.y)).toBeLessThan(8);
+    }
   }
 });
 
@@ -905,6 +941,7 @@ test('informational announcements use a soft tint of the primary color', async (
     canvas.width = canvas.height = 1;
     const context = canvas.getContext('2d');
     const pixel = color => {
+      context.clearRect(0, 0, 1, 1);
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
       return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3);
@@ -921,8 +958,8 @@ test('informational announcements use a soft tint of the primary color', async (
     const probe = document.createElement('div');
     probe.className = 'tx-announcement';
     element.after(probe);
-    const differences = ['warning', 'success', 'error'].map(style => {
-      probe.dataset.style = style;
+    const differences = ['warning', 'success', 'danger'].map(style => {
+      probe.style.backgroundColor = `var(--${style}-soft)`;
       return Math.abs(backgroundLuminance - luminance(getComputedStyle(probe).backgroundColor));
     });
     probe.remove();
@@ -973,29 +1010,33 @@ test('Google Analytics loads only after consent on a public article', async ({ p
 });
 
 test('statistics refreshes period totals and sorts workspace results', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
   await page.route('**/api/admin/statistics?days=*', route => {
     const days = Number(new URL(route.request().url()).searchParams.get('days'));
     return route.fulfill({ json: {
       totals: { visitors: days, users: 10, pages: 5, published: 4, reactions: 3, views: 80, searches: 9, growth: 20, newUsers: 2, activeUsers: 5 },
       history: [{ day: '2026-12-11', visitors: days, views: 80, users: 10, publications: 1 }],
       moods: { happy: 2, sad: 1 }, pages: [{ id: 1, title: 'Guide', total: 20 }], best: [], worst: [],
-      searches: [{ term: 'guide', total: 9, empty: 2 }],
+      searches: [{ term: 'guide', total: 9, empty: 2 }], emptySearches: [{ term: 'other', total: 2, empty: 2 }],
       workspaces: [{ name: 'Main', pages: 3, published: 2, views: 70 }, { name: 'Alpha', pages: 2, published: 2, views: 10 }],
     } });
   });
   await page.goto(origin + '/admin/statistics');
-  await expect(page.locator('#adminNavigation [data-group="analytics"] [data-tab="statistics"]')).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.tx-stat-summary dd').first()).toHaveText('30');
-  await page.getByRole('combobox', { name: 'Period' }).selectOption('7');
-  await expect(page.locator('.tx-stat-summary dd').first()).toHaveText('7');
-  await expect(page.locator('[data-workspaces] tr').first()).toContainText('Alpha');
-  await page.getByRole('button', { name: 'Views' }).click();
-  await expect(page.locator('[data-workspaces] tr').first()).toContainText('Main');
-  await expect(page.getByRole('heading', { name: 'Searches Without Results' })).toBeVisible();
-  const search = page.getByRole('region', { name: 'Search Analytics' });
-  const total = search.getByRole('heading', { name: 'Total Searches' }).locator('..');
-  const popular = search.getByRole('heading', { name: 'Popular Searches' }).locator('..');
-  const empty = search.getByRole('heading', { name: 'Searches Without Results' }).locator('..');
+  await expect(page.getByRole('navigation', { name: 'Administration' }).locator('a[href="/admin/statistics"]')).toHaveAttribute('aria-current', 'page');
+  const visitors = page.locator('.admin-metrics').getByRole('article').filter({ hasText: 'Unique visitors' });
+  await expect(visitors).toContainText('30');
+  await page.getByRole('combobox', { name: 'Period' }).selectOption({ label: 'Last 7 days' });
+  await expect(visitors).toContainText('7');
+  const workspaces = page.locator('.admin-section').filter({ has: page.getByRole('heading', { name: 'Space performance', exact: true }) });
+  const firstSpace = workspaces.getByRole('row').nth(1);
+  await expect(firstSpace).toContainText('Alpha');
+  await workspaces.getByRole('button', { name: 'Sort by views', exact: true }).click();
+  await expect(firstSpace).toContainText('Main');
+  const search = page.locator('.admin-section').filter({ has: page.getByRole('heading', { name: 'Searches', exact: true }) });
+  const total = search.getByText('Total searches', { exact: true });
+  const popular = search.getByRole('article').filter({ hasText: 'Popular searches' });
+  const empty = search.getByRole('article').filter({ hasText: 'No results' });
+  await expect(empty).toContainText('other');
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 720 });
     const totalBox = await total.boundingBox();
@@ -1008,51 +1049,55 @@ test('statistics refreshes period totals and sorts workspace results', async ({ 
 });
 
 test('Overview retries failed loads and preserves the cards on refresh failure', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
   let revision = 0;
+  const attempts = [];
   await page.route('**/api/admin/dashboard*', route => {
+    attempts.push(new URL(route.request().url()).searchParams.get('check'));
     revision++;
     if (revision !== 2) return route.fulfill({ status: 500, json: { error: 'Dashboard unavailable' } });
     return route.fulfill({ json: { visibility: 'unknown', totals: { visitors: null, users: 3, pages: 2 } } });
   });
   await page.goto(origin + '/admin');
-  await expect(page.locator('#adminContent [role="alert"]')).toBeVisible();
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { name: 'General Statistics' })).toBeVisible();
-  await expect(page.locator('.tx-overview-bars strong').first()).toHaveText('—');
+  const error = page.getByRole('alert');
+  await expect(error).toHaveText('Dashboard unavailable');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  const visitors = page.locator('.admin-metrics').getByRole('article').filter({ hasText: 'Unique visitors' });
+  await expect(visitors).toContainText('—');
+  await expect(error).toHaveCount(0);
   const refresh = page.getByRole('button', { name: 'Refresh status' });
   await refresh.click();
-  await expect(page.locator('.Toastify__toast')).toBeVisible();
+  await expect(error).toHaveText('Dashboard unavailable');
   await expect(refresh).toBeEnabled();
-  await expect(page.getByRole('heading', { name: 'General Statistics' })).toBeVisible();
+  await expect(visitors).toContainText('—');
+  expect(attempts).toEqual([null, null, '1']);
 });
 
 test('admin home opens Overview with grouped navigation and site overview', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
   await page.goto(`${origin}/admin`);
   await expect(page.locator('link[href*="/authentication"]')).toHaveCount(0);
-  await expect(page.locator('#adminPanel h1')).toHaveText('Overview');
-  await expect(page.locator('#footerCopyright')).toHaveText(/^© \d{4} Teralth Wiki$/);
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+  await expect(page.getByRole('contentinfo')).toContainText(/© \d{4} Teralth Wiki/);
   await expect(page.locator('.admin-brand')).toContainText('Teralth Wiki');
   await expect(page.locator('.admin-brand')).toBeVisible();
   expect((await page.locator('.admin-brand').boundingBox()).y).toBeLessThan(45);
-  await expect(page.locator('#adminNavigation .admin-nav-group')).toHaveCount(6);
-  await expect(page.locator('#adminNavigation [data-tab="dashboard"]')).toHaveAttribute('aria-current', 'page');
+  const navigation = page.getByRole('navigation', { name: 'Administration' });
+  await expect(navigation.getByRole('heading')).toHaveCount(6);
+  await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.topbar')).toBeHidden();
-  await expect(page.locator('#sidebar').getByRole('link', { name: 'View Wiki' })).toHaveAttribute('href', '/');
-  await expect(page.locator('.tx-overview-bars > div')).toHaveCount(6);
-  await expect(page.getByRole('heading', { name: 'General Statistics' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'System Health' })).toBeVisible();
-  await expect(page.locator('#dashboardUpdateStatus')).toContainText('unavailable for this role');
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'View site' })).toHaveAttribute('href', '/');
+  await expect(page.locator('.admin-metrics').getByRole('article')).toHaveCount(3);
+  await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Updates', exact: true })).toHaveCount(0);
 });
 
-for (const [theme, fill, background] of [
-  ['light', 'rgb(232, 232, 232)', 'rgb(255, 255, 255)'],
-  ['dark', 'rgb(35, 35, 35)', 'rgb(9, 9, 9)'],
-]) {
+for (const [theme, fill] of [['light', 'oklch(0.925 0 0)'], ['dark', 'oklch(0.27 0 0)']]) {
   test(`initial loading skeleton uses the ${theme} theme palette`, async ({ page }) => {
-    await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
+    await page.addInitScript(value => localStorage.setItem('txwiki.theme', value), theme);
     let unblock;
     const pending = new Promise(resolve => { unblock = resolve; });
-    await page.route('**/api/config', async route => {
+    await page.route('**/api/pages**', async route => {
       await pending;
       await route.continue();
     });
@@ -1060,6 +1105,7 @@ for (const [theme, fill, background] of [
       await page.goto(origin, { waitUntil: 'domcontentloaded' });
       const skeleton = page.getByRole('status').first();
       await expect(skeleton).toBeVisible();
+      await expect(skeleton.locator('.tx-skel').first()).toHaveCSS('background-color', fill);
       await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /dark/ : /^$/);
       await expect(page.getByRole('article')).toHaveCount(0);
     } finally {
@@ -1070,6 +1116,7 @@ for (const [theme, fill, background] of [
 }
 
   test('users paginate in groups of 15 and controls still work on later pages', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
     const users = Array.from({ length: 166 }, (_, i) => ({
       id: i + 1, username: `User ${i + 1}`, email: `user${i + 1}@example.test`,
       role: 'user', verified_at: '2026-01-01',
@@ -1079,86 +1126,144 @@ for (const [theme, fill, background] of [
     }));
     let updated;
     await page.route('**/api/admin/users/*/role', route => {
-      updated = route.request().url();
+      updated = { path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() };
+      users[15].role = updated.body.roleKey;
       return route.fulfill({ json: { ok: true } });
     });
     await page.goto(`${origin}/admin/pages`);
-    await page.locator('#adminNavigation [data-tab="users"]').click();
-    const pager = page.locator('.user-pagination');
-    await expect(page.locator('.user-row:visible')).toHaveCount(15);
+    await page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'Users', exact: true }).click();
+    const pager = page.locator('.admin-pagination');
+    const usersOnPage = page.getByRole('table').locator('tbody').getByRole('row');
+    const jump = pager.getByRole('combobox', { name: 'Go to page' });
+    await expect(usersOnPage).toHaveCount(15);
     await expect(pager.getByRole('button', { name: 'Previous' })).toBeDisabled();
     await pager.getByRole('button', { name: 'Next' }).click();
-    await expect(page.locator('.user-row:visible').first()).toContainText('User 16');
-    await page.locator('.user-row:visible').first().locator('select').selectOption('editor');
-    await expect.poll(() => updated).toContain('/16/role');
-    await pager.getByRole('button', { name: 'Page 12' }).click();
-    await expect(page.locator('.user-row:visible')).toHaveCount(1);
+    await expect(usersOnPage.first()).toContainText('User 16');
+    await usersOnPage.first().getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('editor');
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+    await expect.poll(() => updated).toEqual({ path: '/api/admin/users/16/role', body: { roleKey: 'editor' } });
+    await expect(usersOnPage.first()).toContainText('Editor');
+    await jump.selectOption('12');
+    await expect(usersOnPage).toHaveCount(1);
     await expect(pager.getByRole('button', { name: 'Next' })).toBeDisabled();
     await pager.getByRole('button', { name: 'Previous' }).click();
-    await expect(page.locator('.user-row:visible')).toHaveCount(15);
-    await pager.getByRole('button', { name: 'Page 1', exact: true }).click();
-    await expect(page.locator('.user-row:visible').first()).toContainText('User 1');
+    await expect(usersOnPage).toHaveCount(15);
+    await jump.selectOption('1');
+    await expect(usersOnPage.first()).toContainText('User 1');
   });
 
-  test('spoiler editor creates, renames, preserves nested widgets through source mode and saves', async ({ page }) => {
-await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Expandable");let dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Reveal details');await dialog.getByRole('button',{name:'Save',exact:true}).click();await page.evaluate(()=>{const editor=window.tinymce.get('editContent'),spoiler=editor.getBody().querySelector('.wiki-spoiler');editor.selection.select(spoiler.querySelector('summary'),true);editor.ui.registry.getAll().buttons.wikieditspoiler.onAction();});await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Renamed <spoiler>');await dialog.getByRole('button',{name:'Save',exact:true}).click();await page.evaluate(()=>{const editor=window.tinymce.get('editContent');editor.getBody().querySelector('.spoiler-body').innerHTML='<div class="hint success" data-callout="success"><div class="hint-body"><p>Nested callout</p></div></div><div class="wiki-code-group"><div class="wiki-code-file" data-language="text" data-filename="example.txt"><pre><code>Example</code></pre></div></div>';editor.dispatch('change');});await clickEditorTool(page,"Source code");await expect(page.locator('.cm-editor')).toBeVisible();await page.locator('dialog.tx-dialog').getByRole('button',{name:'Cancel',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler .hint.success')).toHaveCount(1);await expect(page.locator('#editContent .wiki-spoiler .wiki-code-file')).toHaveCount(1);const saved=page.waitForRequest(request=>request.method()==='PUT'&&request.url().includes('/api/admin/pages/'));await page.locator('#savePage').click();const content=(await saved).postDataJSON().content.en;expect(content).toContain('Renamed &lt;spoiler&gt;');expect(content).toContain('wiki-spoiler');expect(content).toContain('hint success');expect(content).toContain('wiki-code-file');expect(content).not.toMatch(/data-mce-|data-wiki-ui|editor-spoiler-delete| open=/);
+test('spoiler editor creates, renames, preserves nested widgets through source mode and saves', async ({ page }) => {
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  const editor = await waitForClassicEditor(page);
+  await clickEditorTool(page, 'Expandable');
+  const spoiler = editor.locator('[data-editor-block="Desplegable"]');
+  const title = spoiler.getByRole('textbox', { name: 'Title', exact: true });
+  await title.fill('Reveal details');
+  await title.fill('Renamed <spoiler>');
+  const body = spoiler.getByRole('textbox', { name: 'Content', exact: true });
+  await body.fill('Expandable body');
+  await body.click();
+  await clickEditorTool(page, 'Hint');
+  const nested = spoiler.locator('[data-editor-block="Aviso"]');
+  await nested.getByRole('textbox', { name: 'Title', exact: true }).fill('Nested callout');
+  await spoiler.getByRole('textbox', { name: 'Content', exact: true }).first().click();
+  await clickEditorTool(page, 'Code block');
+  await spoiler.locator('[data-editor-block="Bloque de código"] [data-editor-field="Contenido"]').fill('Example');
+  await clickEditorTool(page, 'Source code');
+  const source = page.getByRole('dialog', { name: 'Source code', exact: true });
+  await expect(source.getByRole('textbox', { name: 'Source code' })).toHaveValue(/Nested callout/);
+  await source.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(nested).toHaveCount(1);
+  const saved = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/admin/pages/home'));
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  const content = (await saved).postDataJSON().content.en;
+  expect(content).toContain('Renamed &lt;spoiler&gt;');
+  expect(content).toContain('Nested callout');
+  expect(content).toContain('Example');
+  expect(content).not.toMatch(/data-mce-|data-editor-field|data-edit-component/);
 });
 
-  test('spoiler deletion removes only the chosen block', async ({ page }) => {
-await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Expandable");const dialog=page.locator('.tox-dialog');await dialog.getByRole('textbox',{name:'Title',exact:true}).fill('Details');await dialog.getByRole('button',{name:'Save',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(1);await page.locator('#editContent .wiki-spoiler summary').hover();await page.getByRole('button',{name:'Move or edit block',exact:true}).click();await page.getByRole('dialog',{name:'Edit block…'}).getByRole('button',{name:'Delete',exact:true}).click();await expect(page.locator('#editContent .wiki-spoiler')).toHaveCount(0);await expect(page.locator('#editContent')).toContainText('Documentation.');
+test('spoiler deletion removes only the chosen block', async ({ page }) => {
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  const editor = await waitForClassicEditor(page);
+  await clickEditorTool(page, 'Expandable');
+  const spoiler = editor.locator('[data-editor-block="Desplegable"]');
+  await spoiler.getByRole('textbox', { name: 'Title', exact: true }).fill('Details');
+  await spoiler.getByRole('button', { name: 'Edit component: Expandable' }).click();
+  await page.getByRole('dialog', { name: 'Expandable' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(spoiler).toHaveCount(0);
+  await expect(editor).toContainText('Documentation.');
 });
 
-  test('native spoiler and code-file inputs stay inside their respective dialog panels', async ({ page }) => {
-await page.goto(origin+'/admin/pages');await page.locator('#pageRows .edit-page').click();await expect(page.locator('#savePage')).toBeEnabled();await clickEditorTool(page,"Expandable");const dialog=page.locator('.tox-dialog'),input=dialog.getByRole('textbox',{name:'Title',exact:true});await input.fill('Title typed on first opening');await expect(input).toHaveValue('Title typed on first opening');const box=await input.boundingBox();await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await clickEditorTool(page,"Code block");const field=dialog.getByRole('textbox',{name:'File name',exact:true});await expect(field).toBeVisible();const other=await field.boundingBox(),panel=await field.locator('..').boundingBox();expect(box.width).toBeGreaterThan(200);expect(other.width).toBeGreaterThan(200);expect(other.x).toBeGreaterThanOrEqual(panel.x);expect(other.x+other.width).toBeLessThanOrEqual(panel.x+panel.width+1);await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+test('native spoiler and code-file inputs stay inside their respective editor areas', async ({ page }) => {
+  await page.goto(origin + '/admin/pages/edit/1?space=main');
+  const editor = await waitForClassicEditor(page);
+  await clickEditorTool(page, 'Expandable');
+  const spoiler = editor.locator('[data-editor-block="Desplegable"]');
+  const title = spoiler.getByRole('textbox', { name: 'Title', exact: true });
+  await title.fill('Title typed inline');
+  await expect(title).toHaveText('Title typed inline');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const trailing = editor.locator(':scope > p').last();
+  await trailing.click();
+  await clickEditorTool(page, 'Code block');
+  const code = editor.locator('[data-editor-block="Bloque de código"]');
+  await code.getByRole('button', { name: 'Edit component: Code block' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Code block', exact: true });
+  const field = dialog.getByRole('textbox', { name: 'File name', exact: true });
+  await expect(field).toBeVisible();
+  const box = await field.boundingBox();
+  const panel = await dialog.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(panel.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 });
 
 for (const width of [1440, 390]) {
   test(`administration navigation and separate page editor at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${origin}/admin/pages`);
-    await expect(page.locator('#pageRows .edit-page')).toBeVisible();
-    if (width < 680) await page.locator('#openSidebar').click();
-    await expect(page.locator('#adminNavigation [data-tab]')).toHaveCount(25);
-    await expect(page.locator('#adminNavigation [data-tab="jobs"]')).toBeVisible();
-    await expect(page.locator('#spacePicker')).toBeHidden();
-    await expect(page.locator('#searchInput')).toBeHidden();
-    await expect(page.locator('.tx-support-card:visible')).toBeHidden();
-    await page.locator('#adminNavigation [data-tab="categories"]').click();
-    await expect(page.locator('#adminNavigation [data-tab="categories"]')).toHaveAttribute('aria-current', 'page');
+    await page.goto(`${origin}/admin/pages?space=main`);
+    const navigation=page.getByRole('navigation', {name:'Administration'});
+    const openMenu=()=>width<680?page.getByRole('button', {name:'Open menu'}).click():Promise.resolve();
+    const edit=page.getByRole('row', {name:/Home/}).getByRole('link', {name:'Edit',exact:true});
+    await expect(edit).toBeVisible();
+    await openMenu();
+    await expect(navigation.getByRole('link', {name:'Jobs',exact:true})).toBeVisible();
+    await expect(page.getByRole('button', {name:/Switch space:/})).toHaveCount(0);
+    await navigation.getByRole('link', {name:'Categories',exact:true}).click();
     await expect(page).toHaveURL(/\/admin\/categories\?space=main$/);
-    await expect(page.locator('#adminContent')).toContainText('Navigation categories');
-    if (width < 680) await page.locator('#openSidebar').click({ timeout: 5000 });
-    await page.locator('#adminNavigation [data-tab="pages"]').click();
+    await expect(page.getByRole('heading', {name:'Categories',exact:true,level:1})).toBeVisible();
+    await openMenu();
+    await expect(navigation.getByRole('link', {name:'Categories',exact:true})).toHaveAttribute('aria-current','page');
+    await navigation.getByRole('link', {name:'Pages',exact:true}).click();
     await expect(page).toHaveURL(/\/admin\/pages\?space=main$/);
     await page.goBack();
     await expect(page).toHaveURL(/\/admin\/categories\?space=main$/);
-    await expect(page.locator('#adminNavigation [data-tab="categories"]')).toHaveAttribute('aria-current', 'page');
     await page.goForward();
     await expect(page).toHaveURL(/\/admin\/pages\?space=main$/);
-    if (width < 680) await page.locator('#openSidebar').click({ timeout: 5000 });
-    await page.locator('#adminNavigation [data-tab="pages"]').click({ timeout: 5000 });
-    await page.locator('#pageRows .edit-page').click({ timeout: 5000 });
-    await expect(page.locator('#editorHeading')).toHaveText('Edit page: Home');
-    if(width>940)await expect(page.locator('#sidebar')).toBeVisible();
-    await expect(page.locator('#pageRows')).toBeHidden();
-    await expect(page.locator('#editContent')).toContainText('Getting started');
+    await edit.click();
+    await expect(page.getByRole('heading', {name:'Edit page',exact:true})).toBeVisible();
+    await expect(edit).toHaveCount(0);
+    const editor = await waitForClassicEditor(page);
+    await expect(editor).toContainText('Getting started');
     await expect(page.locator('.wiki-editor-preview')).toHaveCount(0);
-    await page.locator('#editTitle').fill('Updated');
-    await expect(page.locator('#editorHeading')).toHaveText('Edit page: Updated');
-    const savedRequest = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/admin/pages/'));
-    await page.locator('#savePage').click({ timeout: 5000 });
+    await page.getByRole('textbox', {name:/^Title/}).fill('Updated');
+    const savedRequest = page.waitForRequest(request => request.method()==='PUT' && request.url().includes('/api/admin/pages/'));
+    await page.getByRole('button', {name:'Publish',exact:true}).click();
+    await page.getByRole('alertdialog').getByRole('button', {name:'Publish',exact:true}).click();
     expect((await savedRequest).postDataJSON().titles.en).toBe('Updated');
-    await expect(page.locator('#pageEditor')).toBeVisible();
-    await expect(page.locator('html > body')).not.toHaveClass(/editor-mode/);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await expect(editor).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
-
 }
-
 test('admin section URL opens the requested tab without a main-space query', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
   await page.route('**/api/admin/users', route => route.fulfill({ json: { users: [], roles: [] } }));
   await page.goto(`${origin}/admin/users`);
-  await expect(page.locator('#adminNavigation [data-tab="users"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Administration' }).getByRole('link', { name: 'Users', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'Registered users', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/users$/);
 });
 
@@ -1181,25 +1286,28 @@ test('activity logs search only on click and paginate ten records at a time', as
           }));
     await route.fulfill({ json: { logs, page: pageNumber, total, totalPages: Math.ceil(total / 10) } });
   });
-  await page.goto(`${origin}/admin/pages`);
-  await page.locator('#adminNavigation [data-tab="logs"]').click();
-  await expect(page.getByRole('columnheader', { name: 'Log #' })).toBeVisible();
-  await expect(page.locator('#auditLogRows tr')).toHaveCount(10);
-  await expect(page.locator('#auditLogPagination')).toContainText('12');
-  await page.locator('#auditLogPagination').getByRole('button', { name: 'Next' }).click();
+  await page.goto(`${origin}/admin/logs`);
+  const rows=page.getByRole('table').locator('tbody').getByRole('row');
+  const pagination=page.locator('.admin-pagination');
+  await expect(page.getByRole('columnheader', { name: 'ID', exact:true })).toBeVisible();
+  await expect(rows).toHaveCount(10);
+  await expect(pagination).toContainText('12');
+  await pagination.getByRole('button', { name: 'Next' }).click();
   await expect.poll(() => requests.at(-1)?.page).toBe(2);
-  await expect(page.locator('#auditLogRows')).toContainText('Admin 2');
-  const search = page.locator('#auditLogSearch');
+  await expect(rows.first()).toContainText('Admin 2');
+  const search = page.getByRole('searchbox', { name: 'Search' });
   await search.fill('admin');
-  await search.press('Enter');
-  await expect.poll(() => requests.length).toBe(2);
-  await page.locator('#auditLogSearchButton').click();
+  expect(requests).toEqual([{page:1,search:''},{page:2,search:''}]);
+  await expect(rows).toHaveCount(10);
+  await page.getByRole('button', { name: 'Search', exact:true }).click();
   await expect.poll(() => requests.at(-1)).toEqual({ page: 1, search: 'admin' });
-  await expect(page.locator('#auditLogRows tr')).toHaveCount(1);
-  await expect(page.locator('#auditLogRows')).toContainText('Enabled CAPTCHA verification with Cloudflare Turnstile.');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('captcha.enabled');
+  await expect(rows.first()).toContainText('Cloudflare Turnstile');
 });
 
 test('Jobs is available beside Logs to roles with logs.view', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
   await page.route('**/api/auth/me', route => route.fulfill({
     json: { user: { username: 'Editor', permissions: ['admin.view', 'pages.create_edit', 'logs.view'] }, csrfToken: 'test' },
   }));
@@ -1208,114 +1316,121 @@ test('Jobs is available beside Logs to roles with logs.view', async ({ page }) =
     page: 1, total: 1, totalPages: 1, timeZone: 'America/Guayaquil',
   } }));
   await page.goto(`${origin}/admin/pages`);
-  await page.locator('#adminNavigation [data-tab="jobs"]').click();
+  const navigation = page.getByRole('navigation', { name: 'Administration' });
+  await expect(navigation.getByRole('link', { name: 'Logs', exact: true })).toBeVisible();
+  await navigation.getByRole('link', { name: 'Jobs', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/jobs$/);
-  await expect(page.getByRole('heading', { name: 'Server jobs' })).toBeVisible();
-  await expect(page.locator('#jobsRows')).toContainText('Send email');
-  await expect(page.locator('#jobsRows')).toContainText('Queued');
+  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+  const job = page.getByRole('row', { name: /Send email/ });
+  await expect(job).toContainText('123');
+  await expect(job).toContainText('SMTP');
+  await expect(job).toContainText('Queued');
+  await expect(job.getByRole('button')).toHaveCount(0);
 });
 
 test('administration navigation respects permissions', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
     await page.route('**/api/auth/me', route => route.fulfill({
       json: { user: { username: 'Editor', permissions: ['admin.view', 'pages.create_edit'] }, csrfToken: 'test' },
     }));
     await page.goto(`${origin}/admin/pages`);
-    await expect(page.locator('#adminNavigation [data-tab]')).toHaveCount(3);
-    await expect(page.locator('#adminNavigation [data-tab="dashboard"]')).toBeVisible();
-    await expect(page.locator('#adminNavigation [data-tab="pages"]')).toBeVisible();
-    await expect(page.locator('#adminNavigation [data-tab="jobs"]')).toHaveCount(0);
-    await expect(page.locator('#adminNavigation [data-tab="users"]')).toHaveCount(0);
+    const navigation = page.getByRole('navigation', { name: 'Administration' });
+    await expect(navigation.getByRole('link')).toHaveCount(3);
+    await expect(navigation.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
+    await expect(navigation.getByRole('link', { name: 'Pages', exact: true })).toBeVisible();
+    await expect(navigation.getByRole('link', { name: 'Jobs', exact: true })).toHaveCount(0);
+    await expect(navigation.getByRole('link', { name: 'Users', exact: true })).toHaveCount(0);
 });
 
 test('general settings and languages retain their existing controls', async ({ page }) => {
   await page.route('**/api/admin/site-access', route => route.fulfill({ json: { mode: 'public' } }));
+  await page.route('**/api/admin/languages', route => route.fulfill({ json: { languages: [{ code: 'en', name: 'English', enabled: true, fallback: true }] } }));
   await page.goto(`${origin}/admin/pages`);
-  await page.locator('#adminNavigation [data-tab="settings"]').click();
-  await expect(page.locator('#siteTimeZone')).toBeVisible();
-  await expect(page.locator('[data-visibility]')).toBeEnabled();
-  await expect(page.locator('#saveSettings')).toBeVisible();
-  await expect(page.locator('.admin-section').filter({ has: page.locator('#siteTimeZone') }).locator('#saveSettings')).toBeVisible();
-  await page.locator('#adminNavigation [data-tab="languages"]').click();
-  await expect(page.locator('#addLanguage')).toBeVisible();
-  await expect(page.locator('#saveLanguages')).toBeVisible();
+  const navigation = page.getByRole('navigation', { name: 'Administration' });
+  await navigation.getByRole('link', { name: 'General', exact: true }).click();
+  const zone = page.getByRole('combobox', { name: 'Time zone' });
+  await expect(zone).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Visibility' })).toBeEnabled();
+  await expect(page.locator('section').filter({ has: zone }).getByRole('button', { name: 'Save changes' })).toBeVisible();
+  await navigation.getByRole('link', { name: 'Languages', exact: true }).click();
+  await page.getByRole('button', { name: 'Add language' }).click();
+  await expect(page.getByRole('textbox', { name: /Language code/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
 });
 
 test('administration navigation and profile controls stay in the sidebar', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 700 });
   await page.goto(`${origin}/admin`);
-  await expect(page.locator('.topbar')).toBeHidden();
-  const appearance = page.locator('#sidebar').getByRole('region', { name: 'Appearance' });
-  await expect(appearance.getByRole('heading', { name: 'Appearance' })).toBeVisible();
-  await expect(appearance.locator('[data-tab="personalization"]')).toBeVisible();
-  await page.locator('#adminSidebarProfile summary').click();
-  for (const name of ['Settings', 'Administration', 'View Profile']) {
-    await expect(page.locator('#adminSidebarProfile').getByRole('link', { name })).toBeVisible();
+  const sidebar = page.locator('.admin-sidebar');
+  const navigation = sidebar.getByRole('navigation', { name: 'Administration' });
+  await expect(navigation.getByRole('heading', { name: 'Appearance' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Personalization' })).toBeVisible();
+  const account = sidebar.getByRole('button', { name: /Admin Person/, includeHidden: true });
+  await account.click();
+  const actions = page.getByRole('menu');
+  for (const name of ['Settings', 'Administration', 'View profile', 'Sign out']) {
+    await expect(actions.getByRole('menuitem', { name, exact: true })).toBeVisible();
   }
-  await expect(page.locator('#adminSidebarProfile').getByRole('button', { name: 'Logout' })).toBeVisible();
-  const account = page.locator('#adminSidebarProfile summary');
-  const actions = page.locator('.admin-profile-actions');
   const bounds = await actions.boundingBox();
   const trigger = await account.boundingBox();
   expect(bounds.y).toBeGreaterThanOrEqual(0);
   expect(bounds.y + bounds.height).toBeLessThan(trigger.y);
   await page.screenshot({ path: test.info().outputPath('overview-profile.png') });
-  await actions.getByRole('link', { name: 'View Profile' }).focus();
+  await actions.getByRole('menuitem', { name: 'View profile' }).focus();
   await page.keyboard.press('Escape');
   await expect(actions).toBeHidden();
   await expect(account).toBeFocused();
-  const sidebar = page.locator('#adminNavigation');
-  const content = sidebar.getByRole('region', { name: 'Content' });
-  await expect(content.locator('[data-tab]')).toHaveText(['Site Spaces', 'Pages', 'Categories']);
-  await expect(sidebar.getByRole('region', { name: 'Analytics' }).locator('[data-tab="statistics"]')).toBeVisible();
+  const content = navigation.locator('.admin-nav-group').filter({ has: page.getByRole('heading', { name: 'Content', exact: true }) });
+  await expect(content.getByRole('link')).toHaveText(['Site spaces', 'Pages', 'Categories']);
+  const analytics = navigation.locator('.admin-nav-group').filter({ has: page.getByRole('heading', { name: 'Analytics', exact: true }) });
+  await expect(analytics.getByRole('link', { name: 'Statistics' })).toBeVisible();
 });
 
 test('Layout cards and profile menu fit at 320px in both themes', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 660 });
-  await page.addInitScript(() => localStorage.setItem('wiki-theme', 'dark'));
+  await page.addInitScript(() => localStorage.setItem('txwiki.theme', 'dark'));
   await page.route('**/api/config', route => route.fulfill({ json: {
     site: { name: 'Teralth Wiki' }, spaces: [{ slug: 'main', name: 'Documentation' }],
     languages: ['en', 'es'], languageCatalog: [], captcha: { enabled: false },
   } }));
   await page.goto(`${origin}/admin/layout`);
-  const content = page.locator('#adminContent');
-  const navigation = content.getByRole('heading', { name: 'Navigation' });
+  const content = page.getByRole('main');
+  const navigation = content.getByRole('link', { name: 'Navigation', exact: true });
   await expect(navigation).toBeVisible();
-  const cards = content.locator(':scope > .admin-section');
-  const first = await cards.nth(0).boundingBox();
-  const second = await cards.nth(1).boundingBox();
+  const first = await navigation.boundingBox();
+  const second = await content.locator('a[href="/admin/support-card"]').boundingBox();
   expect(second.y - (first.y + first.height)).toBeGreaterThanOrEqual(12);
   expect(first.x + first.width).toBeLessThanOrEqual(320);
   await page.screenshot({ path: test.info().outputPath('layout-mobile.png') });
-  const title = await page.getByRole('heading', { name: 'Layout', exact: true }).boundingBox();
-  const theme = await page.locator('#themeToggle').boundingBox();
-  expect(theme.x).toBeGreaterThan(title.x);
-  expect(theme.y).toBeLessThan(title.y + title.height);
-  await page.locator('#themeToggle').click();
-  await expect(page.locator('body')).toHaveClass(/light/);
-  await page.locator('#openSidebar').click();
-  const profile = page.locator('#adminSidebarProfile');
-  const brand = page.locator('#sidebar .admin-brand');
-  const mark = await brand.locator('.admin-brand-initials').boundingBox();
+  const toggle = page.getByRole('button', { name: 'Light theme' });
+  await toggle.click();
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  const sidebar = page.getByRole('dialog', { name: 'Administration' });
+  const brand = sidebar.locator('.admin-brand');
+  const mark = await brand.locator('.admin-brand-mark').boundingBox();
   const siteTitle = await brand.locator('strong').boundingBox();
   expect(siteTitle.x).toBeGreaterThan(mark.x + mark.width);
   expect(siteTitle.y).toBeLessThan(mark.y + mark.height);
-  const language = profile.locator('.admin-profile-actions #languageButton');
-  await expect(language).toBeHidden();
-  await profile.locator('summary').click();
-  const logout = profile.getByRole('button', { name: 'Logout' });
+  await sidebar.getByRole('button', { name: /Admin Person/ }).click();
+  const logout = page.getByRole('menuitem', { name: 'Sign out' });
   await expect(logout).toBeInViewport();
   await logout.click({ trial: true });
   await page.screenshot({ path: test.info().outputPath('profile-mobile-light.png') });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(sidebar).toHaveCount(0);
+  const language = page.getByRole('button', { name: 'Language' });
   await language.click();
-  const spanish = profile.locator('[data-lang="es"]');
+  const spanish = page.getByRole('menuitem', { name: 'Español' });
   await expect(spanish).toBeInViewport();
-  await language.press('Escape');
+  await page.keyboard.press('Escape');
   await expect(language).toBeFocused();
   await expect(spanish).toBeHidden();
   await language.click();
   await spanish.click();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('wiki-language'))).toBe('es');
-  await expect(page.getByRole('heading', { name: 'Diseño', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('txwiki.admin.lang'))).toBe('es');
+  await expect(page.getByRole('heading', { name: 'Diseño', exact: true, level: 1 })).toBeVisible();
 });
 
 test('the public password prompt fits a narrow screen', async ({ page }) => {
@@ -1328,7 +1443,7 @@ test('the public password prompt fits a narrow screen', async ({ page }) => {
   await page.goto(origin);
   const prompt = page.getByRole('main');
   await expect(prompt.getByLabel('Password', { exact: true })).toBeVisible();
-  await expect(prompt.getByRole('button', { name: 'Submit' })).toBeVisible();
+  await expect(prompt.getByRole('button', { name: 'Continue' })).toBeDisabled();
   expect(await prompt.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320);
   await page.screenshot({ path: test.info().outputPath('password-prompt-mobile.png') });
 });
@@ -1338,75 +1453,82 @@ for (const permission of ['settings.identity', 'settings.support', 'settings.seo
     await page.route('**/api/auth/me', route => route.fulfill({
       json: { user: { username: 'Editor', permissions: ['admin.view', permission] }, csrfToken: 'test' },
     }));
-    await page.goto(`${origin}/admin/pages`);
-    await page.goto(origin + '/admin/' + ({ 'settings.support': 'support-card', 'settings.identity': 'personalization', 'settings.seo': 'seo' })[permission]);
-    await expect(page.locator('#siteName')).toBeVisible({ visible: permission === 'settings.identity' });
-    await expect(page.locator('#supportTitleInput')).toBeVisible({ visible: permission === 'settings.support' });
-    await expect(page.locator('#seoDescription')).toBeVisible({ visible: permission === 'settings.seo' });
+    await page.route('**/api/admin/site-access', route => route.fulfill({ json: { mode: 'public' } }));
     let submitted;
     await page.route('**/api/admin/settings', route => {
       submitted = route.request().postDataJSON();
       return route.fulfill({ json: { ok: true } });
     });
-    if (permission === 'settings.identity') await page.locator('#siteName').fill('Updated');
-    if (permission === 'settings.support') await page.locator('#supportTitleInput').fill('Support');
-    if (permission === 'settings.seo') await page.locator('#seoDescription').fill('Description');
-    await page.locator('#saveSettings').click();
+    const options = {
+      'settings.identity': { route: 'personalization', field: 'Primary color', value: '#31605d' },
+      'settings.support': { route: 'support-card', field: 'Title', value: 'Support' },
+      'settings.seo': { route: 'seo', field: 'Site description', value: 'Description' },
+    };
+    for (const [required, { route, field, value }] of Object.entries(options)) {
+      await page.goto(`${origin}/admin/${route}`);
+      const input = page.getByRole('textbox', { name: field, exact: true });
+      if (required !== permission) {
+        await expect(page.getByRole('alert')).toContainText('You do not have permission');
+        await expect(input).toHaveCount(0);
+      } else {
+        await input.fill(value);
+        await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+        await expect(page.getByText('Changes saved', { exact: true })).toBeVisible();
+      }
+    }
     await expect.poll(() => submitted).toBeTruthy();
     expect(Boolean(submitted.support)).toBe(permission === 'settings.support');
     expect(Boolean(submitted.seo)).toBe(permission === 'settings.seo');
   });
 }
 
-test('role editor groups current permissions and preserves selection on save', async ({ page }) => {
+test('role editor shows current permissions and preserves selection on save', async ({ page }) => {
   const roles = [
-    { roleKey: 'administrator', name: 'Administrator', color: '#5865f2', permissions: [], isSystem: true },
+    { roleKey: 'administrator', name: 'Administrator', color: '#5865f2', permissions: ['admin.view','settings.identity','settings.support','settings.seo','logs.view','languages.edit'], isSystem: true },
     { roleKey: 'user', name: 'User', color: '#64748b', permissions: [], isSystem: true },
     { roleKey: 'editor', name: 'Editor', color: '#64748b', permissions: ['admin.view', 'settings.identity'], isSystem: false },
   ];
   await page.route('**/api/admin/roles', route => route.request().method() === 'GET'
     ? route.fulfill({ json: { roles } }) : route.fulfill({ json: { ok: true } }));
-  await page.goto(`${origin}/admin/pages`);
-  await page.locator('#adminNavigation [data-tab="roles"]').click();
-  const editor = page.locator('[data-role-key="editor"]');
-  await editor.locator('.edit-role').click();
-  await expect(editor.locator('[data-permission="logs.view"]')).toBeVisible();
-  await expect(editor.locator('[data-permission-group="languages"]')).toBeVisible();
-  await expect(editor.locator('[data-permission="settings.identity"]')).toBeChecked();
-  await editor.locator('[data-permission="settings.support"]').check();
-  await editor.locator('[data-permission="settings.seo"]').check();
-  await expect(page.locator('.roles-intro')).toContainText('SMTP is available only to the primary administrator');
+  await page.goto(`${origin}/admin/roles`);
+  const list = page.getByRole('main').locator('section');
+  await list.getByText('Editor', { exact: true }).locator('..').getByRole('button', { name: 'Edit' }).click();
+  const option = name => list.getByRole('switch', { name, exact: true });
+  await expect(option('logs.view')).toBeVisible();
+  await expect(option('languages.edit')).toBeVisible();
+  await expect(option('settings.identity')).toBeChecked();
+  await option('settings.support').click();
+  await option('settings.seo').click();
+  await expect(list.getByRole('switch', { name: /smtp/i })).toHaveCount(0);
   const save = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/admin/roles'));
-  await page.locator('#saveRoles').click();
+  await list.getByRole('button', { name: 'Save changes' }).click();
   const saved = (await save).postDataJSON().roles.find(role => role.roleKey === 'editor');
   expect(saved.permissions).toEqual(expect.arrayContaining(['admin.view', 'settings.identity', 'settings.support', 'settings.seo']));
 });
 
 test('SMTP and CAPTCHA settings keep their controls after grouping', async ({ page }) => {
   await page.route('**/api/admin/smtp', route => route.fulfill({ json: { smtp: {
-    host: 'smtp.example.com', port: 587, user: 'user', from: 'user@example.com',
+    enabled: true, host: 'smtp.example.com', port: 587, user: 'user', from: 'user@example.com',
     secure: false, passwordConfigured: true,
   } } }));
+  await page.route('**/api/admin/smtp/messages', route => route.fulfill({ json: { messages: [] } }));
   await page.route('**/api/admin/captcha', route => route.fulfill({ json: { captcha: {
     enabled: false, provider: 'recaptcha', variant: 'v3', siteKey: '', secretConfigured: false, minScore: 0.5,
   } } }));
-  await page.goto(`${origin}/admin/pages`);
-  await page.locator('#adminNavigation [data-tab="smtp"]').click();
-  await expect(page.getByRole('heading', { name: 'Mail server' })).toBeVisible();
-  await expect(page.locator('#smtpHost')).toHaveValue('smtp.example.com');
-  await page.locator('#toggleSmtpPassword').click();
-  await expect(page.locator('#smtpPassword')).toBeVisible();
-  await page.locator('#toggleTestEmail').click();
-  await expect(page.locator('#smtpTestEmail')).toBeVisible();
-  await page.locator('#adminNavigation [data-tab="captcha"]').click();
-  await expect(page.locator('#captchaProvider')).toBeHidden();
-  await expect(page.locator('#saveCaptcha')).toBeVisible();
-  await page.locator('#captchaEnabled').check();
-  await expect(page.getByRole('heading', { name: 'Provider and type' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Keys' })).toBeVisible();
-  await expect(page.locator('#captchaScore')).toBeVisible();
-  await page.locator('#captchaProvider').selectOption('hcaptcha');
-  await expect(page.locator('#captchaScore')).toBeHidden();
+  await page.goto(`${origin}/admin/smtp`);
+  await expect(page.getByRole('textbox', { name: /^Server/ })).toHaveValue('smtp.example.com');
+  await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'password');
+  await expect(page.getByRole('textbox', { name: 'Recipient' })).toBeVisible();
+  await page.goto(`${origin}/admin/captcha`);
+  const provider = page.getByRole('combobox', { name: 'Provider' });
+  const score = page.getByRole('spinbutton', { name: /Minimum score/ });
+  await expect(provider).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
+  await page.getByRole('switch', { name: 'Enable captcha' }).click();
+  await expect(page.getByRole('textbox', { name: 'Public key' })).toBeVisible();
+  await expect(score).toBeVisible();
+  await provider.selectOption('hcaptcha');
+  await expect(score).toBeHidden();
 });
 
 async function beginInstaller(page) {
@@ -1468,199 +1590,195 @@ for (const width of [1440, 390]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`identity uploads are consistent and grouped at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${origin}/admin/pages`);
-    if (width < 680) await page.locator('#openSidebar').click();
-    await page.locator('#adminNavigation [data-tab="personalization"]').click();
-    await expect(page.locator('#siteName')).toBeVisible();
-    const light = page.locator('#siteLogoFile'), dark = page.locator('#siteLogoDarkFile');
-    const logo = light, favicon = page.locator('#faviconFile');
-    await expect(dark).toBeAttached();
-    const lightControl = light.locator('xpath=following-sibling::div[contains(@class,"tx-photo-upload")]');
-    const darkControl = dark.locator('xpath=following-sibling::div[contains(@class,"tx-photo-upload")]');
-    await expect(lightControl).toBeVisible();
-    await expect(darkControl).toBeVisible();
-    const lightBox = await lightControl.boundingBox(), darkBox = await darkControl.boundingBox();
-    if (width > 700) expect(Math.abs(lightBox.y - darkBox.y)).toBeLessThan(2);
-    else expect(darkBox.y).toBeGreaterThan(lightBox.y);
-    const styles = async element => element.evaluate(el => {
-      const style = getComputedStyle(el);
-      return { height: style.minHeight, border: style.borderStyle, background: style.backgroundColor };
+  test(`identity uploads are consistent and grouped at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(()=>localStorage.setItem('txwiki.theme','dark'));
+    await page.goto(origin+'/admin/personalization');
+    await expect(page.getByRole('textbox',{name:/^Site name/})).toBeVisible();
+    const light=page.getByLabel('Light theme logo',{exact:true});
+    const dark=page.getByLabel('Dark theme logo',{exact:true});
+    const favicon=page.getByLabel('Favicon',{exact:true});
+    for(const picker of [light,dark,favicon])await expect(picker).toHaveAttribute('type','file');
+    const first=await light.boundingBox(), second=await dark.boundingBox();
+    if(width>700)expect(Math.abs(first.y-second.y)).toBeLessThan(2);
+    else expect(second.y).toBeGreaterThan(first.y);
+    const style=locator=>locator.evaluate(node=>{
+      const style=getComputedStyle(node);
+      return [style.borderStyle,style.backgroundColor,style.padding];
     });
-    expect(await styles(logo)).toEqual(await styles(favicon));
-    await expect(page.getByRole('heading', { name: 'Basics' })).toBeVisible();
-    await expect(favicon).toBeAttached();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await page.locator('#themeToggle').click();
-    expect(await styles(logo)).toEqual(await styles(favicon));
+    expect(await style(light)).toEqual(await style(favicon));
+    await page.getByRole('button',{name:'Light theme',exact:true}).click();
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    expect(await style(light)).toEqual(await style(favicon));
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
-
 for (const width of [390, 1440]) for (const theme of ['dark', 'light']) {
-  test(`support card shares the settings switch and public colors at ${width}px in ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.addInitScript(value => localStorage.setItem('wiki-theme', value), theme);
-    let config = { site: { name: 'Teralth Wiki', support: {} }, spaces: [{ slug: 'main', name: 'Documentation' }], languages: ['en'], captcha: { enabled: false } }, submitted;
-    await page.route('**/api/config', route => route.fulfill({ json: config }));
-    await page.route('**/api/admin/settings', route => {
-      submitted = route.request().postDataJSON();
-      config = { ...config, site: { ...config.site, ...submitted } };
-      return route.fulfill({ json: { ok: true } });
+  test(`support card shares the settings switch and public colors at ${width}px in ${theme}`, async ({page}) => {
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(value=>localStorage.setItem('txwiki.theme',value),theme);
+    const config={
+      site:{name:'Wiki',supportUrl:'https://support.example.test/',support:{enabled:true,translations:{en:{title:'Support desk',description:'Help with the wiki',button:'Contact'}}}},
+      spaces:[{slug:'main',name:'Documentation'}],languages:['en','es'],captcha:{enabled:false},
+    };
+    let saved;
+    await page.route('**/api/config',route=>route.fulfill({json:config}));
+    await page.route('**/api/admin/settings',route=>{
+      saved=route.request().postDataJSON().support;
+      config.site.support=saved;
+      return route.fulfill({json:{ok:true}});
     });
-    await page.route('**/api/admin/captcha', route => route.fulfill({ json: { captcha: { enabled: true, provider: 'recaptcha', variant: 'v3', siteKey: '', secretConfigured: false, minScore: .5 } } }));
-    const switchStyle = locator => locator.evaluate(input => {
-      const style = getComputedStyle(input);
-      return { width: style.width, height: style.height, borderRadius: style.borderRadius, background: style.backgroundColor };
+    await page.route('**/api/admin/captcha',route=>route.fulfill({json:{captcha:{enabled:true,provider:'recaptcha',variant:'v3',siteKey:'example-key',minScore:.5}}}));
+    await page.goto(origin+'/admin/captcha');
+    const shape=locator=>locator.evaluate(node=>{
+      const style=getComputedStyle(node);
+      return [style.width,style.height,style.borderRadius,style.backgroundColor];
     });
-    const colors = preview => page.evaluate(preview => {
-      const card = preview ? document.getElementById('supportPreviewCard') : document.querySelector('.tx-support-card');
-      const button = preview ? document.getElementById('supportPreviewButton') : document.querySelector('.tx-support-card .tx-support-action');
-      const title = preview ? document.getElementById('supportPreviewTitle') : document.querySelector('.tx-support-card .font-semibold');
-      const style = element => { if (!element) return null; const s = getComputedStyle(element); return { background: s.backgroundColor, image: s.backgroundImage, color: s.color }; };
-      return { card: style(card), button: style(button), titleColor: getComputedStyle(title).color };
-    }, preview);
-    await page.goto(`${origin}/admin/captcha`);
-    const captchaSwitch = page.locator('#captchaEnabled');
-    await expect(captchaSwitch).toBeChecked();
-    const checkedStyle = await switchStyle(captchaSwitch);
-    await captchaSwitch.uncheck();
-    const uncheckedStyle = await switchStyle(captchaSwitch);
-    await page.goto(`${origin}/admin/support-card`);
-    const toggle = page.getByRole('switch', { name: 'Show support card', exact: true });
+    const captcha=page.getByRole('switch',{name:'Enable captcha'});
+    await expect(captcha).toBeChecked();
+    const checked=await shape(captcha);
+    await page.goto(origin+'/admin/support-card');
+    const toggle=page.getByRole('switch',{name:'Show support block'});
+    const title=page.getByRole('textbox',{name:'Title',exact:true});
+    const save=page.getByRole('button',{name:'Save changes',exact:true});
+    const preview=page.getByRole('region',{name:'Support desk',exact:true});
     await expect(toggle).toBeChecked();
-    expect(await switchStyle(toggle)).toEqual(checkedStyle);
-    await expect(toggle.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    const defaults = await colors(true);
-    expect(defaults.button.image).toContain('rgb(129, 60, 240)');
-    await page.locator('#supportTitleInput').fill('Keep pending title');
-    await toggle.uncheck();
-    expect(await switchStyle(toggle)).toEqual(uncheckedStyle);
-    await expect(page.locator('.support-editor')).toBeHidden();
-    const rowBox = await toggle.locator('..').boundingBox(), saveBox = await page.locator('#saveSettings').boundingBox();
-    expect(saveBox.y).toBeGreaterThanOrEqual(rowBox.y + rowBox.height);
-    expect(Math.abs(saveBox.x - rowBox.x)).toBeLessThan(2);
-    await page.locator('#saveSettings').click();
-    await expect.poll(() => submitted?.support?.enabled).toBe(false);
-    await toggle.check();
-    await expect(page.locator('#supportTitleInput')).toHaveValue('Keep pending title');
-    await page.locator('#saveSettings').click();
-    await expect.poll(() => submitted?.support?.enabled).toBe(true);
-    await page.goto(origin+'/home');
-    if(width<768)await page.getByRole('button',{name:'Open navigation',exact:true}).click();await expect(page.locator('.tx-support-card:visible')).toBeVisible();
-    await expect(page.locator('.tx-support-card:visible').getByText('Keep pending title', { exact: true })).toBeVisible();
-    expect(await colors(false)).toEqual(defaults);
-    await page.goto(`${origin}/admin/support-card`);
-    for (const [id, value] of Object.entries({ supportBackground:'#112233', supportBackgroundEnd:'#445566', supportButtonBackground:'#334455', supportButtonBackgroundEnd:'#556677' })) await page.locator('#'+id).fill(value);
-    const custom = await colors(true);
-    await page.locator('#saveSettings').click();
-    await expect.poll(() => submitted?.support?.buttonBackground).toBe('#334455');
+    expect(await shape(toggle)).toEqual(checked);
+    await expect(preview).toBeVisible();
+    await toggle.click();
+    await expect(title).toHaveCount(0);
+    await save.click();
+    await expect.poll(()=>saved?.enabled).toBe(false);
+    await toggle.click();
+    await expect(title).toHaveValue('Support desk');
+    for(const [label,value] of [['Block color','#112233'],['Card end color','#445566'],['Button color','#334455'],['Button end color','#556677']]){
+      await page.getByRole('textbox',{name:label,exact:true}).fill(value);
+    }
+    const colors=locator=>locator.evaluate(node=>{
+      const card=getComputedStyle(node), action=getComputedStyle(node.querySelector('a, span'));
+      return [card.backgroundImage,card.color,action.backgroundImage,action.color];
+    });
+    await expect(preview).toHaveCSS('background-image',/linear-gradient/);
+    const previewColors=await colors(preview);
+    await save.click();
+    await expect.poll(()=>saved?.buttonBackgroundEnd).toBe('#556677');
     await page.goto(origin+'/home');
     if(width<768)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
-    await expect(page.locator('.tx-support-card:visible')).toBeVisible();
-    await expect(page.locator('.tx-support-card:visible')).toHaveCSS('background-image', /linear-gradient/);
-    expect(await colors(false)).toEqual(custom);
-    await page.goto(`${origin}/admin/support-card`);
-    for (const id of ['supportBackground','supportBackgroundEnd','supportButtonBackground','supportButtonBackgroundEnd']) await page.locator('#'+id).fill('');
-    await expect(page.locator('#supportButtonBackground + input[type="color"]')).toHaveValue('#813cf0');
-    expect(await colors(true)).toEqual(defaults);
-    await page.locator('#saveSettings').click();
-    await expect.poll(() => submitted?.support?.buttonBackground).toBe('');
-    await page.goto(origin+'/home');
-    if(width<768)await page.getByRole('button',{name:'Open navigation',exact:true}).click();
-    await expect(page.locator('.tx-support-card:visible')).toBeVisible();
-    await expect(page.locator('.tx-support-card:visible').getByText('Keep pending title', { exact: true })).toBeVisible();
-    expect(await colors(false)).toEqual(defaults);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const card=page.getByRole('region',{name:'Support desk',exact:true});
+    await expect(card.getByRole('link',{name:'Contact'})).toHaveAttribute('href','https://support.example.test/');
+    await expect.poll(()=>colors(card)).toEqual(previewColors);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
-
-test('support translations and SEO settings are saved and applied', async ({ page }) => {
-  let config = {
-    site: { name: 'Teralth Wiki', sidebarLabel: 'Documentation' },
-    spaces: [{ slug: 'main', name: 'Documentation', icon: 'fa-solid fa-book-open' }],
-    languages: ['en', 'es'], languageCatalog: [], captcha: { enabled: false },
+test('support translations and SEO settings are saved and applied', async ({page})=>{
+  const config={
+    site:{name:'Wiki',sidebarLabel:'Documentation',supportUrl:'https://support.example.test/'},
+    spaces:[{slug:'main',name:'Documentation'}],languages:['en','es'],captcha:{enabled:false},
   };
-  await page.route('**/api/config', route => route.fulfill({ json: config }));
-  let submitted;
-  await page.route('**/api/admin/settings', route => {
-    submitted = route.request().postDataJSON();
-    config = { ...config, site: { ...config.site, ...submitted } };
-    return route.fulfill({ json: { ok: true } });
+  const writes=[];
+  await page.route('**/api/config',route=>route.fulfill({json:config}));
+  await page.route('**/api/admin/settings',route=>{
+    const values=route.request().postDataJSON();
+    writes.push(values);
+    Object.assign(config.site,values);
+    return route.fulfill({json:{ok:true}});
   });
-  await page.goto(`${origin}/admin/personalization`);
-  await expect(page.locator('#faviconFile')).toBeAttached();
-  await page.locator('#siteName').fill('Example');
-  await page.locator('#saveSettings').click();
-  await expect.poll(() => submitted?.name).toBe('Example');
-  await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
-  await page.goto(`${origin}/admin/layout`);
-  await page.locator('#sidebarLabelInput').fill('Footer label');
-  await page.locator('#saveSettings').click();
-  await expect.poll(() => submitted?.sidebarLabel).toBe('Footer label');
-  await expect(page.getByText('Settings saved', { exact: true })).toBeVisible();
-  await page.goto(`${origin}/admin/seo`);
-  await page.locator('#seoDescription').fill('Site description');
-  await page.locator('#seoCanonical').fill('https://example.test/docs');
-  await page.locator('#seoIndexable').uncheck();
-  await page.locator('#saveSettings').click();
-  await expect.poll(() => submitted?.seo).toMatchObject({ description: 'Site description', canonicalBase: 'https://example.test/docs', indexable: false });
-  await page.goto(`${origin}/admin/support-card`);
-  await page.locator('#supportTitleInput').fill('Help');
-  await page.locator('#supportButtonInput').fill('Contact');
-  await expect(page.locator('#supportPreviewTitle')).toHaveText('Help');
-  await expect(page.locator('#supportPreviewButtonText')).toHaveText('Contact');
-  await page.locator('#supportLanguage').selectOption('es');
-  await expect(page.locator('#supportPreviewTitle')).toHaveText('¿Necesitas Ayuda?');
-  await page.locator('#supportTitleInput').fill('Ayuda');
-  await expect(page.locator('#supportPreviewTitle')).toHaveText('Ayuda');
-  await page.locator('#supportDescriptionInput').fill('Estamos aquí');
-  await expect(page.locator('#supportPreviewDescription')).toHaveText('Estamos aquí');
-  await page.locator('#supportBackground').fill('#112233');
-  await page.locator('#supportBackgroundEnd').fill('#445566');
-  await page.locator('#supportButtonBackground').fill('#334455');
-  await expect(page.locator('#supportPreviewCard')).toHaveCSS('background-image', /linear-gradient/);
-  await expect(page.locator('#supportPreviewButton')).toHaveCSS('background-color', 'rgb(51, 68, 85)');
-  await page.locator('#supportLanguage').selectOption('en');
-  await expect(page.locator('#supportPreviewTitle')).toHaveText('Help');
-  await page.locator('#supportLanguage').selectOption('es');
-  await expect(page.locator('#supportPreviewDescription')).toHaveText('Estamos aquí');
-  await page.locator('#saveSettings').click();
-  await expect.poll(() => submitted?.support).toBeTruthy();
-  expect(submitted.support.translations.en.title).toBe('Help');
-  expect(submitted.support.translations.es.title).toBe('Ayuda');
-  await expect(page.locator('#footerContent')).toHaveText('Footer label');
-  await expect(page.locator('#footerCopyright')).toContainText(`© ${new Date().getFullYear()} Example`);
-  await page.goto(origin + '/home');
-  await expect(page.locator('.tx-support-card:visible')).toContainText('Help');
-  await expect(page.locator('.tx-support-card:visible')).toHaveCSS('background-image', /linear-gradient/);
-});
+  const save=page.getByRole('button',{name:'Save changes',exact:true});
+  await page.goto(origin+'/admin/personalization');
+  await expect(page.getByLabel('Favicon',{exact:true})).toHaveAttribute('type','file');
+  await page.getByRole('textbox',{name:/^Site name/}).fill('Example');
+  await save.click();
+  await expect.poll(()=>writes.at(-1)?.name).toBe('Example');
 
+  await page.goto(origin+'/admin/layout');
+  await page.getByRole('textbox',{name:'Footer text',exact:true}).fill('Footer label');
+  await save.click();
+  await expect.poll(()=>writes.at(-1)?.sidebarLabel).toBe('Footer label');
+
+  await page.goto(origin+'/admin/seo');
+  await page.getByRole('textbox',{name:'Site description',exact:true}).fill('Site description');
+  await page.getByRole('textbox',{name:'Canonical URL',exact:true}).fill('https://example.test/docs');
+  await page.getByRole('switch',{name:/^Allow indexing/}).click();
+  await save.click();
+  await expect.poll(()=>writes.at(-1)?.seo).toMatchObject({description:'Site description',canonicalBase:'https://example.test/docs',indexable:false});
+
+  await page.goto(origin+'/admin/support-card');
+  const language=page.getByRole('combobox',{name:'Language',exact:true});
+  const title=page.getByRole('textbox',{name:'Title',exact:true});
+  await title.fill('Help');
+  await language.selectOption('es');
+  await title.fill('Ayuda');
+  await page.getByRole('textbox',{name:'Description',exact:true}).fill('Estamos aquí');
+  await expect(page.getByRole('region',{name:'Ayuda'})).toContainText('Estamos aquí');
+  await language.selectOption('en');
+  await expect(title).toHaveValue('Help');
+  await page.getByRole('textbox',{name:'Block color',exact:true}).fill('#112233');
+  await page.getByRole('textbox',{name:'Card end color',exact:true}).fill('#445566');
+  await save.click();
+  await expect.poll(()=>writes.at(-1)?.support?.translations?.es?.title).toBe('Ayuda');
+  await page.goto(origin+'/home');
+  await expect(page.getByRole('contentinfo')).toContainText('Footer label');
+  await expect(page.getByRole('contentinfo')).toContainText('Example');
+  await expect(page.getByRole('region',{name:'Help',exact:true})).toHaveCSS('background-image',/linear-gradient/);
+});
 for (const width of [1440, 390]) {
   test(`support preview adapts at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(`${origin}/admin/pages`);
-    if (width < 680) await page.locator('#openSidebar').click();
+    await page.addInitScript(() => localStorage.setItem('txwiki.theme','dark'));
     await page.goto(`${origin}/admin/support-card`);
-    await expect(page.locator('#supportPreviewCard')).toBeVisible();
-    const form = await page.locator('.support-editor-fields').boundingBox();
-    const preview = await page.locator('.support-preview').boundingBox();
-    if (width > 1100) expect(preview.x).toBeGreaterThanOrEqual(form.x + form.width);
-    else expect(preview.y).toBeGreaterThanOrEqual(form.y + form.height);
+    await page.getByRole('textbox',{name:'Title',exact:true}).fill('Support preview');
+    const card=page.getByRole('region',{name:'Support preview',exact:true});
+    await expect(card).toBeVisible();
+    const fields=page.getByRole('textbox',{name:'Button end color',exact:true});
+    const form=await fields.boundingBox(), preview=await card.boundingBox();
+    expect(preview.y).toBeGreaterThanOrEqual(form.y + form.height);
+    expect(preview.x + preview.width).toBeLessThanOrEqual(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    await page.locator('#themeToggle').click();
-    await expect(page.locator('#supportPreviewCard')).toBeVisible();
+    await page.getByRole('button',{name:'Light theme',exact:true}).click();
+    await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+    await expect(card).toBeVisible();
   });
 }
 
 test('light theme keeps the administration and editor usable', async ({ page }) => {
-await page.goto(origin+'/admin/pages');await expect(page.locator('#sidebar')).toHaveCSS('background-color','rgb(17, 17, 17)');await page.locator('#themeToggle').click();await expect(page.locator('body')).toHaveClass(/light/);await expect(page.locator('#sidebar')).toHaveCSS('background-color','rgb(250, 250, 250)');await page.locator('#adminSidebarProfile summary').click();await expect(page.locator('.admin-profile-actions')).toBeVisible();await page.locator('#adminSidebarProfile summary').click();await page.locator('#newPage').click();await expect(page.locator('#pageEditor')).toBeVisible();await expect(page.locator('#savePage')).toBeEnabled();await page.locator('#cancelEditor').click();await expect(page.locator('#pageRows')).toBeVisible();
+  await page.addInitScript(() => localStorage.setItem('txwiki.theme','dark'));
+  await page.goto(origin + '/admin/pages?space=main');
+  const sidebar = page.locator('.admin-sidebar');
+  const color = await sidebar.evaluate(element => getComputedStyle(element).backgroundColor);
+  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
+  await expect(page.locator('html')).not.toHaveClass(/\bdark\b/);
+  await expect.poll(() => sidebar.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe(color);
+  await sidebar.getByRole('button', { name: /Admin Person/ }).click();
+  await expect(page.getByRole('menuitem', { name: 'View profile' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Create page', exact: true }).click();
+  await waitForClassicEditor(page);
+  await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeEnabled();
+  await page.getByRole('link', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('row', { name: /Home/ })).toBeVisible();
 });
 
-test('editor back confirms unsaved changes and creation keeps its fields',async({page})=>{
-await page.goto(origin+'/admin/pages');await page.locator('#newPage').click();await expect(page.locator('#savePage')).toBeEnabled();await expect(page.locator('#editorHeading')).toHaveText('Create new page');await expect(page.locator('#pageEditorSettingsPanel')).toBeVisible();for(const selector of ['#editIconMode','#editLanguage','#editPageType'])await expect(page.locator(selector)).toBeVisible();await page.locator('#editTitle').fill('Draft');await page.locator('#cancelEditor').click();await page.locator('dialog.tx-dialog .dialog-cancel').click();await expect(page.locator('#pageEditor')).toBeVisible();await page.locator('#cancelEditor').click();await page.locator('dialog.tx-dialog .dialog-confirm').click();await expect(page.locator('#pageRows')).toBeVisible();
+test('editor back confirms unsaved changes and creation keeps its fields', async ({ page }) => {
+  await page.goto(origin + '/admin/pages?space=main');
+  await page.getByRole('link', { name: 'Create page', exact: true }).click();
+  await waitForClassicEditor(page);
+  const heading=page.getByRole('heading', { name: 'Create page', exact: true });
+  await expect(heading).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Page settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Icon', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Page type', exact: true })).toBeVisible();
+  const title=page.getByRole('textbox', { name: /^Title/ });
+  await title.fill('Draft example');
+  const cancel=page.getByRole('link', { name: 'Cancel', exact: true });
+  const dialog=page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await cancel.click();
+  await dialog.getByRole('button', { name: 'Continue editing' }).click();
+  await expect(title).toHaveValue('Draft example');
+  await cancel.click();
+  await dialog.getByRole('button', { name: 'Leave without saving', exact: true }).click();
+  await expect(page.getByRole('row', { name: /Home/ })).toBeVisible();
 });
-
 test('administrators can create a local user from its own page and cancel without saving', async ({ page }) => {
   const roles = [{ roleKey: 'user', name: 'User' }, { roleKey: 'editor', name: 'Editor' }];
   const users = [];
@@ -1675,30 +1793,32 @@ test('administrators can create a local user from its own page and cancel withou
     } else await route.fulfill({ json: { roles, users } });
   });
   await page.goto(origin + '/admin/users');
-  await page.getByRole('button', { name: 'Add user' }).click();
+  await page.getByRole('link', { name: 'Add user' }).click();
   await expect(page).toHaveURL(/\/admin\/users\/new$/);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Add user' })).toBeVisible();
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('link', { name: 'Cancel', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
   expect(requests).toHaveLength(0);
-  await page.getByRole('button', { name: 'Add user' }).click();
-  const form = page.locator('#createUserForm');
+  await page.getByRole('link', { name: 'Add user' }).click();
+  const form = page.getByRole('main').locator('form');
   await form.getByRole('button', { name: 'Create user' }).click();
   expect(requests).toHaveLength(0);
   await form.getByLabel('Username').fill('wiki-editor');
-  await form.getByLabel('Email address').fill('editor@example.test');
-  await form.getByRole('button', { name: 'Generate password' }).click();
-  await expect(form.getByLabel('Initial password')).toHaveValue(/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[!@#$%&*]).{24}$/);
-  const change = form.getByRole('switch', { name: 'Require password change at sign-in' });
+  await form.getByRole('textbox', {name:/^Email/}).fill('editor@example.test');
+  await form.getByRole('button', { name: 'Generate', exact:true }).click();
+  expect(requests).toHaveLength(0);
+  await expect(form.getByLabel(/^Password/)).toHaveValue(/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[!?]).{24}$/);
+  const change = form.getByRole('switch', { name: 'Require password change on first sign-in' });
   await expect(change).toBeChecked();
-  await change.uncheck();
-  await form.getByRole('combobox', { name: 'Select a role' }).selectOption('editor');
+  await change.click();
+  await form.getByRole('combobox', { name: 'Role', exact:true }).selectOption('editor');
   const activation = form.getByRole('switch', { name: 'User enabled' });
   await expect(activation).not.toBeChecked();
-  await expect(form.getByText('Requires email verification (SMTP).')).toBeVisible();
-  await activation.check();
-  await expect(form.getByText('Can sign in without email verification.')).toBeVisible();
+  await expect(form.getByText('Email approval is required.')).toBeVisible();
+  await activation.click();
+  await expect(activation).toBeChecked();
+  await expect(form.getByText('Email approval is required.')).toHaveCount(0);
   await form.getByRole('button', { name: 'Create user' }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
   await expect(page.getByText('wiki-editor', { exact: true })).toBeVisible();

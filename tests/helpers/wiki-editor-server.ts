@@ -30,6 +30,7 @@ export async function startWikiEditorServer({ persist = false } = {}){
   app.post('/api/client-log',(_req,res)=>res.sendStatus(204));
   app.post('/api/auth/logout',(_req,res)=>res.json({ok:true}));
   app.post('/api/admin/editor/markdown/import',(req,res,next)=>{try{res.json(require('../../scripts/editor-markdown').importRichMarkdown(req.body.markdown));}catch(error){next(error);}});
+  app.post('/api/admin/editor/import/openapi',(req,res,next)=>{try{res.json({endpoints:require('../../scripts/editor-openapi').parseOpenApi(req.body.source)});}catch(error){next(error);}});
   app.post('/api/admin/editor/markdown/export',(req,res,next)=>{try{res.json(require('../../scripts/editor-markdown').exportMarkdown(req.body.html));}catch(error){next(error);}});
   app.get('/test-image.svg',(_req,res)=>res.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240"><rect width="400" height="240" fill="#71717a"/></svg>'));
   app.use('/languages',express.static(path.join(process.cwd(),'languages')));app.use(publicScripts,publicStaticOnly);app.get(/.*/,sendPublicHtml('index.html'));

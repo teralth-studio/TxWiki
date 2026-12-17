@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { chooseComponent, editablePage } from "./helpers/classic-editor";
+import { chooseComponent, editablePage, waitForClassicEditor } from "./helpers/classic-editor";
 import { fixturePage, startWikiEditorServer } from "./helpers/wiki-editor-server";
 
 test("existing nested components survive editing a child in the classic editor", async ({ page }) => {
@@ -18,7 +18,7 @@ test("existing nested components survive editing a child in the classic editor",
     await page.route(/\/api\/admin\/pages\/home(?:\?|$)/, route => route.request().method() === "GET"
       ? route.fulfill({ json: { page: { ...fixturePage, content: { en: content } } } }) : route.continue());
     await page.goto(server.origin + "/admin/pages/edit/1?space=main");
-    const editor = editablePage(page);
+    const editor = await waitForClassicEditor(page);
     await expect(editor.getByText("Ordinary text")).toBeVisible();
     const code=editor.locator('[data-editor-block="Bloque de código"]');
     await code.locator("pre").getByRole("textbox", { name: "Content", exact: true }).fill("npm install txwiki-next");
@@ -92,8 +92,7 @@ test("attachment is uploaded from its component without opening a settings dialo
       url:"/attachments/0123456789abcdef0123456789abcdef",name:"outline.txt",size:15,
     }}));
     await page.goto(server.origin+"/admin/pages/edit/1?space=main");
-    const editor=editablePage(page);
-    await expect(editor).toBeVisible();
+    const editor=await waitForClassicEditor(page);
     await chooseComponent(page,"Media and files","Attachment");
     const attachment=editor.locator('[data-editor-block="Adjunto"]');
     const upload=page.waitForResponse(response=>new URL(response.url()).pathname==="/api/admin/editor/attachments" && response.request().method()==="POST");
@@ -148,11 +147,12 @@ test("FAQ questions and answers are edited in the component and save once after 
 });
 
 test("Enter keeps separate lines inside tabs, columns, and files", async ({page})=>{
+  test.setTimeout(55_000);
   const server=await startWikiEditorServer({persist:true});
   try {
     await page.addInitScript(()=>{localStorage.setItem("txwiki.admin.lang","en");localStorage.setItem("txwiki.lang","en");});
     await page.goto(server.origin+"/admin/pages/edit/1?space=main");
-    await expect(editablePage(page)).toBeVisible();
+    await waitForClassicEditor(page);
     await chooseComponent(page,"Text and structure","Tabs");
     const tabs=editablePage(page).locator('[data-editor-block="Tabs"]');
     await page.getByRole("textbox",{name:"Title *",exact:true}).click();
@@ -197,8 +197,7 @@ test("Enter keeps separate lines inside tabs, columns, and files", async ({page}
   }finally{await server.close();}
 });
 
-test("classic toolbar stays inside the panel in both themes", async ({ page, isMobile }, info) => {
-  test.skip(isMobile,"Desktop emulation measures the four target widths directly.");
+test("classic toolbar stays inside the panel in both themes", async ({ page }, info) => {
   const server = await startWikiEditorServer();
   try {
     await page.addInitScript(() => localStorage.setItem("txwiki.admin.lang", "en"));

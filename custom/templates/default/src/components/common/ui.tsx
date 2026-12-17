@@ -5,7 +5,6 @@ import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, Copy, Eye, EyeOff, Inbox, Languages, Loader2, Lock, Moon, RotateCw, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePrefs, useT } from "@/lib/prefs";
-import { LANGS } from "@/lib/i18n";
 import { SITE } from "@/data/site";
 import { initials, type User } from "@/data/users";
 import { Button } from "@/components/ui/button";
@@ -76,9 +75,9 @@ export function AuthorPill({ user, className }: { user: Pick<User, "id" | "name"
 }
 
 /* ---------- Links to wiki pages by content path ---------- */
-type PL = { path: string; className?: string; children: ReactNode; onClick?: () => void; current?: boolean; title?: string };
-export function PageLink({ path, className, children, onClick, current, title }: PL) {
-  const common = { className, onClick, title, ...(current ? { "aria-current": "page" as const } : {}) };
+type PL = Omit<ComponentProps<"a">, "href" | "target"> & { path: string; current?: boolean; target?: string };
+export function PageLink({ path, children, current, ...props }: PL) {
+  const common = { ...props, ...(current ? { "aria-current": "page" as const } : {}) };
   if (path === "") return <Link to="/" {...common}>{children}</Link>;
   if (path === "espacios") return <Link to="/spaces" {...common}>{children}</Link>;
   const [space = "", page] = path.split("/");
@@ -248,7 +247,7 @@ export function PasswordDialog({ open, onOpenChange, title, description, confirm
               .finally(() => setBusy(false));
           }}
         >
-          <PasswordField wrapClass="my-3 max-w-xs" label={t("Ingresa tu contraseña actual")} value={pw} onChange={(e) => setPw(e.target.value)} error={error} autoComplete="off" autoFocus />
+          <PasswordField wrapClass="my-3 max-w-xs" label={t("Ingresa tu contraseña actual")} value={pw} onChange={(e) => setPw(e.target.value)} error={error} autoComplete="current-password" autoFocus />
           <DialogFooter className="mt-5 gap-2 sm:space-x-0">
             <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)}>{t("Cancelar")}</Button>
             <Button type="submit" size="sm" variant={destructive ? "destructive" : "default"} disabled={!pw || busy}>
@@ -264,8 +263,8 @@ export function PasswordDialog({ open, onOpenChange, title, description, confirm
 
 /* ---------- Language + theme ---------- */
 export function LangMenu({ compact }: { compact?: boolean }) {
-  const { lang, setLang, t } = usePrefs();
-  const current = LANGS.find((l) => l.code === lang);
+  const { lang, languages, setLang, t } = usePrefs();
+  const current = languages.find((l) => l.code === lang);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -275,8 +274,8 @@ export function LangMenu({ compact }: { compact?: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44">
-        <DropdownMenuRadioGroup value={lang} onValueChange={(v) => setLang(v as typeof lang)}>
-          {LANGS.map((l) => (
+        <DropdownMenuRadioGroup value={lang} onValueChange={setLang}>
+          {languages.map((l) => (
             <DropdownMenuRadioItem key={l.code} value={l.code} lang={l.code}>{l.name}</DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

@@ -28,6 +28,7 @@ import { Route as AdminBackupsRouteImport } from './routes/admin.backups'
 import { Route as AdminCaptchaRouteImport } from './routes/admin.captcha'
 import { Route as AdminCategoriesRouteImport } from './routes/admin.categories'
 import { Route as AdminConnectionsRouteImport } from './routes/admin.connections'
+import { Route as AdminDashboardRouteImport } from './routes/admin.dashboard'
 import { Route as AdminHeaderLinksRouteImport } from './routes/admin.header-links'
 import { Route as AdminJobsRouteImport } from './routes/admin.jobs'
 import { Route as AdminLanguagesRouteImport } from './routes/admin.languages'
@@ -54,6 +55,7 @@ import { Route as NavigationIdRouteImport } from './routes/navigation.$id'
 import { Route as ProfileIdRouteImport } from './routes/profile.$id'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
 import { Route as SettingsSectionRouteImport } from './routes/settings.$section'
+import { Route as UserIdRouteImport } from './routes/user.$id'
 import { Route as AdminPagesNewRouteImport } from './routes/admin.pages_.new'
 import { Route as AdminUpdatesProgressRouteImport } from './routes/admin.updates.progress'
 import { Route as AdminUsersNewRouteImport } from './routes/admin.users_.new'
@@ -155,6 +157,11 @@ const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
 const AdminConnectionsRoute = AdminConnectionsRouteImport.update({
   id: '/connections',
   path: '/connections',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminDashboardRoute = AdminDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminHeaderLinksRoute = AdminHeaderLinksRouteImport.update({
@@ -287,6 +294,11 @@ const SettingsSectionRoute = SettingsSectionRouteImport.update({
   path: '/$section',
   getParentRoute: () => SettingsRoute,
 } as any)
+const UserIdRoute = UserIdRouteImport.update({
+  id: '/user/$id',
+  path: '/user/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminPagesNewRoute = AdminPagesNewRouteImport.update({
   id: '/pages_/new',
   path: '/pages/new',
@@ -342,6 +354,7 @@ export interface FileRoutesByFullPath {
   '/admin/captcha': typeof AdminCaptchaRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/connections': typeof AdminConnectionsRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/header-links': typeof AdminHeaderLinksRoute
   '/admin/jobs': typeof AdminJobsRoute
   '/admin/languages': typeof AdminLanguagesRoute
@@ -367,6 +380,7 @@ export interface FileRoutesByFullPath {
   '/navigation/$id': typeof NavigationIdRoute
   '/profile/$id': typeof ProfileIdRouteWithChildren
   '/settings/$section': typeof SettingsSectionRoute
+  '/user/$id': typeof UserIdRoute
   '/$space/': typeof SpaceIndexRoute
   '/admin/': typeof AdminIndexRoute
   '/settings/': typeof SettingsIndexRoute
@@ -394,6 +408,7 @@ export interface FileRoutesByTo {
   '/admin/captcha': typeof AdminCaptchaRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/connections': typeof AdminConnectionsRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/header-links': typeof AdminHeaderLinksRoute
   '/admin/jobs': typeof AdminJobsRoute
   '/admin/languages': typeof AdminLanguagesRoute
@@ -418,6 +433,7 @@ export interface FileRoutesByTo {
   '/error/$code': typeof ErrorCodeRoute
   '/navigation/$id': typeof NavigationIdRoute
   '/settings/$section': typeof SettingsSectionRoute
+  '/user/$id': typeof UserIdRoute
   '/$space': typeof SpaceIndexRoute
   '/admin': typeof AdminIndexRoute
   '/settings': typeof SettingsIndexRoute
@@ -448,6 +464,7 @@ export interface FileRoutesById {
   '/admin/captcha': typeof AdminCaptchaRoute
   '/admin/categories': typeof AdminCategoriesRoute
   '/admin/connections': typeof AdminConnectionsRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
   '/admin/header-links': typeof AdminHeaderLinksRoute
   '/admin/jobs': typeof AdminJobsRoute
   '/admin/languages': typeof AdminLanguagesRoute
@@ -473,6 +490,7 @@ export interface FileRoutesById {
   '/navigation/$id': typeof NavigationIdRoute
   '/profile/$id': typeof ProfileIdRouteWithChildren
   '/settings/$section': typeof SettingsSectionRoute
+  '/user/$id': typeof UserIdRoute
   '/$space/': typeof SpaceIndexRoute
   '/admin/': typeof AdminIndexRoute
   '/settings/': typeof SettingsIndexRoute
@@ -504,6 +522,7 @@ export interface FileRouteTypes {
     | '/admin/captcha'
     | '/admin/categories'
     | '/admin/connections'
+    | '/admin/dashboard'
     | '/admin/header-links'
     | '/admin/jobs'
     | '/admin/languages'
@@ -529,6 +548,7 @@ export interface FileRouteTypes {
     | '/navigation/$id'
     | '/profile/$id'
     | '/settings/$section'
+    | '/user/$id'
     | '/$space/'
     | '/admin/'
     | '/settings/'
@@ -556,6 +576,7 @@ export interface FileRouteTypes {
     | '/admin/captcha'
     | '/admin/categories'
     | '/admin/connections'
+    | '/admin/dashboard'
     | '/admin/header-links'
     | '/admin/jobs'
     | '/admin/languages'
@@ -580,6 +601,7 @@ export interface FileRouteTypes {
     | '/error/$code'
     | '/navigation/$id'
     | '/settings/$section'
+    | '/user/$id'
     | '/$space'
     | '/admin'
     | '/settings'
@@ -609,6 +631,7 @@ export interface FileRouteTypes {
     | '/admin/captcha'
     | '/admin/categories'
     | '/admin/connections'
+    | '/admin/dashboard'
     | '/admin/header-links'
     | '/admin/jobs'
     | '/admin/languages'
@@ -634,6 +657,7 @@ export interface FileRouteTypes {
     | '/navigation/$id'
     | '/profile/$id'
     | '/settings/$section'
+    | '/user/$id'
     | '/$space/'
     | '/admin/'
     | '/settings/'
@@ -662,6 +686,7 @@ export interface RootRouteChildren {
   ErrorCodeRoute: typeof ErrorCodeRoute
   NavigationIdRoute: typeof NavigationIdRoute
   ProfileIdRoute: typeof ProfileIdRouteWithChildren
+  UserIdRoute: typeof UserIdRoute
   SpaceIndexRoute: typeof SpaceIndexRoute
   AuthOauthProviderCallbackRoute: typeof AuthOauthProviderCallbackRoute
 }
@@ -799,6 +824,13 @@ declare module '@tanstack/react-router' {
       path: '/connections'
       fullPath: '/admin/connections'
       preLoaderRoute: typeof AdminConnectionsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/dashboard': {
+      id: '/admin/dashboard'
+      path: '/dashboard'
+      fullPath: '/admin/dashboard'
+      preLoaderRoute: typeof AdminDashboardRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/header-links': {
@@ -983,6 +1015,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsSectionRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/user/$id': {
+      id: '/user/$id'
+      path: '/user/$id'
+      fullPath: '/user/$id'
+      preLoaderRoute: typeof UserIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/pages_/new': {
       id: '/admin/pages_/new'
       path: '/pages/new'
@@ -1053,6 +1092,7 @@ interface AdminRouteChildren {
   AdminCaptchaRoute: typeof AdminCaptchaRoute
   AdminCategoriesRoute: typeof AdminCategoriesRoute
   AdminConnectionsRoute: typeof AdminConnectionsRoute
+  AdminDashboardRoute: typeof AdminDashboardRoute
   AdminHeaderLinksRoute: typeof AdminHeaderLinksRoute
   AdminJobsRoute: typeof AdminJobsRoute
   AdminLanguagesRoute: typeof AdminLanguagesRoute
@@ -1086,6 +1126,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminCaptchaRoute: AdminCaptchaRoute,
   AdminCategoriesRoute: AdminCategoriesRoute,
   AdminConnectionsRoute: AdminConnectionsRoute,
+  AdminDashboardRoute: AdminDashboardRoute,
   AdminHeaderLinksRoute: AdminHeaderLinksRoute,
   AdminJobsRoute: AdminJobsRoute,
   AdminLanguagesRoute: AdminLanguagesRoute,
@@ -1159,6 +1200,7 @@ const rootRouteChildren: RootRouteChildren = {
   ErrorCodeRoute: ErrorCodeRoute,
   NavigationIdRoute: NavigationIdRoute,
   ProfileIdRoute: ProfileIdRouteWithChildren,
+  UserIdRoute: UserIdRoute,
   SpaceIndexRoute: SpaceIndexRoute,
   AuthOauthProviderCallbackRoute: AuthOauthProviderCallbackRoute,
 }

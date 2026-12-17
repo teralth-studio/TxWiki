@@ -17,6 +17,7 @@ export function LivePage({ first, slug, navigation }: { first?: string; slug?: s
   const localized=query.data?.page?.titles;
   const title=localized?.[lang]||localized?.["en"]||Object.values(localized||{})[0];
   useEffect(()=>{document.title=title?`${title} | ${name}`:name;},[title,name]);
+  if (config.isError) return <ErrorScreen code="500" />;
   if (query.isPending) return <WikiShell spaceSlug={space}><ArticleSkeleton /></WikiShell>;
   if (query.error) {
     const status = query.error instanceof ApiError ? query.error.status : 500;
@@ -24,9 +25,19 @@ export function LivePage({ first, slug, navigation }: { first?: string; slug?: s
   }
   const tree = wikiTree(space, query.data, lang);
   const page = toPage(space, query.data, lang, tree, navigation);
-  if (!page) return <ErrorScreen code="404" />;
+  if (!page) {
+    if (!pageSlug && spaces.some(row => row.slug === space) && !query.data.pages?.length) {
+      return <EmptySpace space={space} />;
+    }
+    return <ErrorScreen code="404" />;
+  }
   if (page.redirect) return <RedirectPage space={space} target={page.redirect} title={page.title}/>;
   return <WikiPage page={page} tree={tree} />;
+}
+
+function EmptySpace({ space }: { space: string }) {
+  const t = useT();
+  return <WikiShell spaceSlug={space}><p>{t("Este espacio aún no tiene páginas.")}</p></WikiShell>;
 }
 
 function RedirectPage({space,target,title}:{space:string;target:string;title:string}) {

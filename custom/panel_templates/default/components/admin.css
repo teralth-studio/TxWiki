@@ -11,6 +11,8 @@
 .admin-classic-toolbar .tox .tox-promotion{display:none}
 .admin-classic-content{min-block-size:16rem;padding:18px 20px;overflow-wrap:anywhere;outline:none}
 .admin-classic-content:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.admin-classic-content pre{overflow-x:auto;margin-block:1em;padding:12px 14px;border:1px solid var(--border);border-radius:6px;background:var(--code-bg);color:var(--foreground);font-family:var(--font-mono);text-shadow:none}
+.admin-classic-content pre code{color:inherit;font:inherit;text-shadow:none}
 .admin-editor-widget{display:grid;grid-template-columns:2rem minmax(0,1fr);gap:8px;align-items:start;margin-block:10px}
 .admin-editor-widget-preview{min-inline-size:0}
 .admin-editor-widget-text{grid-template-columns:minmax(0,1fr)}
@@ -35,6 +37,8 @@
 .admin-classic-toolbar .tox :is(.tox-mbtn,.tox-tbtn){background:transparent;color:var(--foreground)}
 .admin-classic-toolbar .tox :is(.tox-toolbar__group,.tox-toolbar-overlord){background:var(--card);border-color:var(--border)}
 .tox.tox-tinymce-aux :is(.tox-collection__item,.tox-label,.tox-dialog__title,.tox-button--naked){color:var(--foreground)}
+.tox.tox-tinymce-aux .tox-tab:is(:hover,:focus,[aria-selected="true"]),.tox.tox-tinymce-aux .tox-tab{background:transparent;color:var(--foreground)}
+.tox.tox-tinymce-aux .tox-tab[aria-selected="true"]{border-block-end-color:var(--primary);text-decoration:underline;text-underline-offset:.3em}
 .admin-classic-toolbar .tox .tox-tbtn svg,.tox.tox-tinymce-aux :is(.tox-collection__item-icon,.tox-collection__item-caret) svg:not([fill="none"]){fill:currentColor}
 .admin-classic-toolbar .tox :is(.tox-mbtn:hover,.tox-mbtn--active,.tox-tbtn:hover,.tox-tbtn--enabled),
 .tox.tox-tinymce-aux .tox-collection__item--active{background:var(--accent);color:var(--foreground)}
@@ -109,8 +113,19 @@ select.admin-input{padding-right:32px}
 }
 .admin-nav-group + .admin-nav-group { margin-top: .45rem; }
 
+.admin-mobile-sidebar {
+  grid-row: 1;
+  min-height: 0;
+}
+
+.admin-mobile-sidebar > .admin-sidebar {
+  flex: 1;
+  min-height: 0;
+}
+
 
 .admin-rich-content { min-height: 1.6em; overflow-wrap: anywhere; }
+.admin-editor-preview-dialog { max-width: min(64rem, 100vw); }
 .admin-block-fields { display: grid; gap: 12px; min-width: 0; }
 .admin-block-fields .admin-field { margin-bottom: 0; min-width: 0; }
 .admin-block-fields .admin-input { min-width: 0; }

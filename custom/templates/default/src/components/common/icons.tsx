@@ -1,6 +1,6 @@
 import {
-  Activity, AlertTriangle, Archive, Blocks, BookOpen, Braces, Download, FileText, Home, Info, KeyRound,
-  Layers, MessageSquare, PenLine, RefreshCw, Search, Shield, SlidersHorizontal, type LucideIcon,
+  Activity, AlertTriangle, Archive, Blocks, BookOpen, Braces, Download, FileText, Folder, Home, Info, KeyRound,
+  Layers, Link as LinkIcon, MessageSquare, PenLine, RefreshCw, Search, Shield, SlidersHorizontal, type LucideIcon,
 } from "lucide-react";
 import type { SVGProps } from "react";
 
@@ -8,12 +8,13 @@ const MAP: Record<string, LucideIcon> = {
   book: BookOpen, download: Download, sliders: SlidersHorizontal, layers: Layers, search: Search,
   shield: Shield, archive: Archive, refresh: RefreshCw, home: Home, blocks: Blocks, pen: PenLine,
   message: MessageSquare, file: FileText, braces: Braces, key: KeyRound, alert: AlertTriangle,
-  info: Info, activity: Activity,
+  info: Info, activity: Activity, link: LinkIcon, "fa-link": LinkIcon, "fa-folder": Folder, "fa-file-lines": FileText, "fa-book": BookOpen,
 };
 
 export function NamedIcon({ name, className }: { name: string | undefined; className?: string }) {
   if (name === "github") return <GitHubIcon className={className} />;
-  const I = name ? MAP[name] : undefined;
+  const key = name?.split(/\s+/).at(-1);
+  const I = key && Object.hasOwn(MAP, key) ? MAP[key] : undefined;
   return I ? <I className={className} aria-hidden /> : null;
 }
 

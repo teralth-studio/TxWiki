@@ -12,7 +12,7 @@ test.afterAll(async()=>{await fixture?.close();});
 async function open(page,width,theme){
  await page.setViewportSize({width,height:1000});
  await page.emulateMedia({reducedMotion:'reduce'});
- await page.addInitScript(theme=>{if(window.top!==window)return;localStorage.setItem('wiki-theme',theme);document.cookie='teralth_cookie_consent=accepted;path=/';},theme);
+ await page.addInitScript(theme=>{if(window.top!==window)return;localStorage.setItem('txwiki.theme',theme);document.cookie='teralth_cookie_consent=accepted;path=/';},theme);
  await page.route('**/languages/language_*.json',route=>route.fulfill({json:require('../../languages/language_en.json')}));
  const doc={id:1,slug:'content',titles:{en:'Content'},content:{en:fixtureContent.html}};
  await page.route(/\/api\/pages(?:\?.*)?$/,route=>route.fulfill({json:{pages:[doc],page:doc,categories:[],reactions:[]}}));
@@ -21,12 +21,12 @@ async function open(page,width,theme){
  await page.route('**/api/page-embed/1**',route=>route.fulfill({json:{page:{id:1,slug:'content',title:'Embedded public page',excerpt:'Public excerpt only.',image:'/test-image.svg'}}}));
  await page.route('**/api/diagram/plantuml',route=>route.fulfill({json:{svg:'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><title>PlantUML fixture</title><text x="10" y="50">Alice to Bob</text></svg>'}}));
  await page.goto(fixture.origin);
- const body = page.locator('[data-published]');
+ const body = page.getByRole('article');
  await expect(body.getByRole('tab', { name: 'Windows' })).toBeVisible();
  await expect(body.locator('.katex')).toBeVisible();
- const mermaid = body.locator('[data-diagram=mermaid] svg');
- await expect(mermaid).toBeVisible();
- await expect(mermaid.locator('text').first()).toBeVisible();
+ const mermaid = body.getByRole('img', { name: 'Mermaid', exact: true }).locator('svg').first();
+ await expect(mermaid).toBeVisible({ timeout: 15000 });
+ await expect(mermaid.getByText('Start', { exact: true })).toBeVisible();
  await expect(mermaid.locator('.node rect').first()).not.toHaveCSS('stroke', 'none');
  await expect(mermaid.locator('.flowchart-link').first()).not.toHaveCSS('stroke', 'none');
  await expect(body.locator('.wiki-page-embed')).toContainText('Public excerpt only.');
@@ -42,7 +42,7 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark'])test(`
  // the same rendering, keyboard, responsive and lifecycle assertions below.
  // Firefox on Windows crashes inside Axe's evaluation of this large fixture.
  if (browserName === 'chromium') {
-   const audit = await new AxeBuilder({ page }).include('[data-published]').analyze();
+   const audit = await new AxeBuilder({ page }).include('article').analyze();
    expect(audit.violations.filter(item => item.impact === 'critical')).toEqual([]);
  }
  await expect(article.locator('strong').first()).toHaveCSS('font-weight', '700');
@@ -52,9 +52,9 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark'])test(`
  await expect(article.locator('p[style*="text-align"]')).toHaveCSS('text-align', 'center');
  await expect(article.locator('.wiki-card-grid').first()).toHaveCSS('display', 'grid');
  await expect(article.locator('.wiki-steps')).toHaveCSS('display', 'grid');
- await expect(article.locator('[data-reader-tasks] input')).toBeEnabled();
+ await expect(article.getByRole('checkbox', { name: 'Reader task', exact: true })).toBeEnabled();
  await expect(article.getByRole('textbox', { name: 'Server', exact: true })).toBeVisible();
- await expect(article.locator('[data-diagram=plantuml] svg')).toContainText('Alice to Bob');
+ await expect(article.getByRole('img', { name: 'PlantUML', exact: true })).toContainText('Alice to Bob');
  await expect(article).not.toContainText('INTERNAL CONTENT MUST NEVER');
  await expect(page.locator('.tox')).toHaveCount(0);
  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -64,6 +64,11 @@ for(const width of [320,390,768,1440])for(const theme of ['light','dark'])test(`
 test('public content interactions survive theme and language updates without duplicated controls',async({page})=>{
  test.setTimeout(60000);
  await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.lastCopiedContent=value;}}}));
+ await page.route('**/api/config', async route => {
+   const response = await route.fetch();
+   const config = await response.json();
+   await route.fulfill({ response, json: { ...config, languages: ['en', 'es'] } });
+ });
  const article=await open(page,1440,'dark');
  await article.getByRole('button', { name: 'Copy', exact: true }).first().click();
  expect(await page.evaluate(() => window.lastCopiedContent)).toBe('const active = true;');
@@ -74,7 +79,7 @@ test('public content interactions survive theme and language updates without dup
  await expect(tabs.getByText('Windows instructions.')).toBeVisible();
  await article.getByRole('tab', { name: 'config.yml' }).click();
  await expect(article.getByText('enabled: true', { exact: true }).filter({ visible: true })).toBeVisible();
- const task = article.locator('[data-reader-tasks] input');
+ const task = article.getByRole('checkbox', { name: 'Reader task', exact: true });
  await task.check();
  await page.reload();
  await expect(task).toBeChecked();
@@ -85,10 +90,13 @@ test('public content interactions survive theme and language updates without dup
  await expect(article.getByText('Private answer', { exact: true })).toBeVisible();
  await article.locator('[data-gallery="grid"]').getByRole('button').first().click();
  await expect(page.getByRole('dialog')).toBeVisible();
- await page.getByRole('dialog').getByRole('button').click();
+ await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
  await expect(page.getByRole('dialog')).toHaveCount(0);
  await expect(article.locator('[data-countdown]')).toContainText('Finished');
  await page.getByRole('button', { name: /Switch to .* theme/ }).click();
+ await page.getByRole('button', { name: /^Language:/ }).click();
+ await page.getByRole('menuitemradio', { name: 'Español', exact: true }).click();
+ await expect(page.locator('html')).toHaveAttribute('lang', 'es');
  await expect(article.locator('.wiki-tabs').getByRole('tablist')).toHaveCount(1);
  await expect(variable).toHaveValue('wiki.test');
  await expect(task).toBeChecked();

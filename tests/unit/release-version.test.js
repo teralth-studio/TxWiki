@@ -97,7 +97,7 @@ test('release workflow gates publishing on separate security workflows', () => {
   assert.equal(jobs.playwright_plan.name, 'Category 3 - plan Playwright shards');
   assert.deepEqual(needs('playwright_plan'), ['category1_complete']);
   assert.deepEqual(needs('playwright'), ['category1_complete', 'playwright_plan']);
-  assert.equal(jobs.playwright.strategy['fail-fast'], true);
+  assert.equal(jobs.playwright.strategy['fail-fast'], false);
   assert.equal(jobs.category3_complete.name, 'Category 3 - Playwright complete');
   assert.deepEqual(needs('category3_complete'), ['category1_complete', 'playwright_plan', 'playwright']);
   assert.match(jobs.category3_complete.if, /needs\.playwright\.result == 'success'/);

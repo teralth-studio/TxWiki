@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, Search } from "lucide-react";
 import { api } from "@wiki-client/api";
@@ -23,6 +23,7 @@ export function ActivityScreen({ kind }: { kind: "logs" | "jobs" }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [detail, setDetail] = useState<Job>();
+  const detailTrigger = useRef<HTMLButtonElement>(null);
   const result = useQuery({
     queryKey: [kind, page, filter],
     queryFn: ({ signal }) => api<Result>(`/api/admin/${kind}?${new URLSearchParams({ page: String(page), search: filter })}`, { signal }),
@@ -60,7 +61,10 @@ export function ActivityScreen({ kind }: { kind: "logs" | "jobs" }) {
             {result.data.jobs?.map(job => <tr key={job.id}>
               <td>{job.id}</td><td>{date(job.createdAt)}</td><td><Badge>{statusLabel[job.status]}</Badge></td>
               <td>{job.category}</td><td>{job.action}</td><td>{job.attempts}</td>
-              <td>{job.status === "error" ? <Button variant="outline" size="icon" aria-label={t("Detalle del trabajo")} onClick={() => setDetail(job)}><Eye /></Button> : null}</td>
+              <td>{job.status === "error" ? <Button variant="outline" size="icon" aria-label={t("Detalle del trabajo")} onClick={event => {
+                detailTrigger.current = event.currentTarget;
+                setDetail(job);
+              }}><Eye /></Button> : null}</td>
             </tr>)}
           </tbody>
         </table>
@@ -69,7 +73,11 @@ export function ActivityScreen({ kind }: { kind: "logs" | "jobs" }) {
       <Pagination page={result.data.page} total={result.data.totalPages} onChange={setPage} />
     </> : null}
     <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open) setDetail(undefined); }}>
-      <DialogContent className="admin-modal">
+      <DialogContent className="admin-modal" onCloseAutoFocus={event => {
+        if (!detailTrigger.current?.isConnected) return;
+        event.preventDefault();
+        detailTrigger.current.focus();
+      }}>
         <DialogTitle>{t("Detalle del trabajo")}</DialogTitle>
         <DialogDescription>{detail?.action}</DialogDescription>
         <p className="font-mono">{detail?.errorCode || "—"}</p>

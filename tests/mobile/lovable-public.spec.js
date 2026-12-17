@@ -3,14 +3,14 @@ const {startPublicProfileServer}=require('../helpers/public-profile-server.cjs')
 let fixture;
 test.beforeEach(async({page})=>{
   fixture=await startPublicProfileServer();
-  await page.addInitScript(()=>{document.cookie='teralth_cookie_consent=accepted;path=/';});
+  await page.addInitScript(()=>{document.cookie='teralth_cookie_consent=accepted;path=/';localStorage.setItem('txwiki.lang','en');});
   await page.goto(fixture.origin+'/login');await expect(page.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
   await page.evaluate(async()=>{const me=await(await fetch('/api/auth/me')).json();await fetch('/fixture/session/1',{method:'POST',headers:{'x-csrf-token':me.csrfToken}});const auth=await(await fetch('/api/auth/me')).json();await fetch('/api/profile/public');const flags=Object.fromEntries(['show_name','show_email','show_avatar','show_role','show_joined','show_presence','show_followers','show_activity'].map(key=>[key,false]));const response=await fetch('/api/profile/public',{method:'PUT',headers:{'content-type':'application/json','x-csrf-token':auth.csrfToken},body:JSON.stringify({...flags,is_public:true,biography:'<h2>About</h2><p>Public documentation author.</p>',show_followers:true,show_activity:true,feed_policy:'everyone'})});if(!response.ok)throw Error('Could not initialize the public-profile fixture: '+response.status);});
 });
 test.afterEach(async()=>fixture?.close());
 for (const theme of ['light', 'dark']) {
   test(`public wiki touch navigation, outline and search in ${theme}`, async ({ page }) => {
-    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await page.addInitScript(theme => localStorage.setItem('txwiki.theme', theme), theme);
     const article = { id: 1, slug: 'guide', titles: { en: 'Mobile guide' },
       content: { en: Array.from({ length: 15 }, (_, i) => '<h2>Section ' + i + '</h2><p>' + 'Documentation. '.repeat(35) + '</p>').join('') },
       tags: ['Guide'] };
@@ -30,7 +30,7 @@ for (const theme of ['light', 'dark']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
   });
   test(`profiles and personal settings support touch in ${theme}`, async ({ page }) => {
-    await page.addInitScript(theme => localStorage.setItem('wiki-theme', theme), theme);
+    await page.addInitScript(theme => localStorage.setItem('txwiki.theme', theme), theme);
     await page.goto(fixture.origin + '/profile/1');
     await expect(page.getByRole('heading', { name: new RegExp(fixture.usernames[1]) })).toBeVisible();
     await page.getByRole('link', { name: 'Posts', exact: true }).tap();

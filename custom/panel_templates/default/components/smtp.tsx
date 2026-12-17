@@ -51,7 +51,7 @@ function SmtpForm({ initial }: { initial: Smtp }) {
         setProof(result.proof);
         setTest("success");
       } else {
-        await api("/api/admin/smtp", { method: "PUT", body: { ...fields, proof } });
+        await api("/api/admin/smtp", { method: "PUT", body: enabled ? { ...fields, proof } : { enabled: false } });
         setPassword("");
         setProof("");
         setTest("pending");

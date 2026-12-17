@@ -103,13 +103,13 @@ export function Diagram({engine,state,source}:{engine:"Mermaid"|"PlantUML";state
   return <figure className="rounded-md border bg-card">
     <div className="flex items-center justify-between border-b px-3.5 py-2"><span className="tx-label">{engine}</span><CopyButton text={source} label={t("Copiar código del diagrama")} className="size-6"/></div>
     {failed||state==="error"?<div role="alert" className="space-y-2 p-4"><p className="flex gap-2 text-sm text-danger"><AlertTriangle className="size-4" aria-hidden/>{t("No se pudo generar el diagrama. Se muestra el código fuente.")}</p><pre className="tx-scroll-x rounded bg-code p-3 font-mono text-xs">{source}</pre></div>:
-    svg?<div className="tx-scroll-x p-5" role="img" aria-label={engine} dangerouslySetInnerHTML={{__html:svg}}/>:
+    svg?<div className="tx-scroll-x p-5" data-diagram-engine={engine} role="img" aria-label={engine} dangerouslySetInnerHTML={{__html:svg}}/>:
     <div className="tx-skel m-5 h-24" role="status" aria-label={t("Cargando diagrama")}/>}
   </figure>;
 }
 
 export function MathInline({ tex }: { tex: string }) {
-  return <span dangerouslySetInnerHTML={{ __html: katex.renderToString(tex, { throwOnError: false }) }} />;
+  return <span dangerouslySetInnerHTML={{ __html: katex.renderToString(tex, { throwOnError: false, trust: false }) }} />;
 }
 export function MathBlock({ tex, align = "center" }: { tex: string; align?: "center" | "left" }) {
   const t = useT();

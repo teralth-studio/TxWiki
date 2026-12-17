@@ -4,6 +4,12 @@ import {startPublicProfileServer} from './helpers/public-profile-server.cjs';
 let fixture;
 test.beforeAll(async()=>{fixture=await startPublicProfileServer();});
 test.afterAll(async()=>{await fixture?.close();});
+test.beforeEach(async({page})=>{
+  await page.addInitScript(()=>{
+    if (!localStorage.getItem('txwiki.lang')) localStorage.setItem('txwiki.lang','en');
+    document.cookie='teralth_cookie_consent=accepted;path=/';
+  });
+});
 const categories=[
   {id:1,parent_id:null,is_open:1,names:{en:'Getting started',es:'Primeros pasos'}},
   {id:2,parent_id:null,is_open:1,names:{en:'Documentation',es:'Documentación'}},
@@ -20,7 +26,7 @@ const pages=[
 ];
 async function open(page,{width=1440,theme='light',slug='',closed=false}={}){
   await page.setViewportSize({width,height:900});
-  await page.addInitScript(theme=>{localStorage.setItem('wiki-theme',theme);document.cookie='teralth_cookie_consent=accepted;path=/';},theme);
+  await page.addInitScript(theme=>{localStorage.setItem('txwiki.theme',theme);document.cookie='teralth_cookie_consent=accepted;path=/';},theme);
   await page.route(/\/api\/pages(?:\?.*)?$/,route=>{
     const selected=new URL(route.request().url()).searchParams.get('slug')||'intro';
     return route.fulfill({json:{categories:closed?categories.map(category=>({...category,is_open:0})):categories,pages,page:pages.find(item=>item.slug===selected)||pages[0],homePageSlug:'intro',reactions:[]}});
@@ -61,13 +67,12 @@ test('published search fields open wiki search and drawings render', async ({ pa
     results: [{ slug: 'quick', title: 'Quick start', excerpt: 'Getting started' }], tags: [],
   } }));
   await page.goto(fixture.origin);
-  await expect(page.locator('figure.wiki-drawing canvas')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Workflow drawing' })).toBeVisible();
+  await expect(page.locator('figure.wiki-drawing svg path')).toHaveCount(1);
   await expect(page.getByText('Workflow drawing')).toBeVisible();
-  const search = page.getByRole('searchbox', { name: 'Find a guide' });
-  await search.fill('quick');
-  await search.press('Enter');
+  await page.getByRole('button', { name: /Find a guide/ }).press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Search the documentation' });
-  await expect(dialog.getByRole('combobox')).toHaveValue('quick');
+  await dialog.getByRole('combobox').fill('quick');
   await expect(dialog.getByText('Quick start')).toBeVisible();
 });
 
@@ -84,14 +89,15 @@ test('published reusable content reads the selected space and links to its sourc
   });
   await page.goto(fixture.origin);
   const embed = page.locator('.wiki-page-embed');
-  await expect(embed.getByRole('link', { name: 'Source page' })).toHaveAttribute('href', '/handbook/source');
+  await expect(embed.getByRole('link', { name: /Open page/ })).toHaveAttribute('href', '/handbook/source');
+  await expect(embed.getByText('Source page', { exact: true })).toBeVisible();
   await expect(embed).toContainText('Published excerpt.');
 });
 
 for (const theme of ['light', 'dark']) {
   test(`published callouts keep their accent and disclosure in ${theme} mode`, async ({ page }) => {
     await page.addInitScript(theme => {
-      localStorage.setItem('wiki-theme', theme);
+      localStorage.setItem('txwiki.theme', theme);
       document.cookie = 'teralth_cookie_consent=accepted;path=/';
     }, theme);
     const article = {
@@ -111,21 +117,23 @@ for (const theme of ['light', 'dark']) {
     } }));
     await page.goto(fixture.origin);
     const reader = page.getByRole('article');
+    await expect(reader).toBeVisible({ timeout: 15_000 });
     const success = reader.locator('[data-callout="success"]');
-    const icon = success.locator('.wiki-callout-heading > .hint-icon');
+    const icon = success.locator('span[aria-hidden="true"] .lucide-book-open');
     await expect(success).toHaveCSS('border-inline-start-width', '4px');
     await expect(success).toHaveCSS('border-inline-start-color', 'rgb(49, 156, 120)');
-    await expect(icon).toHaveClass(/fa-book/);
-    await expect(icon).toHaveAttribute('aria-hidden', 'true');
-    await expect.poll(() => icon.evaluate(node => getComputedStyle(node, '::before').content)).not.toBe('none');
-    await expect(success.locator('.hint-body > p')).toHaveCount(2);
+    await expect(icon).toBeVisible();
+    await expect(success.locator('.hint-body p')).toHaveText([
+      'Java players can use the new textures.',
+      'Bedrock support is still being prepared.',
+    ]);
 
     const warning = reader.locator('[data-callout="warning"]');
     await expect(warning).toHaveCSS('border-inline-start-width', '4px');
     await expect(warning.getByText('Scheduled for Monday.')).toBeHidden();
     await warning.getByText('Maintenance', { exact: true }).click();
     await expect(warning.getByText('Scheduled for Monday.')).toBeVisible();
-    await expect(reader.locator('[data-callout="error"] > .hint-icon')).toHaveClass(/fa-circle-xmark/);
+    await expect(reader.locator('[data-callout="error"] svg')).toBeVisible();
     await expect(reader.locator('blockquote')).not.toHaveClass(/tx-published-callout/);
   });
 }

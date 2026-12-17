@@ -181,14 +181,16 @@ const ChevronsLR = () => (
   <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="m6 4-3 4 3 4M10 4l3 4-3 4" /></svg>
 );
 
-export function Hotspots({kind,alt,points,src}:{kind:ArtKind;alt:string;src?:string;points: { x: number; y: number; title: string; text: string }[] }) {
+export function Hotspots({kind,alt,points,src,editing=false}:{kind:ArtKind;alt:string;src?:string;editing?:boolean;points: { x: number; y: number; title: string; text: string; sourceIndex?: number }[] }) {
+  const marker = "absolute flex size-7 -translate-1/2 items-center justify-center rounded-full border-2 border-background bg-primary font-mono text-xs font-semibold text-primary-foreground shadow-sm";
   return (
     <div className="relative">
       <GalleryImage image={{kind,alt,caption:"",...(src?{src}:{})}}/>
-      {points.map((p, i) => (
-        <Popover key={p.title}>
+      {points.map((p, i) => editing ? <button type="button" key={i} data-editor-hotspot={p.sourceIndex}
+        aria-label={`${i + 1}. ${p.title}`} style={{left:`${p.x}%`,top:`${p.y}%`}} className={marker}>{i + 1}</button> : (
+        <Popover key={i}>
           <PopoverTrigger asChild>
-            <button type="button" aria-label={`${i + 1}. ${p.title}`} style={{ left: `${p.x}%`, top: `${p.y}%` }} className="absolute flex size-7 -translate-1/2 items-center justify-center rounded-full border-2 border-background bg-primary font-mono text-xs font-semibold text-primary-foreground shadow-sm">
+            <button type="button" aria-label={`${i + 1}. ${p.title}`} style={{ left: `${p.x}%`, top: `${p.y}%` }} className={marker}>
               {i + 1}
             </button>
           </PopoverTrigger>

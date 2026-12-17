@@ -15,7 +15,7 @@ export function renderDiagram(engine: "Mermaid"|"PlantUML", source: string, dark
       if (/^\s*---|%%\s*\{|\bclick\s|!include/i.test(source)) throw new Error("Diagram directives are disabled");
       const {default:mermaid}=await import("mermaid");
       mermaid.initialize({startOnLoad:false,securityLevel:"strict",htmlLabels:false,
-        theme:dark?"dark":"default",maxTextSize:20000,maxEdges:200,suppressErrorRendering:true});
+        theme:dark?"dark":"default",layout:"dagre",maxTextSize:20000,maxEdges:200,suppressErrorRendering:true});
       const result=await mermaid.render("txwiki-diagram-"+(++id),source);
       svg=result.svg;
     }

@@ -6,19 +6,19 @@ import {
   saveNotifications, linkProvider, unlinkProvider, listPasskeys, deletePasskey,
   setupSecondFactor, activateSecondFactor, disableSecondFactor, regenerateRecoveryCodes,
 } from "@wiki-client/endpoints";
-import { registerPasskey } from "@wiki-client/webauthn";
+import { canRegisterPasskey, registerPasskey } from "@wiki-client/webauthn";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, Download, Eye, EyeOff, ExternalLink, Fingerprint, ImagePlus, Info, KeyRound, Lock, MailCheck, Plug, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatDate, usePrefs, useT, useViewState } from "@/lib/prefs";
-import { LANGS, type Lang } from "@/lib/i18n";
+import type { Lang } from "@/lib/i18n";
 import { profileBannerUrl, profileImageTypes, useRasterPreview } from "@/lib/profile-images";
 import { RasterPreviewCanvas } from "@/components/common/raster-preview-canvas";
 import { SITE } from "@/data/site";
 import type { User, Visibility } from "@/data/users";
-import { CopyButton, EmptyState, PasswordDialog, PasswordField, Pill, RoleBadge, Spinner, TextField, UserAvatar } from "@/components/common/ui";
+import { CopyButton, EmptyState, ErrorState, PasswordDialog, PasswordField, Pill, RoleBadge, Spinner, TextField, UserAvatar } from "@/components/common/ui";
 import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
 import { Captcha, CodeInput, PasswordRules, passwordValid } from "@/components/auth/screens";
 import { BioEditor } from "@/components/editor/bio-editor";
@@ -86,14 +86,14 @@ const useMe = (): User => {
 
 /* ---------- /settings/summary ---------- */
 export function SummarySection() {
-  const { t, lang,timeZone } = usePrefs();
+  const { t, lang, languages, timeZone } = usePrefs();
   const me = useMe();
   const rows: [string, ReactNode][] = [
     [t("Usuario"), <span key="u" className="font-mono text-[0.9em]">@{me.username}</span>],
     [t("Nombre"), me.name],
     [t("Correo electrónico"), me.email],
     [t("Miembro desde"), me.joined ? formatDate(me.joined,lang,false,timeZone) : "—"],
-    [t("Idioma"), LANGS.find((l) => l.code === lang)?.name],
+    [t("Idioma"), languages.find((l) => l.code === lang)?.name],
     [t("Autenticación"), <span key="a" className="flex flex-wrap gap-1.5"><Pill>{t(me.twoFactorEnabled ? "2FA activa" : "Desactivada")}</Pill><Pill>{t("Contraseña")}</Pill></span>],
   ];
   return (
@@ -117,10 +117,16 @@ export function SummarySection() {
 
 /* ---------- /settings/settings ---------- */
 export function AccountSection() {
-  const { t, lang, timeZone, setLang, refreshSession } = usePrefs();
   const account = useAccountData();
+  if (account.isPending) return <SettingsSkeleton />;
+  if (account.isError && !account.data) return <ErrorState text={account.error.message} />;
+  return <AccountForm account={account} />;
+}
+
+function AccountForm({account}: {account: ReturnType<typeof useAccountData>}) {
+  const { t, lang, languages, timeZone, setLang, refreshSession } = usePrefs();
   const [upload, setUpload] = useState<File>();
-  const [zone, setZone] = useState("");
+  const [zone, setZone] = useState(account.data?.profile.timeZone || "");
   const me = useMe();
   const state = useViewState();
   const availableAt=account.data?.profile.usernameChangeAvailableAt || 0;
@@ -128,11 +134,15 @@ export function AccountSection() {
   const saver = useSaver();
   const [removePhoto, setRemovePhoto] = useState(false);
   const photo = useRasterPreview(upload, 2 * 1024 * 1024);
-  const [f, setF] = useState({ username: me.username, name: me.name, lang });
+  const savedName = account.data?.profile.fullName ?? "";
+  const savedLanguage = languages.find(language => language.code === account.data?.profile.preferredLanguage)?.code ?? lang;
+  const [f, setF] = useState({ username: me.username, name: savedName, lang: savedLanguage });
   const [err, setErr] = useState<string | undefined>();
-  const dirty = upload !== undefined || zone !== (account.data?.profile.timeZone || "") || removePhoto || f.username !== me.username || f.name !== me.name || f.lang !== lang;
+  const dirty = upload !== undefined || zone !== (account.data?.profile.timeZone || "") || removePhoto || f.username !== me.username || f.name !== savedName || f.lang !== savedLanguage;
+  useEffect(() => { setF(current => ({ ...current, name: savedName })); }, [savedName]);
+  useEffect(() => { setF(current => ({ ...current, lang: savedLanguage })); }, [savedLanguage]);
   useEffect(() => { setZone(account.data?.profile.timeZone || ""); }, [account.data]);
-  const reset = () => { setZone(account.data?.profile.timeZone || ""); setUpload(undefined); setRemovePhoto(false); setF({ username: me.username, name: me.name, lang }); setErr(undefined); };
+  const reset = () => { setZone(account.data?.profile.timeZone || ""); setUpload(undefined); setRemovePhoto(false); setF({ username: me.username, name: savedName, lang: savedLanguage }); setErr(undefined); };
 
   const [email, setEmail] = useState("");
   const [emailErr, setEmailErr] = useState<string | undefined>();
@@ -176,9 +186,9 @@ export function AccountSection() {
           <TextField label={t("Nombre completo")} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
           <div className="space-y-1.5">
             <Label htmlFor="set-lang">{t("Idioma")}</Label>
-            <Select value={f.lang} onValueChange={(v) => setF({ ...f, lang: v as Lang })}>
+            <Select value={f.lang} onValueChange={(v) => setF({ ...f, lang: v })}>
               <SelectTrigger id="set-lang" className="bg-card"><SelectValue /></SelectTrigger>
-              <SelectContent>{LANGS.map((l) => <SelectItem key={l.code} value={l.code}>{l.name}</SelectItem>)}</SelectContent>
+              <SelectContent>{languages.map((l) => <SelectItem key={l.code} value={l.code}>{l.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
         </div>
@@ -186,7 +196,7 @@ export function AccountSection() {
           <span>{t("Zona horaria")}</span>
           <select className="w-full rounded-md border bg-card p-2" value={zone} onChange={event=>setZone(event.target.value)}>
             <option value="">{t("Predeterminada")}</option>
-            {account.data?.timeZones.map(item=><option value={item} key={item}>{item}</option>)}
+            {account.data?.timeZones?.map(item=><option value={item} key={item}>{item}</option>)}
           </select>
         </label>
       </Block>
@@ -411,7 +421,7 @@ export function SecuritySection() {
   const keys=keyQuery.data?.passkeys.map(key=>({id:String(key.id),name:key.name,created:key.created_at,used:key.last_used_at}))||[];
   const [naming, setNaming] = useState(false);
   const [keyName, setKeyName] = useState("");
-  const unsupported = state === "unsupported" || keyQuery.data?.available === false;
+  const unsupported = state === "unsupported" || !canRegisterPasskey() || keyQuery.data?.available === false;
   const secret = setup?.secret || "";
 
   return (

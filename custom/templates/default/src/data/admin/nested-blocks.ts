@@ -7,7 +7,7 @@ const editorialBlocks=new Set(BLOCK_SPECS.filter(spec=>!["Importación y exporta
   && !spec.name.startsWith("Nota interna")).map(spec=>spec.name));
 const codeTabs = new Set(["Código en varios lenguajes", "Conjunto de archivos"]);
 const indexed = new Set(["Columnas", "Tabs", "Acordeón", "Pasos", "Cuadrícula de tarjetas", ...codeTabs]);
-const body = new Set(["Cita", "Aviso", "Bloque de código"]);
+const body = new Set(["Cita", "Aviso", "Bloque de código", "Desplegable"]);
 
 export function inlineSlots(name: string) {
   return indexed.has(name) || body.has(name) || name === "Tabla" || name.startsWith("Callout ");

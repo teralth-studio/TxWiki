@@ -16,6 +16,10 @@ export function sessionUser(user: Record<string, unknown>): User {
   };
 }
 export function canEnterAdmin(user: Record<string, unknown>) {
+  return hasAdminPermission(user, "admin.view");
+}
+
+export function hasAdminPermission(user: Record<string, unknown>, permission: string) {
   return user["isPrimaryAdmin"] === true || user["role"] === "administrator" ||
-    (Array.isArray(user["permissions"]) && user["permissions"].includes("admin.view"));
+    (Array.isArray(user["permissions"]) && user["permissions"].includes(permission));
 }

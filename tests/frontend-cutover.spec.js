@@ -47,7 +47,7 @@ test('replacement templates serve the public wiki and persist admin edits from a
         await page.setViewportSize({width,height:850});
         await page.emulateMedia({colorScheme:theme});
         assert.equal((await page.goto(origin+'/')).status(),200);
-        await page.getByText('Welcome to your wiki',{exact:true}).waitFor();
+        await page.getByRole('article').getByRole('heading',{name:'Welcome to your wiki',exact:true}).waitFor();
         assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('dark')),theme==='dark');
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       }
@@ -93,7 +93,9 @@ test('replacement templates serve the public wiki and persist admin edits from a
     const updated=page.getByText("Changes saved",{exact:true});
     await updated.waitFor({timeout:10000});
     await page.goto(origin+"/");
-    await page.getByText("Migration smoke editor content",{exact:true}).waitFor({timeout:10000});
+    const published = page.getByRole('article');
+    await published.getByText('Migration smoke editor content', {exact:true})
+      .and(published.locator(':not(details *)')).waitFor({timeout:10000});
     await page.getByText("Saved callout body",{exact:true}).waitFor({timeout:10000});
     assert.match(await page.getByRole("article").textContent(),/Migration smoke editor content[\s\S]*Saved callout body[\s\S]*Text after the inserted blocks/);
     const table=page.getByRole("article").getByRole("table");

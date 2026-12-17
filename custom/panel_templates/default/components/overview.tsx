@@ -3,11 +3,12 @@ import { api } from "@wiki-client/api";
 import { siteHref } from "@/data/live-wiki";
 import { adminConfigQuery } from "./live-settings";
 import { Notice } from "./ui";
-import {useState} from 'react';
+import {useRef} from 'react';
 import {Link} from '@tanstack/react-router';
 import {ArrowUpRight,Plus,Layers,Settings,RefreshCw,LifeBuoy,CheckCircle2,ArrowRight,Activity,FileText,Users,Eye} from 'lucide-react';
 import {toast} from 'sonner';
 import {useAdmin} from '@/lib/admin/prefs';
+import {formatDate} from '@/lib/prefs';
 import {Heading,SiteLink} from './shell';
 import {Button,Badge,Section} from './ui';
 type OverviewData = {
@@ -20,15 +21,16 @@ type OverviewData = {
 export function Overview() {
   const {t,lang}=useAdmin();
   const {data:config}=useQuery(adminConfigQuery);
-  const [checks,setChecks]=useState(0);
-  const report=useQuery({ queryKey:["admin-overview",checks],
-    queryFn:({signal})=>api<OverviewData>(checks?"/api/admin/dashboard?check=1":"/api/admin/dashboard",{signal}),retry:false });
+  const checkHealth = useRef(false);
+  const report=useQuery({ queryKey:["admin-overview"],
+    queryFn:({signal})=>api<OverviewData>(checkHealth.current?"/api/admin/dashboard?check=1":"/api/admin/dashboard",{signal}),retry:false });
+  function refresh() {
+    checkHealth.current = true;
+    void report.refetch().finally(() => { checkHealth.current = false; });
+  }
   const data=report.data;
   const number=(value:number|null)=>value===null?"—":new Intl.NumberFormat(lang).format(value);
-  const date=(value?:string)=>{
-    const parsed=new Date(value||"");
-    return Number.isFinite(parsed.getTime())?new Intl.DateTimeFormat(lang,{dateStyle:"medium",timeStyle:"short",...(data?.timeZone?{timeZone:data.timeZone}:{})}).format(parsed):"—";
-  };
+  const date=(value?:string)=>value?formatDate(value,lang,true,data?.timeZone):"—";
   const site=config?.site;
   const contact=site?.supportUrl;
   const support=siteHref(contact?.includes("@")&&!contact.includes(":")?"mailto:"+contact:contact,true);
@@ -38,7 +40,7 @@ export function Overview() {
   const attention:Record<string,string>={errors:"Trabajos con error",backupErrors:"Copias de seguridad con error",backupMissing:"Todavía no hay copias de seguridad",
     backupsDisabled:"Copias de seguridad desactivadas",storage:"Almacenamiento no disponible",smtp:"Correo SMTP no disponible",reverseProxy:"Revisa el proxy inverso",insecure:"Revisa la conexión segura"};
   return <><Heading title="Overview" subtitle={site?.name}><SiteLink/></Heading>
-    {report.error&&<Notice error>{report.error.message}</Notice>}
+    {report.error&&<><Notice error>{report.error.message}</Notice>{!data&&<Button variant="outline" disabled={report.isFetching} onClick={()=>void report.refetch()}>{t("Reintentar")}</Button>}</>}
     {report.isPending&&<div className="tx-skel h-64" role="status" aria-label={t("Cargando")}/>}
     {data&&<>
       <div className="admin-metrics">{[
@@ -64,14 +66,14 @@ export function Overview() {
           </div>
         </Section>
         <Section title="Estado del sistema">
-          <div className="space-y-4">{Object.entries(data.health).map(([service,status])=>
+          <div className="space-y-4">{Object.entries(data.health || {}).map(([service,status])=>
             <div key={service} className="flex items-start justify-between gap-3"><span>{t(names[service]||service)}</span><Badge>{health[status]||"Sin información"}</Badge></div>)}</div>
           <p className="admin-muted mt-4">{date(data.checkedAt)}</p>
-          <Button className="mt-5" variant="outline" size="sm" disabled={report.isFetching} onClick={()=>setChecks(old=>old+1)}><RefreshCw/>{t("Actualizar estados")}</Button>
+          <Button className="mt-5" variant="outline" size="sm" disabled={report.isFetching} onClick={refresh}><RefreshCw/>{t("Actualizar estados")}</Button>
         </Section>
       </div>
       <div className="admin-grid">
-        <Section title="Actividad reciente"><ul className="space-y-4">{data.recent.map((item,index)=>
+        <Section title="Actividad reciente"><ul className="space-y-4">{(data.recent || []).map((item,index)=>
           <li key={`${item.occurredAt}:${index}`} className="flex gap-3">
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted"><Activity className="size-4 admin-muted"/></span>
             <div><p>{item.actionKey}</p><p className="admin-muted text-xs">{item.username} · {date(item.occurredAt)}</p></div>
@@ -79,7 +81,7 @@ export function Overview() {
           <Button variant="link" className="mt-4 px-0" asChild><Link to="/admin/logs">{t("Ver todos los registros")}<ArrowRight/></Link></Button>
         </Section>
         <Section title="Requiere atención">
-          {Object.entries(data.attention).filter(([,value])=>value).map(([key,value])=><p key={key} className="admin-notice">{t(attention[key]||key)}{typeof value==="number"?" · "+number(value):""}</p>)}
+          {Object.entries(data.attention || {}).filter(([,value])=>value).map(([key,value])=><p key={key} className="admin-notice">{t(attention[key]||key)}{typeof value==="number"?" · "+number(value):""}</p>)}
         </Section>
       </div>
       <div className="admin-grid pt-6">

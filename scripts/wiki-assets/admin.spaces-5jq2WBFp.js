@@ -1,1 +1,0 @@
-import{Vt as e}from"./dropdown-menu-C8W8RFum.js";import{t}from"./screens-Ww-kD644.js";var n=e(),r=()=>(0,n.jsx)(t,{view:`spaces`});export{r as component};

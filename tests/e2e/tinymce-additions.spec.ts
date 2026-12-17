@@ -1,4 +1,5 @@
-import { clickEditorTool, openPagePreview } from '../helpers/editor-tools';
+import { clickEditorTool, openPagePreview, setEditorSource } from '../helpers/editor-tools';
+import { editablePage, waitForClassicEditor } from '../helpers/classic-editor';
 import { test, expect } from '@playwright/test';
 import { startWikiEditorServer } from '../helpers/wiki-editor-server';
 let server: any;
@@ -17,22 +18,19 @@ async function edit(page: any, theme = 'dark', width = 1440) {
   });
   await page.setViewportSize({ width, height: 900 });
   await page.addInitScript((theme: string) => {
-    localStorage.setItem('wiki-theme', theme);
+    localStorage.setItem('txwiki.theme', theme);
+    localStorage.setItem('txwiki.admin.lang', 'en');
     document.cookie = 'teralth_cookie_consent=accepted; path=/';
   }, theme);
   await page.goto(server.origin + '/admin/pages/edit/1?space=main');
   try {
-    await expect(page.locator('#savePage')).toBeEnabled({ timeout: 15000 });
+    await waitForClassicEditor(page);
   } catch (error) {
     throw Error(errors.join('\n') + '\n' + (await page.locator('html > body').innerText()) + '\n' + error);
   }
 }
 async function set(page: any, html: string) {
-  await page.evaluate((html) => {
-    const editor = (window as any).tinymce.get('editContent');
-    editor.setContent(html);
-    editor.dispatch('change');
-  }, html);
+  await setEditorSource(page, html);
 }
 async function preview(page: any) {
 
@@ -43,49 +41,47 @@ for (const theme of ['light', 'dark'])
     'additional public blocks follow ' + theme + ' theme, retain nesting and work on mobile',
     async ({ page }) => {
       await edit(page, theme, 390);
-      await set(
+      await setEditorSource(
         page,
-        '<h1>Guide</h1><section class="wiki-steps"><section class="wiki-step"><h3>Install</h3><div class="wiki-item-body"><details><summary>Nested</summary><p>Body</p></details></div></section></section><section class="wiki-tabs" data-sync="os"><section class="wiki-tab"><h3>Windows</h3><div class="wiki-item-body">Win</div></section><section class="wiki-tab"><h3>Linux</h3><div class="wiki-item-body">Linux content</div></section></section><section class="wiki-tabs" data-sync="os"><section class="wiki-tab"><h3>Windows</h3><div class="wiki-item-body">Other Win</div></section><section class="wiki-tab"><h3>Linux</h3><div class="wiki-item-body">Other Linux</div></section></section><span data-glossary="Definition">Term</span><time datetime="2000-01-01T00:00:00Z" data-countdown="true" data-zero="Finished">Date</time>',
+        '<h1>Guide</h1><section class="wiki-steps"><section class="wiki-step"><h3>Install</h3><div class="wiki-item-body"><details><summary>Nested</summary><p>Body</p></details></div></section></section><section class="wiki-tabs" data-sync="os"><section class="wiki-tab"><h3>Windows</h3><div class="wiki-item-body">Win</div></section><section class="wiki-tab"><h3>Linux</h3><div class="wiki-item-body">Linux content</div></section></section><section class="wiki-tabs" data-sync="os"><section class="wiki-tab"><h3>Linux</h3><div class="wiki-item-body">Other Linux</div></section><section class="wiki-tab"><h3>Windows</h3><div class="wiki-item-body">Other Win</div></section></section><span data-glossary="Definition">Term</span><time datetime="2000-01-01T00:00:00Z" data-countdown="true" data-zero="Finished">Date</time>',
       );
       const frame = await preview(page);
       await frame.getByRole('tab', { name: 'Linux', exact: true }).first().click();
-      await expect(frame.locator('.wiki-tab').nth(3)).toBeVisible();
-      await expect(frame.locator('.wiki-tab').nth(2)).toBeHidden();
-      await expect(frame.locator('[data-countdown]')).toHaveText('Finished');
-      await frame.locator('[data-glossary]').focus();
-      await expect(frame.getByRole('tooltip')).toHaveText('Definition');
+      await expect(frame.getByText('Other Linux', { exact: true })).toBeVisible();
+      await expect(frame.getByText('Other Win', { exact: true })).toBeHidden();
+      await expect(frame.locator('[data-countdown]')).toContainText('Finished');
+      await frame.getByText('Nested', { exact: true }).click();
+      await expect(frame.getByText('Body', { exact: true })).toBeVisible();
+      await frame.getByRole('button', { name: 'Term', exact: true }).click();
+      await expect(page.getByText('Definition', { exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
       expect(await frame.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       await frame.screenshot({ path: test.info().outputPath(theme + '-mobile-blocks.png') });
     },
   );
-test('source code sanitises on the server, supports undo, and confirms dirty cancellation', async ({
+test('source code sanitises on the server, supports undo, and discards unapplied changes', async ({
   page,
 }) => {
   await edit(page);
   await clickEditorTool(page, 'Source code');
-  const dialog = page.locator('dialog.tx-dialog');
-  await expect(dialog.locator('.cm-editor')).toBeVisible();
-  await dialog.locator('.cm-content').click();
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.type('<h2>Changed</h2><script>alert(1)</script>');
-  await dialog.getByRole('button', { name: 'Save code', exact: true }).click();
-  await expect(dialog.locator('.wiki-source-review')).toContainText('Unsupported content');
-  await expect(page.locator('#editContent')).not.toContainText('Changed');
-  await dialog.getByRole('button', { name: 'Save code', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Source code' });
+  const code = dialog.getByRole('textbox', { name: 'Source code' });
+  const editor = editablePage(page);
+  await code.fill('<h2>Changed</h2><script>alert(1)</script>');
+  const sanitized = page.waitForResponse(response => response.url().endsWith('/api/admin/editor/source'));
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  expect(await (await sanitized).json()).toMatchObject({ html: '<h2>Changed</h2>', changed: true });
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('#editContent h2')).toHaveText('Changed');
-  await page.evaluate(() => (window as any).tinymce.get('editContent').undoManager.undo());
-  await expect(page.locator('#editContent')).toContainText('Documentation');
+  await expect(editor.getByRole('heading',{name:'Changed'})).toBeVisible();
+  await page.getByRole('menubar').getByRole('menuitem', { name:'Edit',exact:true }).click();
+  await page.getByRole('menuitem',{name:'Undo',exact:true}).click();
+  await expect(editor).toContainText('Documentation');
   await clickEditorTool(page, 'Source code');
-  await expect(dialog.locator('.cm-editor')).toBeVisible();
-  await dialog.locator('.cm-content').click();
-  await page.keyboard.type('dirty');
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Keep editing', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+  await code.fill('<p>Unapplied edit</p>');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(editor).toContainText('Documentation');
+  await expect(editor).not.toContainText('Unapplied edit');
 });
 test('math and diagrams load locally only when required and reject executable directives', async ({
   page,
@@ -98,37 +94,25 @@ test('math and diagrams load locally only when required and reject executable di
   );
   const frame = await preview(page);
   await expect(frame.locator('.katex')).toBeVisible({ timeout: 15000 });
-  await expect(frame.locator('.wiki-diagram-surface svg')).toBeVisible({ timeout: 15000 });
-  await expect(frame.locator('.wiki-diagram-surface svg')).toContainText('Start');
-  await expect(frame.locator('.wiki-diagram-surface svg')).toContainText('Finish');
-  const result = await page.evaluate(async () => {
-    try {
-      await (window as any).TxWikiDiagram.render('flowchart TD\n click A "https://evil.test"', { id: 'bad' });
-      return false;
-    } catch {
-      return true;
-    }
-  });
-  expect(result).toBe(true);
+  const diagram = frame.getByRole('img',{name:'Mermaid',exact:true});
+  await expect(diagram.locator('svg')).toBeVisible({ timeout: 15000 });
+  await expect(diagram).toContainText('Start');
+  await expect(diagram).toContainText('Finish');
+  await page.getByRole('dialog',{name:'Preview'}).getByRole('button',{name:'Close'}).click();
+  await set(page, '<pre data-diagram="mermaid">flowchart TD\n click A "https://evil.test"</pre>');
+  await expect((await preview(page)).getByRole('alert')).toBeVisible();
 });
 test('KaTeX formula insertion is available in the rich text toolbar', async ({ page }) => {
   await edit(page);
-  await set(page, '<p>Equation:</p>');
-  await page.evaluate(() => {
-    const editor = (window as any).tinymce.get('editContent');
-    editor.selection.select(editor.getBody().querySelector('p'));
-    editor.selection.collapse(false);
-  });
-  await clickEditorTool(page, 'Math & TeX');
-  const dialog = page.locator('.tox-dialog');
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('textbox', { name: 'LaTeX', exact: true }).fill('\\frac{a}{b}');
-  await expect(dialog.locator('.wiki-math-preview .katex')).toBeVisible({ timeout: 15000 });
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  const formula = page.locator('#editContent [data-math="block"]');
+  await setEditorSource(page, '<p>Equation:</p>');
+  await editablePage(page).getByText('Equation:', { exact: true }).click();
+  await clickEditorTool(page, 'TeX formula');
+  const formula = editablePage(page).locator('[data-editor-block="Fórmula TeX"] [data-editor-field="Expresión TeX"]');
+  await formula.fill('\\frac{a}{b}');
   await expect(formula).toHaveText('\\frac{a}{b}');
   const frame = await preview(page);
   await expect(frame.locator('.katex')).toBeVisible({ timeout: 15000 });
+  await expect(frame.locator('.katex annotation')).toHaveText('\\frac{a}{b}');
 });
 test('variables are text-only and copied commands use the current value', async ({ page }) => {
   await page.addInitScript(() => {
@@ -139,71 +123,58 @@ test('variables are text-only and copied commands use the current value', async 
     });
   });
   await edit(page);
-  await set(
+  await setEditorSource(
     page,
     '<section class="wiki-variables"><h3>Variables</h3><p data-variable="host" data-default="localhost">Server</p></section><code class="cmd">connect {host}</code>',
   );
   const frame = await preview(page);
-  await frame.getByRole('textbox').fill('<img src=x onerror=alert(1)>');
-  await frame.locator('code.cmd').getByRole('button', { name: 'Copy', exact: true }).click();
+  await frame.getByRole('textbox', { name: 'Server', exact: true }).fill('<sample>');
+  await frame.locator('.cmd').getByRole('button', { name: 'Copy', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__copies.at(-1)))
-    .toBe('connect <img src=x onerror=alert(1)>');
-  await expect(frame.locator('code.cmd img')).toHaveCount(0);
+    .toBe('connect <sample>');
+  await expect(frame.locator('.cmd sample')).toHaveCount(0);
 });
-test('collection dialogs add and reorder steps without losing nested bodies', async ({ page }) => {
+test('steps can be added and reordered inline without losing nested bodies', async ({ page }) => {
   await edit(page);
-  await set(
-    page,
-    '<section class="wiki-steps"><section class="wiki-step"><h3>First</h3><div class="wiki-item-body"><p><strong>Keep formatting</strong></p></div></section></section>',
-  );
-  await page.locator('#editContent .wiki-step h3').click();
-  await page.locator('#editContent .wiki-steps').hover({ position: { x: 3, y: 12 } });
-  await page.getByRole('button', { name: 'Move or edit block' }).click();
-  await page.getByRole('dialog', { name: 'Edit block…' }).getByRole('button', { name: 'Edit steps', exact: true }).click();
-  const dialog = page.locator('.tox-dialog');
-  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-  await dialog.getByRole('textbox', { name: 'Title', exact: true }).fill('Second');
-  await dialog.getByRole('button', { name: '↑', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('#editContent .wiki-step h3').first()).toHaveText('Second');
-  await expect(page.locator('#editContent strong')).toHaveText('Keep formatting');
+  await clickEditorTool(page, 'Steps');
+  const steps = editablePage(page).locator(':scope > [data-editor-block="Pasos"]');
+  const titles = steps.locator('[data-editor-field="Elementos"]');
+  await titles.first().fill('First');
+  await steps.locator('[data-editor-field="Textos"]').first().fill('Keep first body');
+  await steps.locator('[data-editor-field="Textos"]').first().click();
+  await clickEditorTool(page, 'Hint');
+  const hint = steps.locator('[data-editor-block="Aviso"]');
+  await hint.getByRole('textbox', { name: 'Title', exact: true }).fill('Keep nested hint');
+  await steps.getByRole('button', { name: '+ Add step', exact: true }).click();
+  await titles.last().fill('Second');
+  await steps.getByRole('button', { name: 'Move step up', exact: true }).click();
+  await expect(titles).toHaveText(['Second', 'First']);
+  await expect(steps.locator('li').nth(1)).toContainText('Keep first body');
+  await expect(steps.locator('li').nth(1)).toContainText('Keep nested hint');
+  const preview = await openPagePreview(page);
+  await expect(preview.getByRole('listitem').nth(1)).toContainText('Keep nested hint');
 });
 test('every supported Mermaid template renders locally without optional ELK code', async ({ page }) => {
+  const requested = [];
+  page.on('request', request => requested.push(new URL(request.url()).pathname));
   await edit(page);
-  await set(
-    page,
-    '<pre data-diagram="mermaid" data-title="Flow" data-description="Start and finish">flowchart TD\n A --> B</pre>',
-  );
-  const frame = await preview(page);
-  await expect(frame.locator('svg')).toBeVisible();
-  const diagrams = [
-    'mindmap\n root((Project))\n  Docs\n  Code',
-    'classDiagram\n class Page {\n  +title\n }',
-    'sequenceDiagram\n Reader->>Wiki: Open\n Wiki-->>Reader: Page',
-    'stateDiagram-v2\n [*] --> Draft\n Draft --> Published',
-    'flowchart TD\n Start --> Write\n Write --> Review',
+  const diagrams: [string, string][] = [
+    ['mindmap\n root((Project))\n  Docs\n  Code', 'Project'],
+    ['classDiagram\n class Page {\n  +title\n }', 'Page'],
+    ['sequenceDiagram\n Reader->>Wiki: Open\n Wiki-->>Reader: Page', 'Reader'],
+    ['stateDiagram-v2\n [*] --> Draft\n Draft --> Published', 'Draft'],
+    ['flowchart TD\n Start --> Write\n Write --> Review', 'Start'],
   ];
-  const labels = ['Project', 'Page', 'Reader', 'Draft', 'Start'];
-  for (let index = 0; index < diagrams.length; index++) {
-    const result = await page.evaluate(
-      async ({ source, index, label }) => {
-        try {
-          const svg = await (window as any).TxWikiDiagram.render(source, {
-            id: 'template' + index,
-            title: 'Template',
-            description: 'Accessible diagram',
-          });
-          const document = new DOMParser().parseFromString(svg, 'image/svg+xml');
-          return {
-            ok: svg.includes('<svg') && Boolean(document.documentElement.textContent?.includes(label)),
-          };
-        } catch (error) {
-          return { ok: false, error: String(error) };
-        }
-      },
-      { source: diagrams[index], index, label: labels[index] },
-    );
-    expect(result).toEqual({ ok: true });
+  const html = diagrams.map(([diagram]) =>
+    '<pre data-diagram="mermaid">' + diagram.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</pre>',
+  ).join('');
+  await setEditorSource(page, html);
+  const frame = await preview(page);
+  const rendered = frame.getByRole('img', { name: 'Mermaid', exact: true });
+  await expect(rendered).toHaveCount(diagrams.length, { timeout: 15000 });
+  for (const [index, [, label]] of diagrams.entries()) {
+    await expect(rendered.nth(index).locator('svg')).toContainText(label);
   }
+  expect(requested.some(resource => /\/wiki-assets\/elk-/.test(resource))).toBe(false);
 });

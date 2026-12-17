@@ -30,13 +30,14 @@ A[Start] --> B[Finish]</pre><div data-math="block">x^2 + y^2</div>
 for(const theme of ['light','dark'])for(const width of [390,1440])test(`complete block reference ${theme} ${width}`,async({page,wiki})=>{
   test.setTimeout(60000);
   await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});
+  await page.addInitScript(value=>localStorage.setItem('txwiki.theme',value),theme);
   await page.route('https://www.youtube-nocookie.com/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Local video fixture</title><body style="background:#18181b;color:white">Video preview</body>'}));
   await page.route('**/api/page-embed/1**',route=>route.fulfill({json:{page:{id:1,slug:'home',title:'Home',excerpt:'Live page excerpt.',image:'/test-image.svg'}}}));
-  await wiki.edit();if(theme==='light')await page.locator('#themeToggle').click();await wiki.set(blocks);const frame=await wiki.preview();
+  await wiki.edit();await wiki.set(blocks);const frame=await wiki.preview();
   const screenshotHeight=width===390?4010:4860;
   await frame.evaluate((element:HTMLElement,{height,narrow})=>{const width=narrow?330:element.getBoundingClientRect().width;document.body.append(element);for(const other of [...document.body.children])if(other!==element&&(other as HTMLElement).style)(other as HTMLElement).style.display='none';document.body.style.overflow='visible';document.body.style.height='auto';document.documentElement.style.overflow='visible';element.style.cssText=`display:block;position:absolute;left:0;top:0;width:${width}px;max-height:none;height:${height}px!important;overflow:visible;`;},{height:screenshotHeight,narrow:width===390});
-  await expect(frame.locator('.katex')).toBeVisible();await expect(frame.locator('.wiki-diagram-surface svg')).toContainText('Start');await expect(frame.locator('.wiki-page-embed')).toContainText('Live page excerpt.');
-  const tab=frame.locator('.wiki-tabs-nav [aria-selected="true"]');await expect(tab).not.toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+  await expect(frame.locator('.katex')).toBeVisible();await expect(frame.getByRole('img',{name:'Mermaid',exact:true}).locator('svg')).toContainText('Start');await expect(frame.locator('.wiki-page-embed')).toContainText('Live page excerpt.');
+  const tab=frame.getByRole('tab',{name:'Windows',selected:true});await expect(tab).toBeVisible();await expect(tab).not.toHaveCSS('background-color','rgba(0, 0, 0, 0)');
   const video=await frame.locator('iframe').boundingBox();expect(Math.abs(video!.width/video!.height-16/9)).toBeLessThan(.05);
   await frame.locator('iframe').evaluate((element:HTMLIFrameElement)=>element.loading='eager');await expect(frame.frameLocator('iframe').getByText('Video preview')).toBeVisible();
   await frame.locator('img').evaluateAll(images=>images.forEach((image:HTMLImageElement)=>image.loading='eager'));

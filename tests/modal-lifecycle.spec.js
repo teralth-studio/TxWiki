@@ -2,7 +2,6 @@ const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/
 import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'node:path';
-import { delaySweetAlertDidOpen } from './helpers/sweetalert.js';
 
 let server, origin;
 test.beforeAll(async () => {
@@ -15,52 +14,31 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { if (server) await new Promise(resolve => server.close(resolve)); });
 
-test('Bootstrap Dialog keeps text inert, traps focus and settles async actions once', async ({ page }) => {
+test('the job detail dialog reads text, traps focus and closes from the keyboard', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('txwiki.admin.lang', 'en'));
   await page.route('**/api/**', route => {
     const endpoint = new URL(route.request().url()).pathname;
-    return route.fulfill({ json: endpoint === '/api/config' ? { site: { name: 'Wiki' }, languages: ['en'], spaces: [{ slug: 'main', name: 'Docs' }], captcha: { enabled: false } }
-      : endpoint === '/api/auth/me' ? { user: { id: 1, role: 'administrator' }, csrfToken: 'test' }
-      : { categories: [], pages: [], ok: true } });
+    if (endpoint === '/api/config') return route.fulfill({ json: { site: { name: 'Wiki' }, languages: ['en'], spaces: [{ slug: 'main', name: 'Docs' }] } });
+    if (endpoint === '/api/auth/me') return route.fulfill({ json: { user: { id: 1, username: 'Admin', role: 'administrator' }, csrfToken: 'test' } });
+    return route.fulfill({ json: { page: 1, total: 1, totalPages: 1, jobs: [
+      { id: 4, status: 'error', category: 'mail', action: 'Review <draft> & retry', createdAt: '2026-12-15T12:00:00Z', attempts: 1, errorCode: 'Delivery error' },
+    ] } });
   });
-  await page.goto(origin + '/admin/categories');
-  const trigger = page.locator('.category-add-button'); await trigger.focus();
-  await page.evaluate(() => {
-    window.dialogAttempts = 0;
-    window.TxDialog.fire({
-      title: '<img src=x onerror=window.dialogInjected=true>', text: '<script>unsafe text</script>',
-      input: 'text', inputLabel: 'Required value', inputAttributes: { onclick: 'window.dialogInjected=true' },
-      showCancelButton: true, inputValidator: value => value ? undefined : 'Required',
-      preConfirm: async value => {
-        window.dialogAttempts++;
-        if (window.dialogAttempts === 1) throw new Error('Retry this action');
-        await new Promise(resolve => { window.releaseDialogAction = resolve; }); return value;
-      },
-    }).then(result => { window.dialogResult = result; });
-  });
-  const dialog = page.locator('dialog.tx-dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator('img,script,[onclick]')).toHaveCount(0);
-  await expect(dialog.locator('.dialog-title')).toHaveText('<img src=x onerror=window.dialogInjected=true>');
-  await expect(page.locator('.swal2-popup')).toHaveCount(0);
-  const input = dialog.getByLabel('Required value'); await expect(input).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  expect(await dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
-  await dialog.locator('.dialog-confirm').click(); await expect(dialog.locator('.dialog-validation')).toHaveText('Required');
-  await input.fill('Value'); await dialog.locator('.dialog-confirm').click();
-  await expect(dialog.locator('.dialog-validation')).toHaveText('Retry this action');
-  await dialog.locator('.dialog-confirm').click(); await expect(dialog).toHaveAttribute('aria-busy', 'true');
-  await expect(dialog.locator('.dialog-cancel')).toBeDisabled();
-  await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
-  await page.evaluate(() => window.releaseDialogAction());
-  await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused();
-  expect(await page.evaluate(() => window.dialogResult)).toEqual({ isConfirmed: true, isDenied: false, isDismissed: false, value: 'Value' });
-  expect(await page.evaluate(() => window.dialogAttempts)).toBe(2);
-  expect(await page.evaluate(() => window.dialogInjected)).toBeUndefined();
-  await expect(page.locator('html')).not.toHaveClass(/dialog-open/);
-  await page.evaluate(() => { window.TxDialog.fire({ title: 'Native close' }).then(result => { window.nativeCloseResult = result; }); });
-  await expect(dialog).toBeVisible(); await dialog.evaluate(element => element.close());
+  await page.goto(origin + '/admin/jobs');
+  const trigger = page.getByRole('row', { name: /Review/ }).getByRole('button');
+  const dialog = page.getByRole('dialog');
+  await trigger.click();
+  await expect(dialog.getByText('Review <draft> & retry', { exact: true })).toBeVisible();
+  await expect(dialog.locator('draft')).toHaveCount(0);
+  await page.keyboard.press('Tab');
+  await expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  expect(await page.evaluate(() => window.nativeCloseResult.isDismissed)).toBe(true);
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).filter({ hasText: /^Close$/ }).first().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });
 
 for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[390, 'dark'], [1440, 'light']]) {
@@ -68,10 +46,10 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(theme => {
-      localStorage.setItem('wiki-theme', theme);
+      localStorage.setItem('txwiki.theme', theme);
+      localStorage.setItem('txwiki.admin.lang', 'en');
       document.cookie = 'teralth_cookie_consent=accepted; path=/';
     }, theme);
-    await delaySweetAlertDidOpen(page);
     const errors = [], categories = [], spaces = [{ slug: 'main', name: 'Documentation', titles: { en: 'Documentation' }, icon: 'none' }];
     page.on('pageerror', error => errors.push(error.message));
     let writes = 0, rejectNext = false, holdNext = false, releaseWrite;
@@ -97,95 +75,95 @@ for (const resource of ['categories', 'spaces']) for (const [width, theme] of [[
     });
     await page.goto(`${origin}/admin/${resource}`);
     const add = page.getByRole('button', { name: resource === 'categories' ? 'Add category' : 'Add space', exact: true });
-    const popup = page.locator('.tx-dialog');
-    const editor = page.locator('.admin-inline-editor');
-    const submit = editor.getByRole('button', { name: resource === 'categories' ? /^(Create category|Save)$/ : 'Save' });
+    const name = page.getByRole('textbox', { name: resource === 'categories' ? 'Name' : 'Title', exact: true });
+    const slug = page.getByRole('textbox', { name: /^Slug/ });
+    const editor = page.locator('.admin-section').filter({ has: name });
+    const submit = editor.getByRole('button', { name: 'Save changes', exact: true });
     const cancel = editor.getByRole('button', { name: 'Cancel', exact: true });
-    await expect(add).toBeVisible();
+    const dialog = page.getByRole('alertdialog');
     const listUrl = page.url();
-    const name = page.locator(resource === 'categories' ? '#newCategoryName' : '#navigationTitle');
-    const mode = page.locator(resource === 'categories' ? '#categoryBrandMode' : '#navigationBrandMode');
-    const rows = page.locator(resource === 'categories' ? '.category-row' : '#spaceRows .navigation-row');
-    const expectedRows = resource === 'categories' ? 1 : 2;
+    const row = title => page.getByRole('row', { name: new RegExp(title) });
     const closed = async () => {
-      await expect(page.locator('.tx-dialog')).toHaveCount(0);
-      await expect(page.locator('html')).not.toHaveClass(/dialog-open/);
+      await expect(dialog).toHaveCount(0);
       await expect(editor).toHaveCount(0);
       await expect(add).toBeVisible();
       await expect(page).toHaveURL(listUrl);
     };
-    const edit = () => rows.last().locator(resource === 'categories' ? '.edit-category' : '[data-edit]');
-    const remove = () => rows.last().locator(resource === 'categories' ? '.remove-category' : '[data-delete]');
+    const enterGuide = async () => {
+      await add.click();
+      await name.fill('Guide');
+      if (resource === 'spaces') await slug.fill('guide');
+    };
     await add.click();
     await expect(add).toBeHidden();
-    await expect(popup).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
     await expect(page).toHaveURL(listUrl);
     if (resource === 'categories') {
-      const toggle = editor.getByRole('switch', { name: 'Keep the subcategory expanded when opening the page', exact: true });
+      const toggle = editor.getByRole('switch', { name: 'Keep the subcategory expanded when entering the page', exact: true });
       await expect(toggle).toBeChecked();
-      await expect(toggle).toHaveCSS('appearance', 'none');
-      await expect(toggle).toHaveCSS('width', '36px');
-      const aligned = await toggle.evaluate(input => {
-        const label = input.closest('label'), box = input.getBoundingClientRect(), row = label.getBoundingClientRect();
-        const text = [...label.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
-        const range = document.createRange(); range.selectNodeContents(text);
-        return { gap: range.getBoundingClientRect().left - box.right, center: Math.abs(box.top + box.height / 2 - row.top - row.height / 2) };
+      const aligned = await toggle.evaluate(button => {
+        const bounds = button.getBoundingClientRect();
+        const label = button.closest('label').querySelector(':scope > span').getBoundingClientRect();
+        return { gap: label.left - bounds.right, center: Math.abs(bounds.top + bounds.height / 2 - label.top - label.height / 2) };
       });
-      expect(aligned.gap).toBeGreaterThanOrEqual(8); expect(aligned.center).toBeLessThan(2);
-      await toggle.focus(); await toggle.press('Space'); await expect(toggle).not.toBeChecked();
-      await toggle.press('Space'); await expect(toggle).toBeChecked();
-      await page.screenshot({ path: test.info().outputPath('category-switch.png') });
+      expect(aligned.gap).toBeGreaterThanOrEqual(8);
+      expect(aligned.center).toBeLessThan(2);
+      await toggle.press('Space');
+      await expect(toggle).not.toBeChecked();
+      await toggle.press('Space');
+      await expect(toggle).toBeChecked();
     }
     await cancel.click();
-    await closed(); expect(writes).toBe(0);
-    await add.click();
-    await name.fill('Guide');
-    if (resource === 'spaces') await page.locator('#navigationRoute').fill('guide');
-    await mode.selectOption('icon');
-    await editor.locator('[data-brand-pick]').click();
-    await expect(popup.getByRole('heading', { name: 'Choose icon', exact: true })).toBeVisible();
-    await popup.locator('.dialog-cancel').click();
+    await closed();
+    expect(writes).toBe(0);
+
+    await enterGuide();
+    await editor.getByRole('combobox', { name: 'Branding type' }).selectOption({ label: 'Font Awesome icon' });
+    await editor.getByRole('textbox', { name: 'Icon', exact: true }).fill('fa-solid fa-book');
     await expect(name).toHaveValue('Guide');
-    await cancel.click();
-    await closed(); expect(writes).toBe(0);
-    await add.click();
-    await name.fill('Guide');
-    if (resource === 'spaces') await page.locator('#navigationRoute').fill('guide');
     rejectNext = true;
     await submit.click();
-    await expect(editor.getByRole('alert')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText('The request could not be completed.');
     await expect(cancel).toBeEnabled();
-    await expect(submit).toBeEnabled();
+    await expect(name).toHaveValue('Guide');
     holdNext = true;
     await submit.click();
-    await expect(editor.locator('form')).toHaveAttribute('aria-busy', 'true');
     await expect(cancel).toBeDisabled();
     await expect(submit).toBeDisabled();
     await expect.poll(() => typeof releaseWrite).toBe('function');
     releaseWrite();
     await closed();
-    await expect(rows).toHaveCount(expectedRows);
-    await expect(rows.last()).toContainText('Guide');
-    await edit().click();
+    await expect(row('Guide')).toBeVisible();
+
+    await row('Guide').getByRole('button', { name: 'Edit', exact: true }).click();
     await name.fill('Unsaved');
     await cancel.click();
-    await closed(); await expect(rows.last()).toContainText('Guide');
-    await edit().click();
+    await closed();
+    await expect(row('Guide')).toBeVisible();
+    await row('Guide').getByRole('button', { name: 'Edit', exact: true }).click();
     await name.fill('Updated guide');
     await submit.click();
-    await closed(); await expect(rows.last()).toContainText('Updated guide');
-    await remove().click();
-    await popup.locator('.dialog-cancel').click();
-    await closed(); await expect(rows).toHaveCount(expectedRows);
-    await remove().click();
+    await closed();
+    await expect(row('Updated guide')).toBeVisible();
+    const remove = row('Updated guide').getByRole('button', { name: 'Delete', exact: true });
+    await remove.click();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await closed();
+    await expect(row('Updated guide')).toBeVisible();
+    await remove.click();
     rejectNext = true;
-    await popup.locator('.dialog-confirm').click();
-    await expect(popup.locator('.dialog-validation')).toBeVisible();
-    await expect(popup.locator('.dialog-confirm')).toBeEnabled();
-    await popup.locator('.dialog-confirm').click();
-    await closed(); await expect(rows).toHaveCount(expectedRows - 1);
-    await add.click(); await expect(name).toBeVisible();
-    await cancel.click(); await closed();
+    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('The request could not be completed.');
+    await expect(row('Updated guide')).toBeVisible();
+    await remove.click();
+    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await closed();
+    await expect(row('Updated guide')).toHaveCount(0);
+    await add.click();
+    await expect(name).toBeVisible();
+    await cancel.click();
+    await closed();
+    expect(writes).toBe(5);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });

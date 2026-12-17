@@ -26,4 +26,24 @@ test('previous and next navigation follows visible page order below reactions wi
   }
   await expect(nav).not.toContainText('Private');
 });
-test('CodeMirror renders ten thousand source lines with bounded DOM and preserves every line',async({page,wiki})=>{await wiki.edit();await clickEditorTool(page,"Source code");await expect(page.locator('.cm-editor')).toBeVisible();const result=await page.evaluate(()=>{const host=document.createElement('div');host.style.cssText='height:400px;width:800px;position:fixed;top:0;left:0;';document.body.append(host);const source=Array.from({length:12000},(_,i)=>'<p>Line '+i+'</p>').join('\n');const editor=(window as any).TxWikiSource.create({parent:host,text:source,settings:{lineNumbers:true}});const output={same:editor.getValue()===source,lines:host.querySelectorAll('.cm-line').length};editor.destroy();host.remove();return output;});expect(result.same).toBe(true);expect(result.lines).toBeLessThan(1000);});
+test('source editor keeps a large document editable without creating a node per line', async ({page,wiki}) => {
+  await wiki.edit();
+  await clickEditorTool(page, 'Source code');
+  const dialog = page.getByRole('dialog', {name:'Source code'});
+  const source = dialog.getByRole('textbox', {name:'Source code'});
+  const lines = Array.from({length: 12000}, (_, index) => '<p>Line ' + index + '</p>').join('\n');
+  await source.evaluate((node, value) => {
+    const textarea = node as HTMLTextAreaElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    setter.call(textarea, value);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.focus();
+    textarea.setSelectionRange(value.length, value.length);
+  }, lines);
+  await source.press('Enter');
+  await page.keyboard.insertText('<p>Last line</p>');
+  expect(await source.inputValue() === lines + '\n<p>Last line</p>').toBe(true);
+  expect(await source.locator('*').count()).toBeLessThan(1000);
+  await source.press('Escape');
+  await expect(dialog).toBeHidden();
+});

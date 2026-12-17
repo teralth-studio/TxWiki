@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle, ArrowUpRight, Check, CheckCircle2, ChevronRight, File, FileText, Folder, Hash, Info, Sparkles, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, BookOpen, Check, CheckCircle2, ChevronRight, File, FileText, Folder, Hash, Info, Sparkles, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/prefs";
 import { PAGES, slugify } from "@/data/wiki";
@@ -87,17 +87,19 @@ const CALLOUT: Record<CalloutKind, { cls: string; icon: ReactNode }> = {
   error: { cls: "border-danger/35 bg-danger-soft [--c:var(--danger)]", icon: <XCircle className="size-4" aria-hidden /> },
   custom: { cls: "border-primary/35 bg-tint [--c:var(--link)]", icon: <Sparkles className="size-4" aria-hidden /> },
 };
-export function Callout({ kind = "info", title, children, collapsible, defaultOpen, icon }: { kind?: CalloutKind; title: ReactNode; children: ReactNode; collapsible?: boolean; defaultOpen?: boolean; icon?: string | undefined }) {
+export function Callout({ kind = "info", title, children, collapsible, defaultOpen, icon, accent }: { kind?: CalloutKind; title: ReactNode; children: ReactNode; collapsible?: boolean; defaultOpen?: boolean; icon?: string | undefined; accent?: string | undefined }) {
   const c = CALLOUT[kind];
+  const edge = accent && /^#[a-f0-9]{6}$/i.test(accent) ? accent : undefined;
+  const decoration = { "data-callout": kind, style: { borderInlineStartWidth: 4, borderInlineStartColor: edge ?? "var(--c)" } };
   const head = (
     <>
-      <span className="text-(color:--c)">{icon && Object.hasOwn(CALLOUT,icon) ? CALLOUT[icon as CalloutKind].icon : c.icon}</span>
+      <span aria-hidden="true" className="text-(color:--c)">{icon === "fa-book" ? <BookOpen className="size-4"/> : icon && Object.hasOwn(CALLOUT,icon) ? CALLOUT[icon as CalloutKind].icon : c.icon}</span>
       <span className="min-w-0 flex-1 font-semibold text-(color:--c)">{title}</span>
     </>
   );
   if (collapsible) {
     return (
-      <details open={defaultOpen} className={cn("group rounded-md border text-[0.94rem]", c.cls)}>
+      <details {...decoration} open={defaultOpen} className={cn("group rounded-md border text-[0.94rem]", c.cls)}>
         <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-md px-4 py-3 [&::-webkit-details-marker]:hidden">
           {head}
           <ChevronRight className="size-4 shrink-0 text-(color:--c) transition-transform group-open:rotate-90" aria-hidden />
@@ -107,7 +109,7 @@ export function Callout({ kind = "info", title, children, collapsible, defaultOp
     );
   }
   return (
-    <div role="note" className={cn("rounded-md border px-4 py-3 text-[0.94rem]", c.cls)}>
+    <div {...decoration} role="note" className={cn("rounded-md border px-4 py-3 text-[0.94rem]", c.cls)}>
       <p className="flex items-center gap-2.5">{head}</p>
       <div className="mt-1 space-y-2 pl-6.5">{children}</div>
     </div>
@@ -141,11 +143,11 @@ export function InlineSpoiler({ children }: { children: ReactNode }) {
     </button>
   );
 }
-export function Faq({ items, editQuestion }: { items: { q: string; a: ReactNode }[]; editQuestion?: (index: number) => ReactNode }) {
+export function Faq({ items, editQuestion }: { items: { q: string; a: ReactNode; open?: boolean }[]; editQuestion?: (index: number) => ReactNode }) {
   return (
     <div className="divide-y rounded-md border">
       {items.map((it, index) => (
-        <details key={editQuestion ? index : it.q} className="group" open={editQuestion ? true : undefined}>
+        <details key={index} className="group" open={editQuestion ? true : it.open}>
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
             {editQuestion ? editQuestion(index) : it.q}
             <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
@@ -248,7 +250,7 @@ export function SyncedTabs({ group, tabs }: { group: string; tabs: { label: stri
           );
         })}
       </div>
-      <div role="tabpanel" id={`${base}-p`} tabIndex={0} className="space-y-3 p-4 text-[0.94rem]">{active?.content}</div>
+      <div role="tabpanel" id={`${base}-p`} aria-labelledby={active ? `${base}-t${tabs.indexOf(active)}` : undefined} tabIndex={0} className="space-y-3 p-4 text-[0.94rem]">{active?.content}</div>
     </div>
   );
 }
@@ -292,34 +294,40 @@ export function Mention({ id }: { id: string }) {
 
 /* ---------- Reader tools ---------- */
 export function Term({ children, def }: { children: string; def: string }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [container, setContainer] = useState<HTMLElement>();
   return (
-    <Popover>
+    <Popover onOpenChange={open => {
+      if(open)setContainer(trigger.current?.closest<HTMLElement>('[role="dialog"]') ?? undefined);
+    }}>
       <PopoverTrigger asChild>
-        <button type="button" className="cursor-help rounded-sm underline decoration-muted-foreground decoration-dotted underline-offset-4">{children}</button>
+        <button ref={trigger} type="button" data-wiki-glossary-trigger className="cursor-help rounded-sm underline decoration-muted-foreground decoration-dotted underline-offset-4">{children}</button>
       </PopoverTrigger>
-      <PopoverContent className="w-72 text-sm">
+      <PopoverContent container={container} className="w-72 text-sm">
         <p className="font-semibold">{children}</p>
         <p className="mt-1 text-muted-foreground">{def}</p>
       </PopoverContent>
     </Popover>
   );
 }
-export function VarInput({ name, label }: { name: string; label: string }) {
+export function VarInput({ name, label, fallback = "" }: { name: string; label: string; fallback?: string | undefined }) {
   const { vars, setVar } = useProse();
   const id = useId();
+  const value = Object.hasOwn(vars, name) ? vars[name] : fallback;
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-sm">
       <label htmlFor={id} className="text-muted-foreground">{label}</label>
-      <input id={id} value={vars[name] ?? ""} onChange={(e) => setVar(name, e.target.value)} className="w-44 min-w-0 rounded border border-input bg-background px-2 py-0.5 font-mono text-[0.82rem]" />
+      <input id={id} value={value} onChange={(e) => setVar(name, e.target.value)} className="w-44 min-w-0 rounded border border-input bg-background px-2 py-0.5 font-mono text-[0.82rem]" />
     </span>
   );
 }
 export function useVars(): Record<string, string> {
   return useProse().vars;
 }
-export function Var({ name }: { name: string }) {
+export function Var({ name, fallback }: { name: string; fallback?: string | undefined }) {
   const { vars } = useProse();
-  return <span className="rounded bg-tint px-1 font-mono text-[0.86em] text-link">{vars[name] || `<${name}>`}</span>;
+  const value = Object.hasOwn(vars, name) ? vars[name] : fallback;
+  return <span className="rounded bg-tint px-1 font-mono text-[0.86em] text-link">{value ?? `<${name}>`}</span>;
 }
 export function ReaderTasks({ id, items, editItem }: { id: string; items: string[]; editItem?: (index: number) => ReactNode }) {
   const t = useT();
@@ -327,7 +335,8 @@ export function ReaderTasks({ id, items, editItem }: { id: string; items: string
   const [done, setDone] = useState<string[]>([]);
   useEffect(() => {
     try {
-      setDone(JSON.parse(localStorage.getItem(key) ?? "[]") as string[]);
+      const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+      setDone(Array.isArray(stored) ? stored.filter((item): item is string => typeof item === "string") : []);
     } catch {
       setDone([]);
     }
@@ -361,7 +370,7 @@ export function CopyableBlock({ text, children }: { text: string; children?: Rea
     </div>
   );
 }
-export function Countdown({ to, label }: { to: string; label: ReactNode }) {
+export function Countdown({ to, label, finishedLabel }: { to: string; label: ReactNode; finishedLabel?: string | undefined }) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -373,10 +382,10 @@ export function Countdown({ to, label }: { to: string; label: ReactNode }) {
   const s = Math.floor(diff / 1000);
   const cells: [number, string][] = [[Math.floor(s / 86400), "días"], [Math.floor(s / 3600) % 24, "horas"], [Math.floor(s / 60) % 60, "min"], [s % 60, "s"]];
   return (
-    <div className="inline-flex max-w-full flex-wrap items-center gap-x-5 gap-y-2 rounded-md border bg-card px-4 py-3">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-x-5 gap-y-2 rounded-md border bg-card px-4 py-3">
       <span className="text-sm font-medium">{label}</span>
       {finished ? (
-        <span className="inline-flex items-center gap-1.5 text-sm text-success"><CheckCircle2 className="size-4" aria-hidden />{t("Finalizado")}</span>
+        <span className="inline-flex items-center gap-1.5 text-sm text-success"><CheckCircle2 className="size-4" aria-hidden />{finishedLabel || t("Finalizado")}</span>
       ) : (
         <span role="timer" className="flex gap-3 font-mono tabular-nums">
           {cells.map(([v, l]) => (
@@ -384,7 +393,7 @@ export function Countdown({ to, label }: { to: string; label: ReactNode }) {
           ))}
         </span>
       )}
-    </div>
+    </span>
   );
 }
 export function customHue(h: number): CSSProperties {

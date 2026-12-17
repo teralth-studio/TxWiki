@@ -2,7 +2,13 @@ import { expect, type Page } from "@playwright/test";
 
 export const editablePage = (page: Page) => page.locator('[data-tinymce-mount][contenteditable="true"]');
 
-export async function classicMenu(page: Page, button: string, submenus: string[], item: string) {
+export async function waitForClassicEditor(page: Page) {
+  const editor = editablePage(page);
+  await expect(editor).toBeVisible({ timeout: 15_000 });
+  return editor;
+}
+
+export async function classicMenu(page: Page, button: string, submenus: string[], item: string | RegExp) {
   const root = page.locator(".admin-classic-toolbar");
   await root.getByRole("menubar").getByRole("menuitem", { name: button, exact: true }).click();
   for (const name of submenus) {

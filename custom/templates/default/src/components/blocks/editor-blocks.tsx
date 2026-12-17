@@ -135,11 +135,18 @@ const lines = (s: string | undefined, fallback: string[]): string[] => {
   const l = (s ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
   return l.length ? l : fallback;
 };
-const LANG: Record<string, string> = { TypeScript: "ts", JavaScript: "js", Python: "python", bash: "bash", JSON: "json", HTML: "html", CSS: "css" };
-const code = (v: V) => ({ lang: LANG[v["Lenguaje"] ?? ""] ?? "ts", name: v["Nombre del archivo"] || "example.ts", code: v["Contenido"] || 'const wiki = { title: "TxWiki" };\nexport default wiki;', ...(v["Números de línea"] === "true" ? { lineNumbers: true } : {}) });
+const LANG: Record<string, string> = { TypeScript: "ts", JavaScript: "js", Python: "python", bash: "bash", JSON: "json", YAML: "yaml", HTML: "html", CSS: "css" };
+const code = (v: V) => ({
+  lang: LANG[v["Lenguaje"] ?? ""] ?? "ts",
+  name: v["Nombre del archivo"]?.split(/[\\/]/).pop()?.replace(/^\.+/, "").slice(0, 120) || "example.ts",
+  code: v["Contenido"] || 'const wiki = { title: "TxWiki" };\nexport default wiki;',
+  lineNumbers: v["Números de línea"] === "true",
+  wrap: v["Ajustar líneas"] === "true",
+});
 const extraCode = (v: V) => code({
   ...v, "Lenguaje":v["Lenguaje alternativo"]||"Python","Nombre del archivo":v["Archivo alternativo"]||"code",
   "Contenido":v["Contenido alternativo"] ?? "",
+  "Ajustar líneas":v["Ajustar líneas del segundo archivo"] ?? "",
 });
 const endpoint = (v: V, t: T, full: boolean): EndpointDef => ({
   method: (["GET", "POST", "PUT", "PATCH", "DELETE"].includes(v["Método"] ?? "") ? v["Método"] : "GET") as EndpointDef["method"],
@@ -169,7 +176,7 @@ type EditValue = (field: string, value: string, multiline?: boolean, label?: str
 
 function editorList(value: string | undefined, edit: EditValue, key = "Contenido") {
   const items = (value ?? "").split("\n");
-  return items.map((item, index) => edit(key, item, true, undefined, next =>
+  return items.map((item, index) => edit(key, item, false, undefined, next =>
     items.map((line, position) => position === index ? next : line).join("\n"),undefined,String(index)));
 }
 
@@ -272,6 +279,12 @@ const RENDER: Record<string, BlockRenderer> = {
     return <Steps {...(names ? {editTitle:(index:number)=>names[index]} : {})}
       items={itemLabels(titles,slots).map((title,index)=>({title,body:<>{body(index,slots?.[index] ? "" : t("Descripción breve del paso."))}{slot?.(String(index),title)}</>}))}/>;
   },
+  "Desplegable": (v, t, edit, _id, slot) => <Faq
+    {...(edit ? { editQuestion: () => edit("Título", v["Título"] ?? "") } : {})}
+    items={[{
+      q: v["Título"] || t("Desplegable"),
+      a: <><p className="whitespace-pre-wrap">{edit ? edit("Contenido", v["Contenido"] ?? "", true) : v["Contenido"]}</p>{slot?.("body")}</>,
+    }]}/>,
   "Changelog": (v, _t, edit) => edit ? <div className="space-y-2 border-l pl-5">
     <p className="font-mono font-semibold">{edit("Título",v["Título"]??"")}</p>
     <div>{edit("Elementos",v["Elementos"]??v["Contenido"]??"",true)}</div>
@@ -308,7 +321,7 @@ const RENDER: Record<string, BlockRenderer> = {
       return <CodeBlock key={index} {...file} editSource={()=>edit(field,v[field]??"",true,undefined,undefined,undefined,String(index))}
         fileContent={()=>slot?.(String(index),file.name)}/>;
     })}</div>;
-    return <CodeBlock files={[code(v), ...(v["Archivo alternativo"] || v["Contenido alternativo"] || slots?.["1"] ? [extraCode(v)] : [])]}
+    return <CodeBlock wrapToggle files={[code(v), ...(v["Archivo alternativo"] || v["Contenido alternativo"] || slots?.["1"] ? [extraCode(v)] : [])]}
       fileContent={(index,file)=>slot?.(String(index),file.name)}/>;
   },
   "Tabla": (v, t, edit, _id, slot, slots) => {
@@ -347,14 +360,16 @@ const RENDER: Record<string, BlockRenderer> = {
   "Imagen en línea": (v,t) => {const src=media(v["Vista local"]||v["URL"]);return src?<img className="inline-block max-w-full align-middle" src={src} alt={image(v,t).alt}/>:<MediaUnavailable/>;},
   "Galería": (v,t) => {const items=galleryItems(v,t);return items.length?<Gallery items={items} mode={v["Modo"]==="carousel"?"carousel":"grid"}/>:<MediaUnavailable/>;},
   "Comparador antes/después": (v,t) => {const before=media(v["Vista local"]||v["URL"]),after=media(v["URL posterior"]);return before&&after?<Compare kind="dashboard" before={before} after={after} altBefore={v["Texto alternativo"]||t("Antes")} altAfter={v["Pie de imagen"]||t("Después")}/>:<MediaUnavailable/>;},
-  "Puntos interactivos": (v,t) => {
+  "Puntos interactivos": (v,t,edit) => {
     const src=media(v["Vista local"]||v["URL"]);
-    const points=lines(v["Contenido"],[]).slice(0,30).flatMap(line=>{
+    const points=(v["Contenido"] ?? "").split("\n").slice(0,30).flatMap((line,sourceIndex)=>{
       const [horizontal,vertical,title,text]=line.split("|");
       const x=Number(horizontal),y=Number(vertical);
-      return title&&Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=100&&y>=0&&y<=100?[{x,y,title,text:text||""}]:[];
+      return horizontal?.trim()&&vertical?.trim()&&title&&Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=100&&y>=0&&y<=100
+        ?[{x,y,title,text:text||"",sourceIndex}]:[];
     });
-    return src?<Hotspots kind="dashboard" alt={image(v,t).alt} src={src} points={points}/>:<MediaUnavailable/>;
+    return <>{src?<Hotspots kind="dashboard" alt={image(v,t).alt} src={src} points={points} editing={Boolean(edit)}/>:<MediaUnavailable/>}
+      {edit && <p>{edit("Contenido",v["Contenido"] ?? "",true,t("Puntos (x | y | título | texto)"))}</p>}</>;
   },
   "Dibujo": (v, t) => <Drawing {...(v["Vista local"] ? { src: v["Vista local"] } : {})} alt={t("Dibujo a mano alzada")} caption={t("Dibujo")} />,
   "Enlace": (v, t, edit) => edit ? <p><span className="text-link underline">{edit("Título",v["Título"]??"")}</span> {edit("Descripción",v["Descripción"]??"")}</p> : <p><a href={v["Destino"] || "https://docs.txwiki.example"} target="_blank" rel="noreferrer">{v["Título"] || t("Documentación de TxWiki")}</a>{v["Descripción"] ? ` — ${v["Descripción"]}` : null}</p>,

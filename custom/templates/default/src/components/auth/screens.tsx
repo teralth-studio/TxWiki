@@ -15,10 +15,17 @@ import { Brand, LangMenu, PasswordField, Spinner, TextField, ThemeToggle } from 
 import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { wikiConfigQuery } from "@/data/live-wiki";
 
 /* ---------- Card family ---------- */
 export function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
   const state = useViewState();
+  const site = useQuery(wikiConfigQuery).data?.site?.name;
+  useEffect(() => {
+    const previous = document.title;
+    document.title = site ? `${title} | ${site}` : title;
+    return () => { document.title = previous; };
+  }, [site, title]);
   return (
     <main className="flex min-h-dvh items-center justify-center bg-rail px-4 py-8">
       <div className="w-full max-w-[25rem] rounded-lg border bg-background shadow-xs">

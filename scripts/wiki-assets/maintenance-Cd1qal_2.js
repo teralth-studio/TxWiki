@@ -1,1 +1,0 @@
-import{Vt as e}from"./dropdown-menu-C8W8RFum.js";import{m as t}from"./index-DP5kpoZc.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`maintenance`});export{r as component};

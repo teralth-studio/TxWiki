@@ -75,7 +75,7 @@ export function classicDocument(translate: (key: string) => string, cache: Query
       { FORBID_TAGS: ["iframe", "form", "input"], ADD_ATTR: ["contenteditable"] });
     for (const node of preview.querySelectorAll(controls.join(","))) {
       if (node.tagName === "A") node.removeAttribute("href");
-      else node.remove();
+      else if (!node.hasAttribute("data-editor-hotspot")) node.remove();
     }
     preview.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
     for (const region of preview.querySelectorAll<HTMLElement>("[data-editor-region]")) {
@@ -117,6 +117,26 @@ export function classicDocument(translate: (key: string) => string, cache: Query
       add.dataset["addFaq"] = "";
       add.textContent = "+ " + translate("Añadir pregunta");
       preview.append(add);
+    }
+    if (block.name === "Pasos") {
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "admin-editor-faq-add";
+      add.dataset["addStep"] = "";
+      add.textContent = "+ " + translate("Añadir paso");
+      preview.append(add);
+      for (const title of preview.querySelectorAll("[data-editor-field=Elementos][data-editor-key]")) {
+        const index = Number(title.getAttribute("data-editor-key"));
+        if (index < 1) continue;
+        const move = document.createElement("button");
+        move.type = "button";
+        move.className = "admin-editor-faq-add";
+        move.dataset["moveStep"] = String(index);
+        move.title = translate("Subir paso");
+        move.setAttribute("aria-label", move.title);
+        move.textContent = "↑";
+        title.after(move);
+      }
     }
     if (!preview.children.length) preview.textContent = translate(block.name);
     const nativeText=/^Título H[1-6]$/.test(block.name) || ["Párrafo","Cita","Divisor","Lista con viñetas","Lista numerada"].includes(block.name);

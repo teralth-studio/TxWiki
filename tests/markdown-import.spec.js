@@ -1,4 +1,5 @@
 import {clickEditorTool} from './helpers/editor-tools';
+import {waitForClassicEditor} from './helpers/classic-editor';
 const { publicScripts, publicStaticOnly, sendPublicHtml } = require('../scripts/public-scripts');
 import { registerEditorRuntime } from './helpers/editor-runtime.js';
 import pagePolicy from '../scripts/page-html-policy.js';
@@ -46,7 +47,9 @@ for (const mode of ['new', 'edit']) {
       await page.setViewportSize({ width, height: 1000 });
       await page.addInitScript(
         (selectedTheme) => {
-          localStorage.setItem('wiki-theme', selectedTheme);
+          localStorage.setItem('txwiki.theme', selectedTheme);
+          localStorage.setItem('txwiki.lang', 'en');
+          localStorage.setItem('txwiki.admin.lang', 'en');
           document.cookie = 'teralth_cookie_consent=accepted; path=/';
         },
         theme,
@@ -75,6 +78,7 @@ for (const mode of ['new', 'edit']) {
       await page.route('**/api/**', async (route) => {
         const request = route.request();
         const endpoint = new URL(request.url()).pathname;
+        if (endpoint === '/api/admin/editor/capabilities') return route.continue();
         let data = { ok: true };
         if (endpoint === '/api/admin/pages/preview')
           return route.fulfill({ json: { html: require('../scripts/editor-content').cleanContent(request.postDataJSON().html) } });
@@ -134,73 +138,62 @@ for (const mode of ['new', 'edit']) {
         await route.fulfill({ json: data });
       });
 
-      await page.goto(origin + '/admin/pages');
-      if (mode === 'new') await page.locator('#newPage').click();
-      else await page.locator('.edit-page').click();
-      await expect(page.locator('#savePage')).toBeEnabled();
-      await expect(page.locator('#importMarkdown')).toHaveCount(0);
+      await page.goto(origin + (mode === 'new' ? '/admin/pages/new?space=main' : '/admin/pages/edit/1?space=main'));
+      const editor = await waitForClassicEditor(page);
+      const language = page.getByRole('combobox', {name:'Language', exact:true});
+      const title = page.getByRole('textbox', {name:'Title *', exact:true});
       if (mode === 'new') {
-        await page.locator('#editLanguage').selectOption('es');
-        await page.locator('#editTitle').fill('Página original');
-        await page.locator('#editContent').fill('Texto conservado');
-        await page.locator('#editLanguage').selectOption('en');
-        await page.locator('#editTitle').fill('Imported guide');
+        await language.selectOption('es');
+        await title.fill('Página original');
+        await editor.fill('Texto conservado');
+        await language.selectOption('en');
+        await title.fill('Imported guide');
       }
 
-      await clickEditorTool(page, 'Markdown');
-      const popup = page.locator('.tx-dialog');
+      await clickEditorTool(page, 'Import Markdown');
+      const popup = page.getByRole('region', {name:'Import Markdown'});
       await expect(popup.getByRole('heading')).toHaveText('Import Markdown');
-      const file = popup.getByLabel('Markdown file', { exact: true });
+      const file = popup.getByLabel('.md file', { exact: true });
       await expect(popup.locator('textarea')).toHaveCount(0);
       await expect(popup.locator('.wiki-markdown-preview')).toHaveCount(0);
-      const confirm = popup.locator('.dialog-confirm');
-      await expect(confirm).toBeDisabled();
+      const confirm = popup.getByRole('button', {name:'Import', exact:true});
       await file.setInputFiles({
         name: 'guide.md',
         mimeType: 'text/markdown',
         buffer: Buffer.from(markdown),
       });
       await expect(confirm).toBeEnabled();
-      if (mode === 'edit') await popup.locator('input[role="switch"]').check();
       await confirm.click();
-      if (mode === 'edit') {
-        await expect(popup.locator('.dialog-validation')).toContainText('replaced');
-        await expect(popup.locator('.wiki-markdown-preview')).toHaveCount(0);
-        await confirm.click();
-      }
       await expect(popup).toHaveCount(0);
       expect(imports).toBe(1);
-      await expect(page.locator('#editContent h2')).toHaveText('Installation');
-      await expect(page.locator('#editContent h3')).toHaveText('Configuration');
-      await expect(page.locator('#editContent img')).toHaveAttribute(
+      await expect(editor.locator('h2')).toHaveText('Installation');
+      await expect(editor.locator('h3')).toHaveText('Configuration');
+      await expect(editor.locator('img')).toHaveAttribute(
         'src',
         'https://example.test/logo.png',
       );
-      await expect(page.locator('#editContent table')).toBeVisible();
-      await expect(page.locator('#editContent pre code')).toContainText(
+      await expect(editor.locator('table')).toBeVisible();
+      await expect(editor.locator('pre code')).toContainText(
         'const example = "<script>";',
       );
-      await expect(page.locator('#editContent')).toContainText('Configuration');
+      await expect(editor).toContainText('Configuration');
       expect(await page.evaluate(() => !!window.mdExecuted)).toBe(false);
-      await page.locator('#editLanguage').selectOption('es');
-      await expect(page.locator('#editContent')).toContainText('Texto conservado');
-      await page.locator('#editLanguage').selectOption('en');
-      await expect(page.locator('#editContent h2')).toHaveText('Installation');
+      await language.selectOption('es');
+      await expect(editor).toContainText('Texto conservado');
+      await language.selectOption('en');
+      await expect(editor.locator('h2')).toHaveText('Installation');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
       await expect(page.locator('.tox-dialog')).toHaveCount(0);
-      await page.locator('#saveDraft').click();
+      await page.getByRole('button', {name:'Save draft', exact:true}).click();
       await expect.poll(() => saves).toBe(1);
-      await expect(page.locator('.Toastify__toast')).toContainText('Page saved');
+      await expect(page.getByText('Draft saved', {exact:true})).toBeVisible();
       expect(payload.publicationStatus).toBe('draft');
       expect(payload.content.es).toContain('Texto conservado');
       expect(payload.content.en).toContain('Installation');
-      await expect(page.locator('#pageEditor')).toBeVisible();
-      await page.reload();
-      await expect(page.locator('#savePage')).toBeEnabled();
-      await expect(page.locator('#importMarkdown')).toHaveCount(0);
-      await expect(page.locator('#editContent h2')).toHaveText('Installation');
+      await page.goto(origin + '/admin/pages/edit/' + (mode === 'new' ? 2 : 1) + '?space=main');
+      await expect(editor.locator('h2')).toHaveText('Installation');
       expect(errors).toEqual([]);
     });
   }

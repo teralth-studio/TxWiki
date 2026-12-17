@@ -1,4 +1,4 @@
-import {classicMenu, chooseComponent, editablePage} from "./helpers/classic-editor";
+import {classicMenu, chooseComponent, editablePage, waitForClassicEditor} from "./helpers/classic-editor";
 import { test, expect } from "@playwright/test";
 import sharp from "sharp";
 import { fixturePage, startWikiEditorServer } from "./helpers/wiki-editor-server";
@@ -106,7 +106,7 @@ test("Markdown remains available in the File menu and preview uses the edited do
   try {
     await page.addInitScript(()=>localStorage.setItem("txwiki.admin.lang","en"));
     await page.goto(server.origin+"/admin/pages/edit/1?space=main");
-    await expect(editablePage(page)).toBeVisible();
+    await waitForClassicEditor(page);
     await classicMenu(page,"File",["Import"],"Import Markdown");
     const form=page.getByRole("region",{name:"Import Markdown"});
     await form.locator('input[type="file"]').setInputFiles({name:"guide.md",mimeType:"text/markdown",buffer:Buffer.from("## Imported section\n\nImported text")});

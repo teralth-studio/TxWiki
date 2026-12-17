@@ -50,8 +50,8 @@ async function startPasskeyServer(verification, registerExtra, limiters = {}) {
   app.get('/api/auth/me', async (req, res) => {
     req.session.csrfToken ||= token();
     const user = req.session.user;
-    const [preferences] = user ? await query('SELECT time_zone FROM user_profiles WHERE user_id=?', [user.id]) : [];
-    res.json({ user: user ? { ...user, timeZone: preferences?.time_zone ?? null } : null, csrfToken: req.session.csrfToken });
+    const [preferences] = user ? await query('SELECT full_name, avatar, time_zone FROM user_profiles WHERE user_id=?', [user.id]) : [];
+    res.json({ user: user ? { ...user, fullName: preferences?.full_name ?? '', avatar: preferences?.avatar ?? null, timeZone: preferences?.time_zone ?? null } : null, csrfToken: req.session.csrfToken });
   });
   const noop = (req, res, next) => next();
   const auth = (req, res, next) => req.session.user ? next() : res.sendStatus(401);

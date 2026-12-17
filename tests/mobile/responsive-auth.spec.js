@@ -23,6 +23,7 @@ test.afterAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('txwiki.lang', 'en'));
   await page.route('**/api/config', route => route.fulfill({ json: {
     site: { name: 'Teralth Wiki', logo: '/assets/favicon.svg' },
     spaces: [{ slug: 'main', name: 'Documentation' }],

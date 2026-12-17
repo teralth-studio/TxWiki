@@ -5,7 +5,7 @@ let fixture;
 test.beforeAll(async () => { fixture = await startPasskeyServer(); });
 test.afterAll(async () => { await fixture?.close(); });
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => { document.cookie = 'teralth_cookie_consent=accepted; path=/'; localStorage.setItem('wiki-theme', 'dark'); });
+  await page.addInitScript(() => { document.cookie = 'teralth_cookie_consent=accepted; path=/'; localStorage.setItem('txwiki.theme', 'dark'); localStorage.setItem('txwiki.lang', 'en'); });
 });
 async function request(page, url, method = 'GET', body) {
   return page.evaluate(async ({ url, method, body }) => {

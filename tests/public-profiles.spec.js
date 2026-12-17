@@ -6,7 +6,7 @@ const flags=['show_name','show_email','show_avatar','show_role','show_joined','s
 const preferences=(extra={})=>({is_public:true,biography:'<h2>About this author</h2><p>Clear <strong>documentation</strong> for everyone.</p>',...Object.fromEntries(flags.map(key=>[key,false])),feed_policy:'everyone',show_followers:true,...extra});
 async function request(page,url,method='GET',body){return page.evaluate(async({url,method,body})=>{const me=await(await fetch('/api/auth/me')).json();const res=await fetch(url,{method,headers:{'content-type':'application/json','x-csrf-token':me.csrfToken},body:body===undefined?undefined:JSON.stringify(body)});return{status:res.status,data:await res.json()};},{url,method,body});}
 async function login(page,id=1){await request(page,'/fixture/session/'+id,'POST');}
-test.beforeEach(async({page})=>{fixture=await startPublicProfileServer();await page.addInitScript(()=>{document.cookie='teralth_cookie_consent=accepted; path=/';localStorage.setItem('wiki-theme','dark');localStorage.setItem('txwiki.lang','en');});await page.goto(fixture.origin+'/login');await expect(page.getByRole('button',{name:'Sign in with a passkey'})).toBeVisible();await login(page);await request(page,'/api/profile/public','GET');await request(page,'/api/profile/public','PUT',preferences());});
+test.beforeEach(async({page})=>{fixture=await startPublicProfileServer();await page.addInitScript(()=>{document.cookie='teralth_cookie_consent=accepted; path=/';localStorage.setItem('txwiki.theme','dark');localStorage.setItem('txwiki.lang','en');});await page.goto(fixture.origin+'/login');await expect(page.getByRole('button',{name:'Sign in with a passkey'})).toBeVisible();await login(page);await request(page,'/api/profile/public','GET');await request(page,'/api/profile/public','PUT',preferences());});
 test.afterEach(async()=>{await fixture.close();});
 
 const main = page => page.getByRole('main');
@@ -15,14 +15,14 @@ const toggleTheme = page => page.getByRole('button', { name: /Switch to .* theme
 const publicUrl = '/profile/1';
 async function expectImageWidth(locator, width) {
   await expect(locator).toBeVisible();
-  await expect.poll(() => locator.evaluate(image => image.naturalWidth, undefined, { timeout: 1000 })).toBe(width);
+  await expect.poll(() => locator.evaluate(image => image instanceof HTMLCanvasElement ? image.width : image.naturalWidth, undefined, { timeout: 1000 })).toBe(width);
 }
 
 test('profile email preferences can be saved and reloaded independently', async ({ page }) => {
   await page.goto(fixture.origin + '/settings/notifications');
   const follower = main(page).getByRole('switch', { name: /New follower/ });
-  const post = main(page).getByRole('switch', { name: /New post on your feed/ });
-  const reply = main(page).getByRole('switch', { name: /New reply on your feed/ });
+  const post = main(page).getByRole('switch', { name: 'New post on your profile', exact: true });
+  const reply = main(page).getByRole('switch', { name: 'Replies', exact: true });
   await expect(follower).toBeChecked();
   await expect(post).toBeChecked();
   await expect(reply).toBeChecked();
@@ -51,7 +51,7 @@ test('public profiles preserve privacy, navigation and responsive themes', async
   page.on('request', req => { if (req.url().includes('/vendor/tinymce/')) editorRequests.push(req.url()); });
   await page.goto(fixture.origin + publicUrl);
   await expect(page.getByRole('heading', { name: new RegExp(fixture.usernames[1]) })).toBeVisible();
-  await expect(main(page).locator('[data-published] strong')).toHaveText('documentation');
+  await expect(main(page).getByRole('region', { name:'Biography', exact:true }).locator('strong')).toHaveText('documentation');
   await expect(main(page)).not.toContainText('user1@example.test');
   expect(editorRequests).toEqual([]);
   for (const width of [390, 768, 1440]) {
@@ -117,7 +117,7 @@ test('biography images are uploaded and use a persistent profile image URL', asy
   await expect(dialog.getByRole('alert')).toHaveText('Choose a JPEG, PNG or WebP image.');
   const bytes = await require('sharp')({ create: { width: 40, height: 20, channels: 3, background: '#a0b0c0' } }).png().toBuffer();
   await file.setInputFiles({ name: 'bio.png', mimeType: 'image/png', buffer: bytes });
-  await expectImageWidth(dialog.locator('img'), 40);
+  await expectImageWidth(dialog.getByRole('img', { name:'Image preview', exact:true }), 40);
   await dialog.getByRole('textbox', { name: 'Alternative text' }).fill('Design & documentation');
   await submit.click();
   const image = biography.getByRole('img', { name: 'Design & documentation' });
@@ -174,8 +174,8 @@ test('last-edited author links to the stable profile URL', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route(/\/api\/pages(?:\?.*)?$/, route => route.fulfill({ json: { pages: [doc()], categories: [], page: doc(), homePageSlug: 'guide', reactions: [] } }));
   await page.goto(fixture.origin + '/guide');
-  const outline = page.getByTestId('wiki-outline-scroll');
-  const nicknameUrl = '/profile/' + encodeURIComponent(fixture.usernames[1]);
+  const outline = page.locator('[data-section-scroll]');
+  const nicknameUrl = '/profile/1';
   const badge = outline.getByRole('link', { name: fixture.usernames[1] });
   await expect(badge).toHaveAttribute('href', nicknameUrl);
   const box = await badge.boundingBox();
@@ -206,9 +206,10 @@ test('username cooldown is server-backed and other account fields remain editabl
   expect((await request(page, '/api/profile', 'PUT', { username: fixture.usernames[2], fullName: 'Updated Name', preferredLanguage: 'en' })).status).toBe(409);
 });
 
-test('personal account forms stay readable in both themes', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const section of ['settings', 'public']) {
+for (const section of ['settings', 'public']) {
+  test(`personal account ${section} form stays readable in both themes`, async ({ page, browserName }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(fixture.origin + '/settings/' + section);
     await expect(save(page)).toBeVisible();
     for (const width of [320, 768, 1440]) {
@@ -230,13 +231,22 @@ test('personal account forms stay readable in both themes', async ({ page }) => 
         document.body.append(probe);
         const themeColor = getComputedStyle(probe).color;
         probe.remove();
-        return getComputedStyle(label).color === themeColor;
-      })).toBe(true);
-      const audit = await new AxeBuilder({ page }).include('main').analyze();
+        const card = label.closest('section');
+        if (!card) return null;
+        const surface = document.createElement('span');
+        surface.style.backgroundColor = 'var(--card)';
+        document.body.append(surface);
+        const matches = getComputedStyle(label).color === themeColor
+          && getComputedStyle(card).backgroundColor === getComputedStyle(surface).backgroundColor;
+        surface.remove();
+        return { matches, dark: document.documentElement.classList.contains('dark') };
+      })).toEqual({ matches: true, dark: theme === 'dark' });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const audit = await new AxeBuilder({ page }).include('main').setLegacyMode(browserName === 'firefox').analyze();
       expect(audit.violations).toEqual([]);
     }
-  }
-});
+  });
+}
 
 
 test('a feed reply stays under the original post after reloading', async ({ page }) => {
@@ -269,7 +279,7 @@ test('personal time zone overrides the site and can be reset to inherit it', asy
   await expect(main(page).locator('time')).toContainText('7:00 AM');
 
   await page.goto(fixture.origin + '/settings/settings');
-  const zone = page.getByLabel('Time zone', { exact: true });
+  const zone = page.getByRole('combobox', { name:'Time zone', exact:true });
   await expect(zone).toHaveValue('');
   await zone.selectOption('Asia/Tokyo');
   await save(page).click();

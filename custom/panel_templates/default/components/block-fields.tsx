@@ -14,7 +14,7 @@ const fileTypes: Record<string, string> = {
   "Importar HTML": ".html,.htm",
   "Importar ZIP": ".zip",
 };
-const toggles = new Set(["Autorización", "Restringir incrustación", "Números de línea", "Resaltado"]);
+const toggles = new Set(["Autorización", "Restringir incrustación", "Números de línea", "Resaltado", "Ajustar líneas", "Ajustar líneas del segundo archivo"]);
 const numbers = new Set(["Filas", "Columnas", "Número de columnas", "Grosor"]);
 
 type Props = {
@@ -86,7 +86,7 @@ export function BlockFields({ spec, initial, submitLabel, onSubmit, onCancel }: 
             {Object.entries(hintTones).map(([icon, label]) => <option key={icon} value={icon}>{t(label)}</option>)}
           </select>
         </label>;
-        const options = field.startsWith("Lenguaje") ? ["", "TypeScript", "JavaScript", "Python", "bash", "JSON", "HTML", "CSS"]
+        const options = field.startsWith("Lenguaje") ? ["", "TypeScript", "JavaScript", "Python", "bash", "JSON", "YAML", "HTML", "CSS"]
           : field === "Método" ? ["GET", "POST", "PUT", "PATCH", "DELETE"]
           : field === "Modo" ? ["grid", "carousel"]
           : field === "Alineación" ? ["Izquierda", "Centro", "Derecha"] : undefined;

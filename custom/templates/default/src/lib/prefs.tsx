@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { clearDrafts } from "./page-drafts";
 import { EN } from "./i18n-dict";
-import { translate, type Lang, LANGS } from "./i18n";
+import { enabledLanguages, translate, type Lang, type Language } from "./i18n";
 import type { User } from "@/data/users";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { readConfig, readLanguage, signOut } from "@wiki-client/endpoints";
@@ -15,6 +16,7 @@ type Prefs = {
   theme: Theme;
   setTheme: (t: Theme) => void;
   lang: Lang;
+  languages: Language[];
   timeZone: string;
   setLang: (l: Lang) => void;
   session: Session;
@@ -35,14 +37,22 @@ export const THEME_SCRIPT = `try{var t=localStorage.getItem("${K.theme}");if(!t)
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [theme, setThemeState] = useState<Theme>("light");
-  const [lang, setLangState] = useState<Lang>("es");
+  const [preferredLang, setLangState] = useState<Lang | null>(null);
+  const [browserLang, setBrowserLang] = useState("");
   const client = useQueryClient();
   const current = useQuery(sessionQuery);
-  const locale = useQuery({queryKey:["ui-translations",lang],queryFn:({signal})=>readLanguage(lang,signal),staleTime:60000,retry:false});
   const user = current.data?.user;
   const config=useQuery({
-    queryKey:["wiki-config"],queryFn:({signal})=>readConfig<{site?:{timeZone?:string}}>({signal}),staleTime:60000,retry:false,
+    queryKey:["wiki-config"],queryFn:({signal})=>readConfig<{site?:{timeZone?:string}; languages?:string[]; languageCatalog?:Language[]}>({signal}),staleTime:60000,retry:false,
   });
+  const languages = useMemo(() => enabledLanguages(config.data?.languages, config.data?.languageCatalog), [config.data]);
+  const accountLang = typeof user?.["preferredLanguage"] === "string" ? user["preferredLanguage"] : "";
+  const lang = languages.find(item => item.code === preferredLang)?.code
+    ?? languages.find(item => item.code === accountLang)?.code
+    ?? languages.find(item => item.code === browserLang)?.code
+    ?? languages.find(item => item.code === browserLang.split("-")[0])?.code
+    ?? languages[0]?.code ?? "es";
+  const locale = useQuery({queryKey:["ui-translations",lang],queryFn:({signal})=>readLanguage(lang,signal),staleTime:60000,retry:false});
   const zone=typeof user?.["timeZone"]==="string"?user["timeZone"]:config.data?.site?.timeZone;
   const timeZone=zone||"UTC";
   const session: Session = user ? canEnterAdmin(user) ? "admin" : "user" : "visitor";
@@ -57,7 +67,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
           : "light",
     );
     const l = localStorage.getItem(K.lang);
-    if (LANGS.some((x) => x.code === l)) setLangState(l as Lang);
+    if (l) setLangState(l);
+    setBrowserLang(navigator.language);
     setReady(true);
   }, []);
 
@@ -76,10 +87,11 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Prefs>(() => {
     return {
-      ready: ready && !current.isPending,
+      ready: ready && !current.isPending && !config.isPending,
       theme,
       setTheme,
       lang,
+      languages,
       timeZone,
       setLang,
       session,
@@ -88,6 +100,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       refreshSession: async () => { await client.fetchQuery({ ...sessionQuery, staleTime: 0 }); },
       signOut: async () => {
         await signOut();
+        clearDrafts();
         client.clear();
         window.location.assign("/");
       },
@@ -97,7 +110,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
         return Object.entries(vars||{}).reduce((text,[name,value])=>text.replaceAll("{"+name+"}",String(value)),custom);
       },
     };
-  }, [ready, theme, lang, timeZone, session, setTheme, setLang, user, current.isPending, current.isError, client, locale.data]);
+  }, [ready, theme, lang, languages, timeZone, session, setTheme, setLang, user, current.isPending, current.isError, config.isPending, client, locale.data]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -129,7 +142,9 @@ export function useViewState(): string {
 }
 
 export function formatDate(iso: string, lang: Lang, withTime = false, timeZone = "UTC"): string {
-  const date=new Date(iso);
+  const utcTimestamp = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(iso)
+    ? `${iso.replace(" ", "T")}Z` : iso;
+  const date=new Date(utcTimestamp);
   if(!Number.isFinite(date.getTime()))return "—";
   const opts: Intl.DateTimeFormatOptions = withTime
     ? { dateStyle: "medium", timeStyle: "short" }
