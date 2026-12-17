@@ -281,7 +281,7 @@ test('public page content meets accessibility checks without loading the panel d
     await expect(article(target)).toBeVisible();
     return new AxeBuilder({ page: target }).include('main').setLegacyMode(browserName === 'firefox').analyze();
   };
-  if (browserName !== 'firefox' || process.platform !== 'win32') {
+  if (browserName !== 'firefox') {
     expect((await audit(page)).violations).toEqual([]);
     return;
   }

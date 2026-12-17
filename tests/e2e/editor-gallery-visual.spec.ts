@@ -36,9 +36,10 @@ for(const theme of ['light','dark'])for(const width of [390,1440])test(`complete
   await wiki.edit();await wiki.set(blocks);const frame=await wiki.preview();
   const project = test.info().project.name;
   const linuxWebKitDesktop = process.platform === 'linux' && project === 'webkit' && width === 1440;
+  const linuxFirefoxLight = process.platform === 'linux' && project === 'firefox' && theme === 'light';
   const screenshotHeight=width===390?4010:4860;
   const screenshotWidth = width === 390 ? 330 : linuxWebKitDesktop ? 926 : undefined;
-  if (linuxWebKitDesktop) {
+  if (linuxWebKitDesktop || linuxFirefoxLight) {
     const diagram = frame.getByRole('img', { name: 'Mermaid', exact: true }).locator('svg');
     await expect(diagram).toBeVisible();
     await expect(diagram).toContainText('Finish');
@@ -52,6 +53,6 @@ for(const theme of ['light','dark'])for(const width of [390,1440])test(`complete
   await frame.locator('img').evaluateAll(images=>images.forEach((image:HTMLImageElement)=>image.loading='eager'));
   await expect.poll(()=>frame.locator('img').evaluateAll(images=>images.every((image:HTMLImageElement)=>image.complete&&image.naturalWidth>0))).toBe(true);await page.evaluate(()=>document.fonts.ready);
   const linuxChromiumMobile = process.platform === 'linux' && project === 'chromium' && width === 390;
-  const platformSuffix = linuxChromiumMobile || linuxWebKitDesktop ? '-linux' : '';
+  const platformSuffix = linuxChromiumMobile || linuxWebKitDesktop || linuxFirefoxLight ? '-linux' : '';
   await expect(frame).toHaveScreenshot(`all-blocks-${theme}-${width}${platformSuffix}.png`,{animations:'disabled',maxDiffPixelRatio:.01});
 });
