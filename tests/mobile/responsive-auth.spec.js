@@ -63,3 +63,43 @@ test('mobile sign-in fits the viewport and supports touch controls', async ({ pa
   await page.getByRole('button', { name: /Switch to .* theme/ }).tap();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize().width);
 });
+
+test('sign-in uses the Turnstile load callback and submits the verified token', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/api/config', route => route.fulfill({ json: {
+    site: { name: 'Teralth Wiki' }, spaces: [{ slug: 'main', name: 'Documentation' }],
+    languages: ['en'], captcha: { enabled: true, provider: 'turnstile', variant: 'managed', siteKey: 'test-site-key' },
+  } }));
+  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    expect(params.get('render')).toBe('explicit');
+    expect(params.get('onload')).toBeTruthy();
+    return route.fulfill({ contentType: 'application/javascript', body: `
+      window.turnstile = {
+        ready() { throw new Error('Turnstile ready() must not be used with the async script'); },
+        render(slot, options) {
+          if (options.sitekey !== 'test-site-key') throw new Error('Unexpected site key');
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = 'Verify challenge';
+          button.onclick = () => options.callback('verified-test-token');
+          slot.append(button);
+          return 'test-widget';
+        },
+        reset() {}, remove() {}
+      };
+      setTimeout(() => window[${JSON.stringify(params.get('onload'))}](), 0);
+    ` });
+  });
+  await page.route('**/api/auth/login', route => route.fulfill({ status: 401, json: { error: 'Test login rejected' } }));
+  await page.goto(`${origin}/login`);
+  await page.getByRole('textbox', { name: 'Email or username' }).fill('reader@example.test');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByLabel('Password', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Verify challenge', exact: true }).click();
+  const login = page.waitForRequest(request => request.url().endsWith('/api/auth/login') && request.method() === 'POST');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  expect((await login).postDataJSON()).toMatchObject({ captchaToken: 'verified-test-token' });
+  expect(errors).toEqual([]);
+});

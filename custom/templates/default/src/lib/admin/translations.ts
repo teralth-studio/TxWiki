@@ -644,6 +644,7 @@ export const ADMIN_EN:Record<string,string> = {
   "Insertar": "Insert",
   "Componentes": "Components",
   "Editar componente": "Edit component",
+  "Arrastra para reordenar. Pulsa para editar la configuración.": "Drag to reorder. Click to edit settings.",
   "Configuración del componente": "Component settings",
   "Añadir pregunta": "Add question",
   "Automático": "Automatic",

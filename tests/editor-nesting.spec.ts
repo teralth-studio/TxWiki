@@ -220,3 +220,65 @@ test("classic toolbar stays inside the panel in both themes", async ({ page }, i
   }
 });
 
+
+test("six-dot handle reorders components and preserves editing and undo", async ({ page }) => {
+  const server = await startWikiEditorServer({ persist: true });
+  try {
+    await page.addInitScript(() => localStorage.setItem("txwiki.admin.lang", "en"));
+    const hint = (title: string) => '<div data-tx-block="' +
+      JSON.stringify(["Aviso", { "Título": title, Contenido: "Example content" }]).replaceAll('"', "&quot;") + '"></div>';
+    const content = hint("First note") + "<p>Middle paragraph</p>" + hint("Second note");
+    const pageRoute = /\/api\/admin\/pages\/home(?:\?|$)/;
+    const loadFixture = (route: import("@playwright/test").Route) => route.request().method() === "GET"
+      ? route.fulfill({ json: { page: { ...fixturePage, content: { en: content } } } }) : route.continue();
+    await page.route(pageRoute, loadFixture);
+    await page.goto(server.origin + "/admin/pages/edit/1?space=main");
+    const editor = await waitForClassicEditor(page);
+    const notes = editor.locator(':scope > [data-editor-block="Aviso"]:not(.mce-offscreen-selection *)');
+    const second = notes.filter({ hasText: "Second note" });
+    const handle = second.getByRole("button", { name: "Edit component: Hint" });
+    const middle = editor.getByText("Middle paragraph");
+    await handle.scrollIntoViewIfNeeded();
+    const start = (await handle.boundingBox())!;
+    const destination = (await middle.boundingBox())!;
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(destination.x + 20, destination.y + 2, { steps: 8 });
+    await expect(middle).toHaveAttribute("data-editor-drop", "before");
+    await page.mouse.up();
+    const order = editor.locator(':scope > [data-editor-block="Aviso"], :scope > p').filter({ hasText: /note|Middle paragraph/ });
+    await expect(order).toHaveText([/First note/, /Second note/, /Middle paragraph/]);
+    await expect(editor.locator("[data-editor-drop], [data-editor-dragging]")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(order).toHaveText([/First note/, /Middle paragraph/, /Second note/]);
+    await page.getByRole("button", { name: "Redo", exact: true }).click();
+    await expect(order).toHaveText([/First note/, /Second note/, /Middle paragraph/]);
+
+    await handle.press("Alt+ArrowDown");
+    await expect(order).toHaveText([/First note/, /Middle paragraph/, /Second note/]);
+    await handle.press("Alt+ArrowUp");
+    await expect(order).toHaveText([/First note/, /Second note/, /Middle paragraph/]);
+
+    await handle.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.unroute(pageRoute, loadFixture);
+    await page.getByRole("button", { name: "Publish", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(page.getByText("Changes saved", { exact: true })).toBeVisible();
+    await page.goto(server.origin + "/");
+    const article = page.getByRole("article");
+    await expect(article.getByText("Middle paragraph", { exact: true })).toBeVisible();
+    const positions = await article.evaluate(node => {
+      const content = node.textContent ?? "";
+      return ["First note", "Second note", "Middle paragraph"].map(text => content.indexOf(text));
+    });
+    expect(positions[0]).toBeGreaterThanOrEqual(0);
+    expect(positions[1]).toBeGreaterThan(positions[0]);
+    expect(positions[2]).toBeGreaterThan(positions[1]);
+  } finally {
+    await server.close();
+  }
+});

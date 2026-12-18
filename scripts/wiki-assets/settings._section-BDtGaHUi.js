@@ -1,1 +1,0 @@
-import{Jt as e}from"./dropdown-menu--vB_o_Jc.js";import{h as t}from"./index-CRCbcdNc.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`404`});export{r as notFoundComponent};

@@ -13,6 +13,7 @@ import { useAdmin } from "@/lib/admin/prefs";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { BlockFields } from "./block-fields";
 import { classicDocument } from "./classic-editor-document";
+import { bindClassicBlockDrag } from "./classic-editor-drag";
 import { isContentField } from "./classic-editor-fields";
 import { blockSpecs, classicMenus, registerClassicMenus, tinySpanish } from "./classic-editor-menu";
 import { isRichText, readEditorDocument } from "./editor-document";
@@ -472,6 +473,10 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
     const fixedToolbar = toolbar.current;
     if (!target || !fixedToolbar) return;
     let cancelled = false;
+    const unbindDrag = bindClassicBlockDrag(target, () => editor.current, instance => {
+      instance.nodeChanged();
+      callbacks.current.sync(instance);
+    });
     target.innerHTML = DOMPurify.sanitize(records.toEditor(latest.current));
     void loadClassicRuntime().then(async tiny => {
       if (cancelled) return;
@@ -485,7 +490,7 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
         contextmenu: false, branding: false, promotion: false, license_key: "gpl", table_header_type: "sectionCells",
         custom_ui_selector: "[data-editor-hotspot]",
         paste_preprocess: (_instance, event) => { event.content = records.pastedWidgets(event.content); },
-        extended_valid_elements: "button[type|class|style|title|aria-label|data-editor-hotspot|data-edit-component|data-add-faq|data-add-step|data-move-step],canvas[width|height|class|style|aria-label|data-editor-drawing|data-editor-drawing-source],input[type|accept|data-editor-upload],svg[width|height|viewBox|fill|aria-hidden],circle[cx|cy|r]",
+        extended_valid_elements: "button[type|class|style|title|aria-label|aria-keyshortcuts|data-editor-hotspot|data-edit-component|data-add-faq|data-add-step|data-move-step],canvas[width|height|class|style|aria-label|data-editor-drawing|data-editor-drawing-source],input[type|accept|data-editor-upload],svg[width|height|viewBox|fill|aria-hidden],circle[cx|cy|r]",
         setup(instance) {
           registerClassicMenus(instance, t, spec => callbacks.current.allowed(spec), spec => callbacks.current.open(spec));
           instance.on("focusin", event => {
@@ -544,6 +549,7 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
     }).catch(() => { if (!cancelled) setError(t("No se pudo cargar el contenido")); });
     return () => {
       cancelled = true;
+      unbindDrag();
       editor.current?.remove();
       editor.current = null;
       setReady(false);

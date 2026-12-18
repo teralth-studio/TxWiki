@@ -26,7 +26,10 @@
 .admin-classic-content .mce-offscreen-selection{position:absolute;left:-2000000px;max-width:1000000px;pointer-events:none}
 .admin-editor-faq-add{display:inline-flex;margin-block-start:8px;padding:5px 9px;border:1px solid var(--border);border-radius:5px}
 .admin-editor-faq-add:hover{background:var(--accent)}
-.admin-editor-widget-action{display:grid;place-items:center;inline-size:2rem;block-size:2rem;border-radius:4px;color:var(--muted-foreground)}
+.admin-editor-widget-action{display:grid;place-items:center;inline-size:2rem;block-size:2rem;border-radius:4px;color:var(--muted-foreground);cursor:grab;touch-action:none}
+.admin-classic-content [data-editor-dragging] > .admin-editor-widget-action{cursor:grabbing;color:var(--primary)}
+.admin-classic-content [data-editor-drop="before"]{box-shadow:0 -2px var(--primary)}
+.admin-classic-content [data-editor-drop="after"]{box-shadow:0 2px var(--primary)}
 .admin-editor-widget-action:hover,.admin-editor-widget-action:focus-visible{background:var(--accent);color:var(--foreground)}
 .admin-editor-descendants{display:grid;gap:6px;margin:0;padding:8px 12px;border:1px solid var(--border);border-radius:4px;list-style:none}
 .admin-editor-descendants .admin-editor-descendants{margin-inline-start:12px}

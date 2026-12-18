@@ -11,25 +11,41 @@ type Widget = {
   ready?: (callback: () => void) => void;
 };
 const scripts = new Map<string, Promise<Widget>>();
+let turnstileLoadCount = 0;
 function load(config: PublicCaptcha) {
   const name = config.provider === "recaptcha" ? "grecaptcha" : config.provider;
-  const url = config.provider === "turnstile" ? "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+  const turnstile = config.provider === "turnstile";
+  const url = turnstile ? "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
     : config.provider === "hcaptcha" ? "https://js.hcaptcha.com/1/api.js?render=explicit"
     : "https://www.google.com/recaptcha/api.js?" + new URLSearchParams({ render: config.variant === "v3" ? config.siteKey : "explicit" });
   let pending = scripts.get(url);
   if (!pending) {
     pending = new Promise<Widget>((resolve,reject)=>{
-      const script=document.createElement("script");
-      const fail=()=>reject(new Error("No se pudo cargar CAPTCHA."));
-      const timer=window.setTimeout(fail,10000);
-      script.src=url;script.async=true;
-      script.onerror=()=>{clearTimeout(timer);fail();};
-      script.onload=()=>{
-        const widget=(window as unknown as Record<string,Widget>)[name];
-        if(!widget){clearTimeout(timer);fail();return;}
-        const ready=()=>{clearTimeout(timer);resolve(widget);};
-        if(widget.ready)widget.ready(ready);else ready();
+      const script = document.createElement("script");
+      const globals = window as unknown as Record<string, unknown>;
+      const callback = turnstile ? `txWikiTurnstileLoaded${++turnstileLoadCount}` : undefined;
+      const cleanup = () => {
+        clearTimeout(timer);
+        if (callback) delete globals[callback];
       };
+      const fail = () => {
+        cleanup();
+        script.remove();
+        reject(new Error("No se pudo cargar CAPTCHA."));
+      };
+      const timer = window.setTimeout(fail, 10000);
+      function loaded() {
+        const widget = globals[name] as Widget | undefined;
+        if (!widget) { fail(); return; }
+        const ready = () => { cleanup(); resolve(widget); };
+        if (!turnstile && widget.ready) widget.ready(ready);
+        else ready();
+      }
+      if (callback) globals[callback] = loaded;
+      else script.onload = loaded;
+      script.src = callback ? url + "&onload=" + callback : url;
+      script.async = true;
+      script.onerror = fail;
       document.head.append(script);
     }).catch(error=>{scripts.delete(url);throw error;});
     scripts.set(url,pending);

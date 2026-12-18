@@ -65,7 +65,8 @@ export function classicDocument(translate: (key: string) => string, cache: Query
     button.className = "admin-editor-widget-action";
     button.dataset["editComponent"] = "";
     button.setAttribute("aria-label", translate("Editar componente") + ": " + translate(block.name));
-    button.title = button.getAttribute("aria-label") ?? "";
+    button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+    button.title = translate("Arrastra para reordenar. Pulsa para editar la configuración.");
     button.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="5" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="15" cy="19" r="1.5"/></svg>';
     const preview = document.createElement("div");
     preview.className = "admin-editor-widget-preview";
