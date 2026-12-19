@@ -54,7 +54,8 @@ test('password recovery validates reset tokens and requests a fresh link with CA
 
 test('CAPTCHA waits for provider readiness and handles expired tokens', () => {
   const captcha = fs.readFileSync(path.join(root, 'components/auth/live-captcha.tsx'), 'utf8');
-  assert.match(captcha, /if\(widget\.ready\)widget\.ready\(ready\)/);
+  assert.match(captcha, /if\s*\(!turnstile\s*&&\s*widget\.ready\)\s*widget\.ready\(ready\)/);
+  assert.ok(captcha.includes('script.src = callback ? url + "&onload=" + callback : url'));
   assert.match(captcha, /instance\.render\(container/);
   assert.match(captcha, /instance\.execute\(key\)/);
   assert.match(captcha, /"expired-callback":\(\)=>\{token\.current="";\}/);
