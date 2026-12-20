@@ -1,9 +1,9 @@
 'use strict';
 
 const HEADER_LINK_LIMIT = 5;
-const { cleanContent } = require('../editor-content');
+const { cleanContent, prepareContent } = require('../editor-content');
 
-function normalizeHeaderLink(input, languages) {
+function normalizeHeaderLink(input, languages, { internalNotes = false, previousContent } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw Object.assign(new Error('El enlace no es válido.'), { status: 400 });
   const { titles } = input;
@@ -59,11 +59,13 @@ function normalizeHeaderLink(input, languages) {
   return {
     ...link,
     type: 'page',
-    content: Object.fromEntries(Object.entries(input.content).map(([code, html]) => [code, cleanContent(html)])),
+    content: previousContent === undefined
+      ? Object.fromEntries(Object.entries(input.content).map(([code, html]) => [code, cleanContent(html, { internalNotes })]))
+      : prepareContent(previousContent, input.content, internalNotes),
   };
 }
 
-function normalizeHeaderLinks(value, languages, { metadataOnly = false } = {}) {
+function normalizeHeaderLinks(value, languages, { metadataOnly = false, internalNotes = false } = {}) {
   if (!Array.isArray(value) || value.length > HEADER_LINK_LIMIT)
     throw Object.assign(new Error('No se pueden crear más de 5 enlaces.'), { status: 400 });
   const ids = new Set();
@@ -77,7 +79,7 @@ function normalizeHeaderLinks(value, languages, { metadataOnly = false } = {}) {
       ...link,
       titles: Object.keys(titles).length ? titles : { en: Object.values(link.titles || {})[0] || 'Navigation' },
       ...(link.type === 'page' ? { content: metadataOnly ? {} : activeFields(link.content) } : {}),
-    }, languages);
+    }, languages, { internalNotes });
     if (normalized.type === 'page') normalized.url = '/navigation/' + link.id;
     return { id: link.id, ...normalized };
   });

@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { test } = require('node:test');
 const express = require('express');
-const sanitize = require('sanitize-html');
+const { cleanContent, contentMap: safePageContent } = require('../../scripts/editor-content');
 const { SqlitePool } = require('../../scripts/database');
 const { ensureProfileSchema } = require('../../scripts/profile-schema');
 const { normalizeTags, publicationInput, publicPage, ensurePublicationSchema, registerPublicationRoutes } = require('../../scripts/page-publication');
@@ -13,7 +13,6 @@ const { createStatistics, ensureStatisticsSchema } = require('../../scripts/site
 const { capturePageRevision } = require('../../scripts/page-revisions');
 const root = path.join(__dirname, '../..');
 const parse = value => typeof value === 'string' ? JSON.parse(value) : value;
-const safePageContent = value => Object.fromEntries(Object.entries(parse(value) || {}).map(([lang, value]) => [lang, sanitize(String(value))]));
 
 test('publication fields reject malformed tags and flags and disable tags/WIP for redirects', () => {
   assert.deepEqual(normalizeTags([' Guide ', 'guide', 'Setup']), ['Guide', 'Setup']);
@@ -54,7 +53,7 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
     await query("INSERT INTO users(id,username,email,password_hash,role) VALUES(1,'Editor','editor@example.test','unused','administrator')");
     for (const [slug,space,status,wip,text] of [['guide','main','published',0,'Visible searchable body'],['draft','main','draft',0,'DRAFT_SECRET'],['wip','main','published',1,'WIP_SECRET'],['other','other','published',0,'OTHER_SECRET']])
       await query('INSERT INTO pages(space_slug,slug,titles,content,tags,publication_status,is_wip) VALUES(?,?,?,?,?,?,?)', [space,slug,JSON.stringify({ en: slug }),JSON.stringify({ en: '<p>'+text+'</p>' }),JSON.stringify(['Documentation']),status,wip]);
-    await query("INSERT INTO settings(setting_key,setting_value) VALUES('site',?)", [JSON.stringify({ wipContent: { en: '<h1>Under maintenance</h1><script>unsafe()</script>' } })]);
+    await query("INSERT INTO settings(setting_key,setting_value) VALUES('site',?)", [JSON.stringify({ wipContent: { en: '<h1>Under maintenance</h1><aside data-internal="true">MAINTENANCE_NOTE</aside><script>unsafe()</script>' } })]);
     const app = express(); app.use(express.json());
     app.use((req,res,next) => { req.session = { user: req.get('X-Test-Editor') ? { id: 1, role: 'administrator', isPrimaryAdmin: true } : null }; next(); });
     const auth = (req,res,next) => req.session.user ? next() : res.status(401).json({ error: 'Unauthorized' });
@@ -62,7 +61,7 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
     const activeSpace = req => req.get('X-Wiki-Space') || 'main';
     registerPublicationRoutes(app, { query, auth, requirePermission, activeSpace, safePageContent });
     const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
-    const context = { app, pool, query, auth, requirePermission, activeSpace, publicationInput, publicPage, safePageContent, activeDatabaseType: 'sqlite', json: parse, clean: value => sanitize(value), languageKeys: async()=>['en'], validLanguageCode: value => value === 'en', slugify: value => value, capturePageRevision, hash: value => crypto.createHash('sha256').update(value).digest('hex'), crypto, backupTimeZone: 'UTC', process: { env: { SESSION_SECRET: 'test-only' } }, console };
+    const context = { app, pool, query, auth, requirePermission, activeSpace, publicationInput, publicPage, safePageContent, activeDatabaseType: 'sqlite', json: parse, clean: cleanContent, languageKeys: async()=>['en'], validLanguageCode: value => value === 'en', slugify: value => value, capturePageRevision, hash: value => crypto.createHash('sha256').update(value).digest('hex'), crypto, backupTimeZone: 'UTC', process: { env: { SESSION_SECRET: 'test-only' } }, console };
     context.siteStatistics = createStatistics({ query, timeZone: () => 'UTC', secret: 'test' });
     context.recordStatistic = () => {};
     const publicStart = source.indexOf("app.get('/api/pages', async") , publicEnd = source.indexOf("app.post('/api/pages/:id/reactions'", publicStart);
@@ -81,8 +80,8 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
     assert.equal((await request('/api/pages/draft', { headers: { 'X-Test-Editor': 'yes' } })).status, 404);
     const requestedDraft = await request('/api/pages?slug=draft', { headers: { 'X-Test-Editor': 'yes' } });
     assert.equal(requestedDraft.body.page, null); assert.doesNotMatch(JSON.stringify(requestedDraft.body), /DRAFT_SECRET/);
-    const wip = await request('/api/pages/wip'); assert.match(wip.body.page.content.en, /Under maintenance/); assert.doesNotMatch(JSON.stringify(wip.body), /WIP_SECRET|script|unsafe/);
-    assert.doesNotMatch(JSON.stringify((await request('/api/pages?slug=wip')).body), /WIP_SECRET|script|unsafe/);
+    const wip = await request('/api/pages/wip'); assert.match(wip.body.page.content.en, /Under maintenance/); assert.doesNotMatch(JSON.stringify(wip.body), /WIP_SECRET|MAINTENANCE_NOTE|script|unsafe/);
+    assert.doesNotMatch(JSON.stringify((await request('/api/pages?slug=wip')).body), /WIP_SECRET|MAINTENANCE_NOTE|script|unsafe/);
     const search = await request('/api/search?q=secret'); assert.deepEqual(search.body.results, []);
     assert.equal((await request('/api/search?q=searchable&tag=Documentation')).body.results[0].slug, 'guide');
     assert.deepEqual((await request('/api/search?q=searchable', { headers: { 'X-Wiki-Space': 'other' } })).body.results, []);

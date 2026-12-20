@@ -1,4 +1,5 @@
 'use strict';
+const { contentMap } = require('./editor-content');
 
 const media = /^\/media\/(?:[A-Za-z0-9_-]{16,96}|space-[a-z0-9][a-z0-9_-]{0,120})\.(?:png|jpg|gif|webp)$/;
 const reserved = new Set(['api','login','register','reset','admin','verify','media','profile','auth','two-factor','two-factor-setup','navigation']);
@@ -62,7 +63,7 @@ function registerNavigationRoutes({ app, auth, requirePermission, pool, activeHe
     const stored = rows[0]?.setting_value || [];
     const links = orderedItems(typeof stored === 'string' ? JSON.parse(stored) : stored, req.body.ids, 'id');
     await conn.query("UPDATE settings SET setting_value=? WHERE setting_key='header_links'", [JSON.stringify(links)]);
-    return { links };
+    return { links: links.map(link => link.content ? { ...link, content: contentMap(link.content) } : link) };
   });
   const lockedSpaces = async conn => (await conn.query('SELECT slug,name,titles,icon,logo,home_page_slug,sort_order,created_at FROM spaces ORDER BY sort_order,name FOR UPDATE'))[0];
   mutation('patch', '/api/admin/spaces/order', 'spaces.edit', async (conn, req) => {

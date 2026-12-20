@@ -45,6 +45,7 @@ const {
 } = require('./scripts/public-scripts');
 const { normalizeSiteOptions, normalizeSupportUrl } = require('./scripts/site-settings');
 const { HEADER_LINK_LIMIT, normalizeHeaderLink, normalizeHeaderLinks } = require('./scripts/header-links');
+const { registerEditorRoutes, editorPermissions } = require('./scripts/editor-routes');
 const { migrateSitePermissions } = require('./scripts/role-permissions');
 const { createAdminAuditMiddleware } = require('./scripts/admin-audit-log');
 const { accountPermissionKeys, roleGrants, storeRoleGrants } = require('./scripts/account-permissions');
@@ -2546,6 +2547,7 @@ app.get('/api/config', async (req, res, next) => {
       storedSite = siteRow ? json(siteRow.setting_value) : {},
       site = {
         ...storedSite,
+        wipContent: storedSite.wipContent ? safePageContent(storedSite.wipContent) : undefined,
         ...(req.siteAccessRestricted && req.get('X-TxWiki-Admin-View') !== '1' ? { analytics: undefined } : {}),
         timeZone: backupTimeZone,
         name: String(storedSite.name || process.env.SITE_NAME || 'Teralth Wiki'),
@@ -2760,8 +2762,8 @@ app.get('/api/admin/categories', auth, requireAnyPermission(['categories.create_
   } catch (error) { next(error); }
 });
 registerPublicationRoutes(app, { recordSearch: (term, empty) => recordStatistic(() => siteStatistics.searched(term, empty)), query, auth, requirePermission, activeSpace, safePageContent, safeEditorContent: async (req, value) => editorContent.contentMap(value, { internalNotes: (await editorCapabilities(req)).internalNotes }) });
-require('./scripts/editor-routes').registerEditorRoutes(app, { query, auth, requirePermission,requireAnyPermission, activeSpace, safePageContent, editorCapabilities });
-require('./scripts/editor-attachments').registerAttachmentRoutes(app, {query,auth,requirePermission,activeSpace,canUser});
+registerEditorRoutes(app, { query, auth, requirePermission,requireAnyPermission, activeSpace, safePageContent, editorCapabilities });
+require('./scripts/editor-attachments').registerAttachmentRoutes(app, {query,auth,canEditContent:requireAnyPermission(editorPermissions),activeSpace,canUser});
 
 const { createStatistics, ensureStatisticsSchema } = require('./scripts/site/statistics');
 const siteStatistics = createStatistics({ query, timeZone: () => backupTimeZone, secret: process.env.SESSION_SECRET });
@@ -3554,8 +3556,9 @@ app.get('/api/admin/header-links', auth, async (req, res, next) => {
         (await canUser(userId, 'header_links.delete'));
     if (!allowed) return res.status(403).json({ error: 'No tienes permiso para gestionar los enlaces.' });
     const [row] = await query("SELECT setting_value FROM settings WHERE setting_key='header_links'");
-    res.json({
-      links: normalizeHeaderLinks(row ? json(row.setting_value) : [], await activeHeaderLanguages()),
+    const internalNotes = await canUser(userId, 'header_links.create_edit') && (await editorCapabilities(req)).internalNotes;
+    res.set('Cache-Control', 'private, no-store').json({
+      links: normalizeHeaderLinks(row ? json(row.setting_value) : [], await activeHeaderLanguages(), { internalNotes }),
     });
   } catch (error) {
     next(error);
@@ -3568,7 +3571,7 @@ app.post(
   async (req, res, next) => {
     let conn;
     try {
-      const link = normalizeHeaderLink(req.body, await activeHeaderLanguages());
+      const languages = await activeHeaderLanguages(), caps = await editorCapabilities(req);
       conn = await pool.getConnection();
       await conn.beginTransaction();
       await conn.query("INSERT IGNORE INTO settings (setting_key,setting_value) VALUES ('header_links',?)", [
@@ -3577,7 +3580,9 @@ app.post(
       const [rows] = await conn.query(
         "SELECT setting_value FROM settings WHERE setting_key='header_links' FOR UPDATE",
       );
-      const links = normalizeHeaderLinks(json(rows[0].setting_value), await activeHeaderLanguages());
+      const link = normalizeHeaderLink(req.body, languages, { internalNotes: caps.internalNotes, previousContent: {} });
+      editorContent.assertFrameChanges({}, link.content || {}, caps.iframe);
+      const links = normalizeHeaderLinks(json(rows[0].setting_value), languages, { internalNotes: true });
       if (links.length >= HEADER_LINK_LIMIT) {
         await conn.rollback();
         return res.status(400).json({ error: 'No se pueden crear más de 5 enlaces.' });
@@ -3587,7 +3592,7 @@ app.post(
         JSON.stringify(saved),
       ]);
       await conn.commit();
-      res.json({ ok: true, links: normalizeHeaderLinks(saved, await activeHeaderLanguages()) });
+      res.json({ ok: true, links: normalizeHeaderLinks(saved, languages, { internalNotes: caps.internalNotes }) });
     } catch (error) {
       if (conn) await conn.rollback();
       if (error.status) return res.status(error.status).json({ error: error.message });
@@ -3607,7 +3612,7 @@ app.put(
       const id = String(req.params.id || '');
       if (!/^[0-9a-f-]{36}$/i.test(id))
         return res.status(400).json({ error: 'El identificador del enlace no es válido.' });
-      const link = normalizeHeaderLink(req.body, await activeHeaderLanguages());
+      const languages = await activeHeaderLanguages(), caps = await editorCapabilities(req);
       conn = await pool.getConnection();
       await conn.beginTransaction();
       await conn.query("INSERT IGNORE INTO settings (setting_key,setting_value) VALUES ('header_links',?)", [
@@ -3616,18 +3621,21 @@ app.put(
       const [rows] = await conn.query(
         "SELECT setting_value FROM settings WHERE setting_key='header_links' FOR UPDATE",
       );
-      const links = normalizeHeaderLinks(json(rows[0].setting_value), await activeHeaderLanguages()),
+      const links = normalizeHeaderLinks(json(rows[0].setting_value), languages, { internalNotes: true }),
         index = links.findIndex((item) => item.id === id);
       if (index < 0) {
         await conn.rollback();
         return res.status(404).json({ error: 'Enlace no encontrado.' });
       }
+      const previous = links[index].content || {};
+      const link = normalizeHeaderLink(req.body, languages, { internalNotes: caps.internalNotes, previousContent: previous });
+      editorContent.assertFrameChanges(previous, link.content || {}, caps.iframe);
       links[index] = { id, ...link };
       await conn.query("UPDATE settings SET setting_value=? WHERE setting_key='header_links'", [
         JSON.stringify(links),
       ]);
       await conn.commit();
-      res.json({ ok: true, links: normalizeHeaderLinks(links, await activeHeaderLanguages()) });
+      res.json({ ok: true, links: normalizeHeaderLinks(links, languages, { internalNotes: caps.internalNotes }) });
     } catch (error) {
       if (conn) await conn.rollback();
       if (error.status) return res.status(error.status).json({ error: error.message });
@@ -3655,7 +3663,7 @@ app.delete(
       const [rows] = await conn.query(
         "SELECT setting_value FROM settings WHERE setting_key='header_links' FOR UPDATE",
       );
-      const links = normalizeHeaderLinks(json(rows[0].setting_value), await activeHeaderLanguages()),
+      const links = normalizeHeaderLinks(json(rows[0].setting_value), await activeHeaderLanguages(), { internalNotes: true }),
         remaining = links.filter((item) => item.id !== id);
       if (remaining.length === links.length) {
         await conn.rollback();
@@ -3665,7 +3673,7 @@ app.delete(
         JSON.stringify(remaining),
       ]);
       await conn.commit();
-      res.json({ ok: true, links: remaining });
+      res.json({ ok: true, links: normalizeHeaderLinks(remaining, await activeHeaderLanguages()) });
     } catch (error) {
       if (conn) await conn.rollback();
       if (error.status) return res.status(error.status).json({ error: error.message });
@@ -4474,6 +4482,16 @@ app.patch('/api/admin/spaces/:slug/logo', auth, requirePermission('spaces.edit')
     next(error);
   }
 });
+app.get('/api/admin/settings/wip', auth, requirePermission('settings.identity'), async (req, res, next) => {
+  try {
+    const [row] = await query("SELECT setting_value FROM settings WHERE setting_key='site'");
+    const caps = await editorCapabilities(req);
+    const wipContent = editorContent.contentMap(row ? json(row.setting_value)?.wipContent : {}, { internalNotes: caps.internalNotes });
+    res.set('Cache-Control', 'private, no-store').json({ languages: await languageKeys(), wipContent });
+  } catch (error) {
+    next(error);
+  }
+});
 app.put('/api/admin/settings', auth, async (req, res, next) => {
   try {
     const [siteRow] = await query("SELECT setting_value FROM settings WHERE setting_key='site'");
@@ -4539,8 +4557,11 @@ app.put('/api/admin/settings', auth, async (req, res, next) => {
     if (req.body.wipContent !== undefined) {
       if (!(await canUser(req.session.user.id, 'settings.identity'))) return res.status(403).json({ error: 'You cannot change maintenance content.' });
       const value = req.body.wipContent, languages = await languageKeys();
-      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.entries(value).some(([key, content]) => !languages.includes(key) || typeof content !== 'string' || content.length > 100000)) return res.status(400).json({ error: 'Invalid maintenance content.' });
-      options.wipContent = Object.fromEntries(Object.entries(value).map(([key, content]) => [key, clean(content)]));
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.entries(value).some(([key, content]) => !languages.includes(key) || typeof content !== 'string')) return res.status(400).json({ error: 'Invalid maintenance content.' });
+      const caps = await editorCapabilities(req);
+      const previous = oldSite.wipContent || {};
+      editorContent.assertFrameChanges(previous, value, caps.iframe);
+      options.wipContent = editorContent.prepareContent(previous, value, caps.internalNotes);
     }
     const normalizedSupportUrl = normalizeSupportUrl(supportUrl === undefined ? String(oldSite.supportUrl || '') : supportUrl);
     const normalizedPageTitle = name.trim(),
@@ -4679,7 +4700,7 @@ app.post('/api/admin/pages/import-markdown', auth, requirePermission('pages.crea
     next(error);
   }
 });
-app.post('/api/admin/pages/preview', auth, requireAnyPermission(['pages.create_edit','settings.identity']), async (req, res, next) => {
+app.post('/api/admin/pages/preview', auth, requireAnyPermission(editorPermissions), async (req, res, next) => {
   if (typeof req.body?.html !== 'string') return res.status(400).json({ error: 'Invalid page preview.' });
   if (Buffer.byteLength(req.body.html, 'utf8') > 2 * 1024 * 1024) return res.status(413).json({ error: 'The page preview is too large.' });
   try { res.set('Cache-Control', 'private, no-store').json({ html: editorContent.cleanContent(req.body.html, { internalNotes: req.body.showInternalNotes === true && (await editorCapabilities(req)).internalNotes }) }); }
@@ -5204,6 +5225,7 @@ app.post(
     'spaces.create',
     'spaces.edit',
     'pages.create_edit',
+    'header_links.create_edit',
     'categories.create_edit',
   ]),
   uploadImageMiddleware,

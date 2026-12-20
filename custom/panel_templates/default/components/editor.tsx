@@ -17,7 +17,7 @@ import { bindClassicBlockDrag } from "./classic-editor-drag";
 import { isContentField } from "./classic-editor-fields";
 import { blockSpecs, classicMenus, registerClassicMenus } from "./classic-editor-menu";
 import { isRichText, readEditorDocument } from "./editor-document";
-import { loadEditor } from "./tiny-content";
+import { loadEditor } from "./tiny-runtime";
 import { OpenApiImport } from "./openapi-import";
 import { Button, ConfirmDialog, Notice, download } from "./ui";
 

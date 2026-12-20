@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 import express from 'express';
 import path from 'node:path';
 import { sanitizePagePreview } from './helpers/page-policy.js';
-import { editablePage, waitForClassicEditor } from './helpers/classic-editor';
+import { chooseComponent, editablePage, waitForClassicEditor } from './helpers/classic-editor';
 import { openPagePreview } from './helpers/editor-tools';
 let server, origin;
 const avatar = '/media/abcdefghijklmnop.webp';
@@ -29,6 +29,7 @@ test.beforeEach(async({page})=>{
     const request=route.request(),url=new URL(request.url()),endpoint=url.pathname; let data;
     if(endpoint==='/api/admin/editor/capabilities') return route.continue();
     if(endpoint==='/api/auth/me') data={user:{id:1,username:'Admin',role:'administrator',isPrimaryAdmin:true,avatar},csrfToken:'test'};
+    else if(endpoint==='/api/admin/settings/wip')data={languages:['en','es'],wipContent:{en:'<h1>Under maintenance</h1>'}};
     else if(endpoint==='/api/admin/pages/preview')data={html:sanitizePagePreview(request.postDataJSON().html)};
     else if(endpoint==='/api/config')data={site:{name:'Teralth Wiki',supportUrl:'https://support.example.test/',wipContent:{en:'<h1>Under maintenance</h1>'}},spaces:[{slug:'main',name:'Documentation'}],languages:['en','es'],captcha:{enabled:false},headerLinks:[{url:'https://example.test',titles:{en:'Website'},external:true}]};
     else if(endpoint==='/api/pages'||endpoint==='/api/admin/pages')data={pages:endpoint==='/api/pages'?pages.filter(p=>p.publication_status!=='draft'):pages,categories:[],homePageSlug:'home',page:pages[0],reactions:[]};
@@ -130,7 +131,7 @@ test('Overview groups metrics and the workspace selector appears only in page an
   await expect(space).toHaveValue('main');
   await expect(space.getByRole('option', { name: 'Documentation', exact: true })).toHaveCount(1);
 });
-test('maintenance content supports separate languages in WIP settings',async({page})=>{
+test('maintenance content supports the full editor and separate languages in WIP settings',async({page})=>{
   await page.goto(origin+'/admin/wip');
   const editor = editablePage(page);
   const language = page.getByRole('combobox', { name: 'Language', exact: true });
@@ -142,6 +143,10 @@ test('maintenance content supports separate languages in WIP settings',async({pa
   await editor.press('Shift+End');
   await bold.click();
   await expect(editor.locator('strong')).toHaveText('Maintenance in English');
+  await editor.press('End');
+  await chooseComponent(page, 'Callouts and helpers', 'Hint');
+  const note = editor.locator('[data-editor-block="Aviso"]');
+  await note.getByRole('textbox', {name:'Content',exact:true}).fill('Scheduled for tonight');
   await language.selectOption('es');
   await editor.fill('Mantenimiento en español');
   const saved = page.waitForRequest(request => request.url().endsWith('/api/admin/settings') && request.method() === 'PUT');
@@ -149,9 +154,11 @@ test('maintenance content supports separate languages in WIP settings',async({pa
   await page.getByRole('alertdialog').getByRole('button', { name: 'Publish', exact: true }).click();
   const body = (await saved).postDataJSON();
   expect(body.wipContent.en).toContain('<strong>Maintenance in English</strong>');
+  expect(body.wipContent.en).toContain('data-tx-block');
+  expect(body.wipContent.en).toContain('Scheduled for tonight');
   expect(await page.evaluate(html => new DOMParser().parseFromString(html, 'text/html').body.textContent, body.wipContent.es)).toContain('Mantenimiento en español');
 });
-test('a custom navigation page exposes TinyMCE formatting and saves rich text', async ({ page }) => {
+test('a custom navigation page exposes the full editor and saves components', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await page.addInitScript(() => localStorage.setItem('txwiki.theme', 'dark'));
   await page.route('**/api/admin/header-links', route => route.fulfill({
@@ -173,9 +180,20 @@ test('a custom navigation page exposes TinyMCE formatting and saves rich text', 
   await editor.press('Shift+End');
   await bold.click();
   await expect(editor.locator('strong')).toHaveText('All services online');
+  await editor.press('End');
+  await chooseComponent(page, 'Callouts and helpers', 'Hint');
+  const note = editor.locator('[data-editor-block="Aviso"]');
+  await note.getByRole('textbox',{name:'Content',exact:true}).fill('Next update on Friday');
+  const preview = await openPagePreview(page);
+  await expect(preview.getByText('Next update on Friday')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
   const saved = page.waitForRequest(request => request.url().endsWith('/api/admin/header-links') && request.method() === 'POST');
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-  expect((await saved).postDataJSON().content.en).toContain('<strong>All services online</strong>');
+  const content = (await saved).postDataJSON().content.en;
+  expect(content).toContain('<strong>All services online</strong>');
+  expect(content).toContain('data-tx-block');
+  expect(content).toContain('Next update on Friday');
   await expect(page.getByText('Changes saved', { exact: true })).toBeVisible();
 });
 test('WIP articles display maintenance content and hide article reactions',async({page})=>{

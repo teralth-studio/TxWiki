@@ -1,0 +1,1 @@
+import{t as e}from"./live-page-Lhli2jHd.js";var t=e;export{t as component};

@@ -1,5 +1,7 @@
 import { wikiConfigQuery } from "@/data/live-wiki";
-import { TinyContent } from "./tiny-content";
+import { readEditorDocument } from "./editor-document";
+import { useEditorDocumentRenderer } from "./editor-document-renderer";
+import type { EditorBlock } from "@/data/admin/blocks";
 import { api } from "@wiki-client/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {useEffect,useState} from 'react';
@@ -88,42 +90,52 @@ export function UserForm(){
 }
 export function WipForm() {
   const { t, lang } = useAdmin();
-  const {data, isPending, error} = useQuery(wikiConfigQuery);
+  const {data, isPending, error} = useQuery({
+    queryKey: ["admin-wip"],
+    queryFn: ({signal}) => api<{languages:string[];wipContent:Record<string,string>}>("/api/admin/settings/wip",{signal}),
+    retry: false,
+  });
   if(error)return <Notice error>{error.message}</Notice>;
-  if(isPending)return <div className="tx-skel h-52" role="status"/>;
-  return <WipEditor languages={data?.languages || [lang]} language={lang} initial={data?.site?.wipContent || {}} />;
+  if(isPending)return <div className="tx-skel h-52" role="status" aria-label={t("Cargando")}/>;
+  return <WipEditor languages={data.languages} language={lang} initial={data.wipContent} />;
 }
 
 function WipEditor({languages,language,initial}:{languages:string[];language:string;initial:Record<string,string>}) {
   const {t}=useAdmin();
   const cache=useQueryClient();
   const [locale,setLocale]=useState(languages.includes(language)?language:languages[0]||"en");
-  const [draft,setDraft]=useState(initial);
+  const renderDocument=useEditorDocumentRenderer();
+  const [draft,setDraft]=useState(() => Object.fromEntries(Object.entries(initial).map(([code,html]) => [code,readEditorDocument(html)])));
+  const [editorPending,setEditorPending]=useState(false);
   const [dirty,setDirty]=useState(false);
   const [confirm,setConfirm]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   async function save(){
-    if(busy)return;
+    if(busy||editorPending)return;
     setConfirm(false);setBusy(true);setError("");
     try {
-      await api("/api/admin/settings",{method:"PUT",body:{wipContent:draft}});
+      const wipContent=Object.fromEntries(Object.entries(draft).map(([code,blocks])=>[code,renderDocument(blocks)]));
+      await api("/api/admin/settings",{method:"PUT",body:{wipContent}});
       setDirty(false);
-      await cache.invalidateQueries({queryKey:wikiConfigQuery.queryKey});
+      await Promise.all([cache.invalidateQueries({queryKey:["admin-wip"]}),cache.invalidateQueries({queryKey:wikiConfigQuery.queryKey}),cache.invalidateQueries({queryKey:["wiki-page"]})]);
       toast.success(t("Cambios guardados"));
     }catch(reason){setError(reason instanceof Error?reason.message:String(reason));}
     finally{setBusy(false);}
   }
   return <><Heading title="Página de mantenimiento" subtitle="El aviso sustituye temporalmente el contenido de los artículos marcados WIP."/>
     <Section title="Ajustes del aviso"><div className="admin-filter">
-      <label className="admin-field"><span>{t("Idioma")}</span><select className="admin-input" value={locale} onChange={event=>setLocale(event.target.value)}>
+      <label className="admin-field"><span>{t("Idioma")}</span><select className="admin-input" value={locale} disabled={busy||editorPending} onChange={event=>setLocale(event.target.value)}>
         {languages.map(code=><option value={code} key={code}>{new Intl.DisplayNames([code],{type:"language"}).of(code)||code}</option>)}
       </select></label>
     </div></Section>
-    <TinyContent key={locale} value={draft[locale]||""} onChange={html=>{setDraft(previous=>({...previous,[locale]:html}));setDirty(true);}}/>
+    <div className="pb-7" inert={busy}>
+      <BlockEditor key={locale} initial={draft[locale]??[]} renderDocument={renderDocument} onPendingChange={setEditorPending}
+        onBlocksChange={(blocks:EditorBlock[])=>{setDraft(previous=>({...previous,[locale]:blocks}));setDirty(true);}}/>
+    </div>
     {error&&<Notice error>{error}</Notice>}
     <div className="admin-actions border-t pt-6"><span className="flex-1"/>
-      <Button disabled={!dirty||busy} onClick={()=>setConfirm(true)}><Send/>{t("Publicar")}</Button></div>
+      <Button disabled={!dirty||busy||editorPending} onClick={()=>setConfirm(true)}><Send/>{t("Publicar")}</Button></div>
     <LeaveGuard dirty={dirty}/>
     <ConfirmDialog open={confirm} title="¿Publicar el aviso?" description="El aviso sustituirá el contenido de los artículos marcados WIP."
       confirm="Publicar" onConfirm={()=>void save()} onCancel={()=>setConfirm(false)}/>

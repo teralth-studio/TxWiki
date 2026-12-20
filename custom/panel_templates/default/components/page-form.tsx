@@ -1,21 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Plus, Save, Send, X } from "lucide-react";
 import { toast } from "sonner";
-import { renderToStaticMarkup } from "react-dom/server.browser";
 import { api } from "@wiki-client/api";
 import { useAdmin } from "@/lib/admin/prefs";
 import { localize } from "@/data/live-wiki";
 import { type EditorBlock } from "@/data/admin/blocks";
-import { EditorialTranslations, useT } from "@/lib/prefs";
 import { enabledLanguages, type Language } from "@/lib/i18n";
 import { draftKey, readDraft, removeDraft, writeDraft } from "@/lib/page-drafts";
 import { hasAdminPermission, sessionQuery } from "@/lib/session";
-import { Prose } from "@/components/blocks/basic";
-import { EditorBlockView } from "@/components/blocks/editor-blocks";
-import { encodeEditorBlock } from "@/components/blocks/article-content";
-import { isRichText, readEditorDocument } from "./editor-document";
+import { readEditorDocument } from "./editor-document";
+import { useEditorDocumentRenderer } from "./editor-document-renderer";
 import { BlockEditor } from "./editor";
 import { Heading } from "./shell";
 import { adminConfigQuery, SelectField } from "./live-settings";
@@ -62,7 +58,7 @@ export function PageForm({ existing }: { existing: boolean }) {
 function Fields({ owner, route, space, lang, languages, page, categories }: { owner: string; route: string; space: string; lang: string; languages: Language[]; page?: Details | undefined; categories: Category[] }) {
   const { t } = useAdmin();
   const cache = useQueryClient();
-  const translate = useT();
+  const renderDocument = useEditorDocumentRenderer();
   const translated = Object.keys(page?.titles || {}).filter(code => page?.titles[code]?.trim());
   const available = enabledLanguages([...new Set([...languages.map(item => item.code), ...translated])], languages);
   const [language, setLanguage] = useState(() => {
@@ -111,17 +107,6 @@ function Fields({ owner, route, space, lang, languages, page, categories }: { ow
     window.addEventListener("pagehide", flush);
     return () => { window.removeEventListener("pagehide", flush); flush(); };
   }, []);
-
-  function renderDocument(document: EditorBlock[]) {
-    function renderBlock(block: EditorBlock): string {
-      return encodeEditorBlock(block, renderToStaticMarkup(
-        <QueryClientProvider client={cache}><EditorialTranslations value={translate}>
-          <Prose><EditorBlockView blockId={block.id} name={block.name} values={block.values}/></Prose>
-        </EditorialTranslations></QueryClientProvider>
-      ), renderBlock);
-    }
-    return document.map(block => isRichText(block) ? block.values["HTML"] || "" : renderBlock(block)).join("");
-  }
 
   function editContent(document: EditorBlock[]) {
     setAllBlocks(previous => ({ ...previous, [language]: document }));

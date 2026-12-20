@@ -8,6 +8,7 @@ const { importRichMarkdown, exportMarkdown } = require('./editor-markdown');
 const { renderPlantUml } = require('./editor-diagrams');
 const { allowedWebsiteOrigins, importWebsite, importArchive } = require('./editor-imports');
 const { parseOpenApi } = require('./editor-openapi');
+const editorPermissions = ['pages.create_edit', 'settings.identity', 'header_links.create_edit'];
 const parse = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
 function registerEditorRoutes(
   app,
@@ -16,7 +17,7 @@ function registerEditorRoutes(
   const author = [
     auth,
     requireAnyPermission
-      ? requireAnyPermission(['pages.create_edit', 'settings.identity'])
+      ? requireAnyPermission(editorPermissions)
       : requirePermission('pages.create_edit'),
   ];
   const conversionLimit = rateLimit({
@@ -46,7 +47,7 @@ function registerEditorRoutes(
       next(error);
     }
   });
-  app.post('/api/admin/editor/import/openapi', auth, requirePermission('pages.create_edit'), conversionLimit, (req, res, next) => {
+  app.post('/api/admin/editor/import/openapi', ...author, conversionLimit, (req, res, next) => {
     try {
       res.set('Cache-Control', 'private, no-store').json({ endpoints: parseOpenApi(req.body?.source) });
     } catch (error) {
@@ -61,10 +62,7 @@ function registerEditorRoutes(
       next(error);
     }
   });
-  const editorConfiguration = requireAnyPermission
-    ? [auth, requireAnyPermission(['pages.create_edit', 'settings.identity', 'header_links.create_edit'])]
-    : author;
-  app.get('/api/admin/editor/capabilities', ...editorConfiguration, async (req, res, next) => {
+  app.get('/api/admin/editor/capabilities', ...author, async (req, res, next) => {
     try {
       res.set('Cache-Control', 'private, no-store').json({
         capabilities: await editorCapabilities(req),
@@ -101,7 +99,7 @@ function registerEditorRoutes(
     },
     archive: req => importArchive(req.body?.archive),
   })) {
-    app.post('/api/admin/editor/import/' + name, auth, requirePermission('pages.create_edit'), conversionLimit,
+    app.post('/api/admin/editor/import/' + name, ...author, conversionLimit,
       async (req, res, next) => {
         try {
           if (!(await editorCapabilities(req)).sourceCode)
@@ -211,4 +209,4 @@ function registerEditorRoutes(
     },
   );
 }
-module.exports = { registerEditorRoutes };
+module.exports = { registerEditorRoutes, editorPermissions };

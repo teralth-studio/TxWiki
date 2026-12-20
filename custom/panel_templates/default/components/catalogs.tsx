@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, Trash2, Download } from "lucide-react";
+import { Plus, Pencil, Trash2, Download, Save } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@wiki-client/api";
 import { useAdmin } from "@/lib/admin/prefs";
@@ -8,7 +8,10 @@ import { viewTitle } from "@/data/admin/navigation";
 import { Heading } from "./shell";
 import { Badge, Button, ConfirmDialog, Field, LeaveGuard, Notice, SaveButton, Section, Toggle } from "./ui";
 import { adminConfigQuery } from "./live-settings";
-import { TinyContent } from "./tiny-content";
+import { BlockEditor } from "./editor";
+import { readEditorDocument } from "./editor-document";
+import { useEditorDocumentRenderer } from "./editor-document-renderer";
+import type { EditorBlock } from "@/data/admin/blocks";
 
 type Role = {roleKey?:string; name:string; color:string; permissions:string[]; isSystem?:boolean};
 type Language = {code:string; name:string; enabled:boolean; fallback?:boolean; previousCode?:string};
@@ -110,26 +113,43 @@ function Languages({entries}:{entries:Language[]}) {
 function Navigation({entries,locales}:{entries:HeaderLink[];locales:string[]}) {
   const {t,lang}=useAdmin();
   const {busy,error,write}=useWrite();
+  const formId=useId();
+  const renderDocument=useEditorDocumentRenderer();
   const [draft,setDraft]=useState<HeaderLink|null>(null);
+  const [documents,setDocuments]=useState<Record<string,EditorBlock[]>>({});
+  const [editorPending,setEditorPending]=useState(false);
+  function edit(link:HeaderLink) {
+    setDocuments(Object.fromEntries(Object.entries(link.content||{}).map(([code,html])=>[code,readEditorDocument(html)])));
+    setDraft(link);
+  }
   const [remove,setRemove]=useState<HeaderLink|null>(null);
   const [locale,setLocale]=useState(locales.includes(lang)?lang:locales[0]||"en");
   const endpoint="/api/admin/header-links";
   const path=(id:string|undefined)=>id?endpoint+"/"+encodeURIComponent(id):endpoint;
   return <Section title="Navegación">
     {error&&<Notice error>{error}</Notice>}
-    {draft?<form className="space-y-4" onSubmit={event=>{
+    {draft?<div className="space-y-4"><form id={formId} onSubmit={event=>{
       event.preventDefault();
-      void write(()=>api(path(draft.id),{method:draft.id?"PUT":"POST",body:{...draft,content:draft.content||{}}}),()=>setDraft(null));
-    }}><fieldset disabled={busy} className="space-y-4">
+      if(editorPending)return;
+      const content=draft.type==="page" ? Object.fromEntries(Object.entries(documents).map(([code,blocks])=>[code,renderDocument(blocks)])) : {};
+      void write(()=>api(path(draft.id),{method:draft.id?"PUT":"POST",body:{...draft,content}}),()=>setDraft(null));
+    }}><fieldset disabled={busy||editorPending} className="space-y-4">
     <Field label="Idioma" value={locale} options={locales} onChange={setLocale}/>
     <Field label="Título" value={draft.titles[locale]||""} onChange={title=>setDraft({...draft,titles:{...draft.titles,[locale]:title}})}/>
     <Field label="Tipo" value={draft.type==="page"?"Página":draft.external?"Enlace externo":"Enlace interno"} options={["Página","Enlace externo","Enlace interno"]} onChange={type=>setDraft({...draft,type:type==="Página"?"page":"link",external:type==="Enlace externo"})}/>
-    {draft.type==="page"?<TinyContent key={locale} value={draft.content?.[locale]||""} onChange={html=>setDraft(previous=>previous?{...previous,content:{...previous.content,[locale]:html}}:null)}/>:<Field label="Destino" value={draft.url} onChange={url=>setDraft({...draft,url})} required/>}
+    {draft.type!=="page"&&<Field label="Destino" value={draft.url} onChange={url=>setDraft({...draft,url})} required/>}
     <Field label="Icono" value={draft.icon||""} onChange={icon=>setDraft({...draft,icon})}/>
-    <div className="admin-actions"><SaveButton disabled={busy}/><Button variant="outline" onClick={()=>setDraft(null)}>{t("Cancelar")}</Button></div></fieldset>
-    </form>:<><div className="admin-actions"><Button disabled={entries.length>=5} onClick={()=>setDraft({titles:{},url:"",external:false})}><Plus/>{t("Añadir enlace")}</Button></div>
+    </fieldset></form>
+    {draft.type==="page"&&<div inert={busy}>
+      <BlockEditor key={locale} initial={documents[locale]??[]} renderDocument={renderDocument} onPendingChange={setEditorPending}
+        onBlocksChange={blocks=>setDocuments(previous=>({...previous,[locale]:blocks}))}/>
+    </div>}
+    <div className="admin-actions">
+      <Button type="submit" form={formId} disabled={busy||editorPending}><Save/>{t("Guardar cambios")}</Button>
+      <Button variant="outline" disabled={busy||editorPending} onClick={()=>setDraft(null)}>{t("Cancelar")}</Button>
+    </div></div>:<><div className="admin-actions"><Button disabled={entries.length>=5} onClick={()=>edit({titles:{},url:"",external:false})}><Plus/>{t("Añadir enlace")}</Button></div>
     {entries.map(row=><div className="flex justify-between gap-4 border-b py-3" key={row.id}><div>{row.titles[lang]||Object.values(row.titles)[0]}<p className="admin-muted">{row.url}</p></div><div className="flex gap-1">
-    <Button variant="ghost" size="icon" aria-label={t("Editar")} onClick={()=>setDraft(row)}><Pencil/></Button>
+    <Button variant="ghost" size="icon" aria-label={t("Editar")} onClick={()=>edit(row)}><Pencil/></Button>
     <Button variant="ghost" size="icon" aria-label={t("Eliminar")} onClick={()=>setRemove(row)}><Trash2/></Button></div></div>)}</>}
     <LeaveGuard dirty={Boolean(draft)}/>
     <ConfirmDialog open={Boolean(remove)} title="Confirmar eliminación" description={remove?.url||""} destructive onCancel={()=>setRemove(null)} onConfirm={()=>{if(remove?.id)void write(()=>api(path(remove.id),{method:"DELETE"}));}}/>

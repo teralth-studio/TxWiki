@@ -1,0 +1,1 @@
+import{n as e}from"./screens-DUFcM1Di.js";var t=e;export{t as component};

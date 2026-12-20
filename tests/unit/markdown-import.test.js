@@ -36,7 +36,7 @@ test('Markdown import rejects empty, binary, oversized and excessively expanded 
 test('Markdown conversion endpoint requires authentication and page editing permission, with no page writes', async () => {
   const app = express(); app.use(express.json({ limit: '2mb' }));
   const start = source.indexOf("app.post('/api/admin/pages/import-markdown'");
-  const end = source.indexOf("\napp.put('/api/admin/pages/:slug'", start);
+  const end = source.indexOf("\napp.post('/api/admin/pages/preview'", start);
   assert.ok(start >= 0 && end > start);
   vm.runInNewContext(source.slice(start, end), { app, importMarkdown, MarkdownImportError, clean,
     requireAnyPermission:()=> (req,res,next)=>req.get('x-test-role')==='editor'?next():res.sendStatus(403),

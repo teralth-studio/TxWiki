@@ -220,6 +220,18 @@ test('editor endpoints enforce current roles, production CSRF, note privacy, spa
     assert.equal(await download.text(), 'Attached text');
     assert.equal(download.headers.get('content-type'), 'application/octet-stream');
     assert.match(download.headers.get('content-disposition'), /^attachment/);
+    const sharedFile = await (await upload('shared.txt', 'Shared attachment')).json();
+    const link = '<a href="' + sharedFile.url + '">Download</a>';
+    const concealed = '<div data-internal="true">' + link + '</div>';
+    const writeSetting = (key, value) => query('INSERT INTO settings(setting_key,setting_value) VALUES(?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value', [key, JSON.stringify(value)]);
+    await writeSetting('header_links', [{ type: 'page', content: { en: concealed } }]);
+    await writeSetting('site', { wipContent: { en: concealed } });
+    assert.equal((await request(sharedFile.url, 0)).status, 404);
+    await writeSetting('header_links', [{ type: 'page', content: { en: link } }]);
+    assert.equal(await (await request(sharedFile.url, 0)).text(), 'Shared attachment');
+    await writeSetting('header_links', []);
+    await writeSetting('site', { wipContent: { en: link } });
+    assert.equal(await (await request(sharedFile.url, 0)).text(), 'Shared attachment');
     await query("UPDATE users SET role='writer' WHERE id=1");
     assert.equal((await request('/api/admin/editor/source', 1, { html: '<p>x</p>' })).status, 403);
   } finally {

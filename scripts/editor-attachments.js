@@ -38,7 +38,7 @@ function referencesAttachment(content, id) {
   }
   return found;
 }
-function registerAttachmentRoutes(app, { auth, requirePermission, query, activeSpace, canUser }) {
+function registerAttachmentRoutes(app, { auth, requirePermission, canEditContent = requirePermission('pages.create_edit'), query, activeSpace, canUser }) {
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: MAX_BYTES, files: 1, fields: 0 },
@@ -46,7 +46,7 @@ function registerAttachmentRoutes(app, { auth, requirePermission, query, activeS
   app.post(
     '/api/admin/editor/attachments',
     auth,
-    requirePermission('pages.create_edit'),
+    canEditContent,
     rateLimit({ windowMs: 60000, limit: 10, standardHeaders: true, legacyHeaders: false }),
     (req, res, next) =>
       upload(req, res, (error) => {
@@ -90,13 +90,26 @@ function registerAttachmentRoutes(app, { auth, requirePermission, query, activeS
       if (!/^[a-f0-9]{32}$/.test(id)) return res.sendStatus(404);
       const [file] = await query('SELECT * FROM page_attachments WHERE id=? LIMIT 1', [id]);
       if (!file) return res.sendStatus(404);
-      let allowed = Boolean(req.session?.user && (await canUser(req.session.user.id, 'pages.create_edit')));
+      const userId = req.session?.user?.id;
+      let allowed = Boolean(userId && (await canUser(userId, 'pages.create_edit')));
+      if (!allowed && userId && String(userId) === String(file.created_by))
+        allowed = await canUser(userId, 'settings.identity') || await canUser(userId, 'header_links.create_edit');
       if (!allowed) {
         const pages = await query(
           "SELECT content FROM pages WHERE space_slug=? AND publication_status='published' AND page_type='content' AND is_wip=0 AND content LIKE ? LIMIT 100",
           [file.space_slug, '%' + id + '%'],
         );
         allowed = pages.some((page) => referencesAttachment(page.content, id));
+      }
+      if (!allowed) {
+        const settings = await query("SELECT setting_key,setting_value FROM settings WHERE setting_key IN ('site','header_links') AND setting_value LIKE ?", ['%' + id + '%']);
+        const read = (key) => {
+          const value = settings.find(row => row.setting_key === key)?.setting_value;
+          return typeof value === 'string' ? JSON.parse(value) : value;
+        };
+        const links = read('header_links');
+        allowed = referencesAttachment(read('site')?.wipContent, id) || (Array.isArray(links) &&
+          links.some(link => link?.type === 'page' && referencesAttachment(link.content, id)));
       }
       if (!allowed) return res.sendStatus(404);
       const bytes = Buffer.from(file.content, 'base64');

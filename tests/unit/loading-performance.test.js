@@ -74,7 +74,11 @@ test('configuration loads independent settings, spaces, and theme reads concurre
   const defer = (name, value) => { calls.push(name); return new Promise(resolve => pending.push(() => resolve(value))); };
   const context = {
     app: { get: (_path, callback) => { handler = callback; } },
-    query: sql => sql.includes('FROM spaces') ? defer('spaces', []) : defer('settings', []),
+    query: sql => sql.includes('FROM spaces') ? defer('spaces', []) : defer('settings', [{
+      setting_key: 'site',
+      setting_value: JSON.stringify({ wipContent: { en: '<p>Public notice</p><aside data-internal="true">Private note</aside>' } }),
+    }]),
+    safePageContent: require('../../scripts/editor-content').contentMap,
     resolveThemeState: () => defer('theme', { saved: { active: 'default' }, definition: {}, values: {} }),
     json: JSON.parse, backupTimeZone: 'UTC', defaultLanguageCatalog: [], process: { env: {} },
     HEADER_LINK_LIMIT: 5, publicThemeView: () => ({}), publicCaptchaConfig: () => ({}), normalizeHeaderLinks: () => [],
@@ -88,4 +92,5 @@ test('configuration loads independent settings, spaces, and theme reads concurre
   await completion;
   assert.equal(body.site.timeZone, 'UTC');
   assert.equal(body.site.name, 'Teralth Wiki');
+  assert.equal(body.site.wipContent.en, '<p>Public notice</p>');
 });

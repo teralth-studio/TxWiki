@@ -32,15 +32,15 @@ async function ensurePublicationSchema(pool) {
 }
 async function publicPage(page, query, safePageContent) {
   if (!page || page.publication_status === 'draft') return null;
-  let content = page.content;
+  let content;
   if (Number(page.is_wip)) {
     const [row] = await query("SELECT setting_value FROM settings WHERE setting_key='site'");
-    const configured = (row ? parse(row.setting_value) : {})?.wipContent;
-    content = configured && Object.values(configured).some(value => typeof value === 'string' && value.trim())
-      ? Object.fromEntries(Object.entries(configured).filter(([, value]) => typeof value === 'string' && value.trim()))
-      : { en: '<h1>Page under maintenance</h1><p>This page is being updated. Please check back later.</p>' };
-  }
-  return { ...page, tags: normalizeTags(parse(page.tags) || []), titles: parse(page.titles), content: safePageContent(content), updated_by_avatar: page.updated_by_avatar || '' };
+    const configured = safePageContent((row ? parse(row.setting_value) : {})?.wipContent);
+    content = Object.fromEntries(Object.entries(configured).filter(([, value]) => value.trim()));
+    if (!Object.keys(content).length)
+      content = { en: '<h1>Page under maintenance</h1><p>This page is being updated. Please check back later.</p>' };
+  } else content = safePageContent(page.content);
+  return { ...page, tags: normalizeTags(parse(page.tags) || []), titles: parse(page.titles), content, updated_by_avatar: page.updated_by_avatar || '' };
 }
 function registerPublicationRoutes(app, { recordSearch, query, auth, requirePermission, activeSpace, safePageContent, safeEditorContent = (req, value) => safePageContent(value) }) {
   app.get('/api/admin/pages', auth, requirePermission('admin.view'), async (req, res, next) => {
