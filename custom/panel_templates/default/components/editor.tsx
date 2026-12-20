@@ -15,12 +15,11 @@ import { BlockFields } from "./block-fields";
 import { classicDocument } from "./classic-editor-document";
 import { bindClassicBlockDrag } from "./classic-editor-drag";
 import { isContentField } from "./classic-editor-fields";
-import { blockSpecs, classicMenus, registerClassicMenus, tinySpanish } from "./classic-editor-menu";
+import { blockSpecs, classicMenus, registerClassicMenus } from "./classic-editor-menu";
 import { isRichText, readEditorDocument } from "./editor-document";
 import { loadEditor } from "./tiny-content";
 import { OpenApiImport } from "./openapi-import";
 import { Button, ConfirmDialog, Notice, download } from "./ui";
-import "tinymce/skins/ui/oxide/skin.min.css";
 
 const menuBar = "file edit view insert format tools table help";
 const archiveResourcePrefix = "/uploads/txwiki-import-resource/";
@@ -33,7 +32,7 @@ async function loadClassicRuntime() {
   const tiny = await loadEditor();
   await Promise.all([
     import("tinymce/plugins/advlist"), import("tinymce/plugins/charmap"), import("tinymce/plugins/fullscreen"),
-    import("tinymce/plugins/link"), import("tinymce/plugins/searchreplace"), import("tinymce/plugins/table"),
+    import("tinymce/plugins/searchreplace"),
     import("tinymce/plugins/wordcount"), import("tinymce/plugins/emoticons"),
     import("tinymce/plugins/emoticons/js/emojis.js"),
   ]);
@@ -480,7 +479,6 @@ export function BlockEditor({ initial = INITIAL_BLOCKS, renderDocument, onBlocks
     target.innerHTML = DOMPurify.sanitize(records.toEditor(latest.current));
     void loadClassicRuntime().then(async tiny => {
       if (cancelled) return;
-      tiny.addI18n("es", tinySpanish);
       const instances = await tiny.init({
         target, inline: true, skin: false, content_css: false, fixed_toolbar_container_target: fixedToolbar,
         toolbar_persist: true, toolbar_mode: "sliding", toolbar: "undo redo | tx_components | blocks | bold italic underline strikethrough | forecolor backcolor | lineheight align | bullist numlist outdent indent | link table",

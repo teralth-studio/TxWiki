@@ -120,7 +120,7 @@ function WipEditor({languages,language,initial}:{languages:string[];language:str
         {languages.map(code=><option value={code} key={code}>{new Intl.DisplayNames([code],{type:"language"}).of(code)||code}</option>)}
       </select></label>
     </div></Section>
-    <div className="pb-7 admin-editor"><TinyContent key={locale} value={draft[locale]||""} onChange={html=>{setDraft({...draft,[locale]:html});setDirty(true);}}/></div>
+    <TinyContent key={locale} value={draft[locale]||""} onChange={html=>{setDraft(previous=>({...previous,[locale]:html}));setDirty(true);}}/>
     {error&&<Notice error>{error}</Notice>}
     <div className="admin-actions border-t pt-6"><span className="flex-1"/>
       <Button disabled={!dirty||busy} onClick={()=>setConfirm(true)}><Send/>{t("Publicar")}</Button></div>

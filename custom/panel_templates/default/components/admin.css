@@ -127,7 +127,6 @@ select.admin-input{padding-right:32px}
 }
 
 
-.admin-rich-content { min-height: 1.6em; overflow-wrap: anywhere; }
 .admin-editor-preview-dialog { max-width: min(64rem, 100vw); }
 .admin-block-fields { display: grid; gap: 12px; min-width: 0; }
 .admin-block-fields .admin-field { margin-bottom: 0; min-width: 0; }

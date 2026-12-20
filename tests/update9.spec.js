@@ -135,15 +135,48 @@ test('maintenance content supports separate languages in WIP settings',async({pa
   const editor = editablePage(page);
   const language = page.getByRole('combobox', { name: 'Language', exact: true });
   await expect(language).toHaveValue('en');
+  const bold = page.locator('.admin-classic-toolbar').getByRole('button', { name: /^Bold/ });
+  await expect(bold).toBeVisible();
   await editor.fill('Maintenance in English');
+  await editor.press('Home');
+  await editor.press('Shift+End');
+  await bold.click();
+  await expect(editor.locator('strong')).toHaveText('Maintenance in English');
   await language.selectOption('es');
   await editor.fill('Mantenimiento en español');
   const saved = page.waitForRequest(request => request.url().endsWith('/api/admin/settings') && request.method() === 'PUT');
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Publish', exact: true }).click();
   const body = (await saved).postDataJSON();
-  expect(body.wipContent.en).toContain('Maintenance in English');
+  expect(body.wipContent.en).toContain('<strong>Maintenance in English</strong>');
   expect(await page.evaluate(html => new DOMParser().parseFromString(html, 'text/html').body.textContent, body.wipContent.es)).toContain('Mantenimiento en español');
+});
+test('a custom navigation page exposes TinyMCE formatting and saves rich text', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.addInitScript(() => localStorage.setItem('txwiki.theme', 'dark'));
+  await page.route('**/api/admin/header-links', route => route.fulfill({
+    json: route.request().method() === 'POST' ? { ok: true } : { links: [] },
+  }));
+  await page.goto(origin + '/admin/header-links');
+  await page.getByRole('button', { name: 'Add link', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Project status');
+  const type = page.getByRole('combobox', { name: 'Type', exact: true });
+  await type.selectOption({ label: 'Page' });
+  const editor = await waitForClassicEditor(page);
+  const bold = page.locator('.admin-classic-toolbar').getByRole('button', { name: /^Bold/ });
+  if (!(await bold.isVisible())) {
+    await page.getByRole('button', { name: 'Reveal or hide additional toolbar items' }).click();
+  }
+  await expect(bold).toBeVisible();
+  await editor.fill('All services online');
+  await editor.press('Home');
+  await editor.press('Shift+End');
+  await bold.click();
+  await expect(editor.locator('strong')).toHaveText('All services online');
+  const saved = page.waitForRequest(request => request.url().endsWith('/api/admin/header-links') && request.method() === 'POST');
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  expect((await saved).postDataJSON().content.en).toContain('<strong>All services online</strong>');
+  await expect(page.getByText('Changes saved', { exact: true })).toBeVisible();
 });
 test('WIP articles display maintenance content and hide article reactions',async({page})=>{
   await page.route('**/api/pages',route=>route.fulfill({json:{pages:[{id:1,slug:'home',titles:{en:'Home'}}],categories:[],homePageSlug:'home',page:{id:1,slug:'home',titles:{en:'Home'},content:{en:'<h1>Under maintenance</h1>'},is_wip:1,tags:[]},reactions:[]}}));

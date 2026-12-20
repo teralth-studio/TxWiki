@@ -27,17 +27,6 @@ export const classicMenus = {
   help: { title: "Help", items: "tx_help" },
 };
 
-export const tinySpanish = {
-  File: "Archivo", Edit: "Editar", View: "Ver", Insert: "Insertar", Format: "Formato",
-  Tools: "Herramientas", Table: "Tabla", Help: "Ayuda", Undo: "Deshacer", Redo: "Rehacer",
-  Bold: "Negrita", Italic: "Cursiva", Underline: "Subrayado", Strikethrough: "Tachado",
-  Blocks: "Bloques", Paragraph: "Párrafo", "More...": "Más opciones", "Line height": "Interlineado",
-  "Text color": "Color de texto", "Background color": "Color de resaltado", "Bullet list": "Lista con viñetas",
-  "Numbered list": "Lista numerada", Fullscreen: "Pantalla completa", "Find and replace": "Buscar y reemplazar",
-  "Align left": "Alinear a la izquierda", "Align center": "Centrar", "Align right": "Alinear a la derecha",
-  Emojis: "Emojis", "Special Character": "Carácter especial",
-};
-
 export function registerClassicMenus(editor: Editor, translate: (key: string) => string,
   allowed: (spec: BlockSpec) => boolean, open: (spec: BlockSpec) => void) {
   const registry = editor.ui.registry;

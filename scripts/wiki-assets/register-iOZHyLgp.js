@@ -1,1 +1,0 @@
-import{o as e}from"./screens-BH-i88ZL.js";var t=e;export{t as component};
