@@ -730,12 +730,12 @@ test('Add connection configures both built-in and custom OAuth2 providers', asyn
   }));
   let connections = [], customAllowed = true, submitted;
   await page.route('**/api/admin/connections', route => route.fulfill({ json: { providers, connections, customAllowed } }));
-  await page.route('**/api/admin/connections/custom-example', route => {
+  await page.route('**/api/admin/connections/custom-example-ident', route => {
     submitted = route.request().postDataJSON();
-    const { name, clientId, redirectUri, authorize, token, user, scope, subjectField, displayField, tokenAuth } = submitted;
-    providers.push({ provider: 'custom-example', name, redirectUri });
-    connections = [{ provider: 'custom-example', name, clientId, redirectUri,
-      customConfig: { name, authorize, token, user, scope, subjectField, displayField, tokenAuth } }];
+    const { name, clientId, redirectUri, authorize, token, user, scope, subjectField, displayField, tokenAuth, logo, icon } = submitted;
+    if(submitted.create)providers.push({ provider: 'custom-example-ident', name, redirectUri });
+    connections = [{ provider: 'custom-example-ident', name, clientId, redirectUri,
+      customConfig: { name, authorize, token, user, scope, subjectField, displayField, tokenAuth, logo, icon } }];
     return route.fulfill({ json: { ok: true } });
   });
   await page.goto(origin + '/admin/connections');
@@ -743,31 +743,60 @@ test('Add connection configures both built-in and custom OAuth2 providers', asyn
   await expect(page.getByRole('button', { name: 'Add OAuth2 provider' })).toHaveCount(0);
   await add.click();
   const dropdown = page.getByRole('combobox', { name: 'Provider', exact: true });
-  const slug = page.getByLabel('Slug *', { exact: true });
-  const callback = page.locator('code');
+  const slug = page.getByLabel('Slug', { exact: true });
+  const callback = page.locator('form code');
   await expect(dropdown.locator('option')).toHaveText(['Google', 'Discord', 'GitHub', 'Custom OAuth2']);
   await expect(slug).toBeHidden();
   await dropdown.selectOption('discord');
   await expect(callback).toHaveText(providers[1].redirectUri);
   await dropdown.selectOption('custom');
-  await slug.fill('example');
-  await page.getByLabel('Name', { exact: true }).fill('Example Identity');
+  await page.getByLabel('Name *', { exact: true }).fill('Éxample Identity');
+  await expect(slug).toHaveValue('example-ident');
+  await expect(slug).not.toBeEditable();
+  await expect(page.getByRole('heading', { name: 'Provider identity' })).toBeVisible();
+  const identity = page.getByRole('heading', { name: 'Provider identity' }).locator('..');
+  const oauth = page.getByRole('heading', { name: 'OAuth2 configuration' }).locator('..');
+  await expect(identity.getByLabel('Client ID *', { exact: true })).toBeVisible();
+  await expect(oauth.getByLabel('Authorization URL', { exact: true })).toBeVisible();
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({width,height:900});
+    const bounds = await oauth.boundingBox();
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+    expect(await oauth.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(Math.ceil(bounds.width));
+  }
+  const brandingType = page.getByRole('combobox', { name: 'Branding type', exact: true });
+  await expect(brandingType.locator('option')).toHaveText(['Logo', 'Icon']);
+  await expect(brandingType).toHaveValue('icon');
+  const icon = page.getByRole('combobox', { name: /^Icon/ });
+  await expect(icon).toBeVisible();
+  await icon.selectOption('shield');
   await page.getByLabel('Client ID *', { exact: true }).fill('test-client');
   await page.getByLabel('Client Secret *', { exact: true }).fill('test-credential');
   await page.getByLabel('Authorization URL', { exact: true }).fill('https://identity.example.test/authorize');
   await page.getByLabel('Token URL', { exact: true }).fill('https://identity.example.test/token');
   await page.getByLabel('Identity URL', { exact: true }).fill('https://identity.example.test/user');
-  const redirectUri = 'https://wiki.test/auth/oauth/custom-example/callback';
+  const redirectUri = 'https://wiki.test/auth/oauth/custom-example-ident/callback';
   await expect(callback).toHaveText(redirectUri);
   await page.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect.poll(() => submitted).toMatchObject({ name: 'Example Identity', clientId: 'test-client', redirectUri, create: true });
+  await expect.poll(() => submitted).toMatchObject({ name: 'Éxample Identity', clientId: 'test-client', redirectUri, icon: 'shield', create: true });
   await expect(dropdown).toHaveCount(0);
-  await page.getByRole('row', { name: /Example Identity/ }).getByRole('button', { name: 'Edit', exact: true }).click();
-  await expect(dropdown).toHaveValue('custom-example');
-  await expect(slug).toHaveValue('example');
+  await page.getByRole('row', { name: /Éxample Identity/ }).getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(dropdown).toHaveValue('custom-example-ident');
+  await expect(slug).toHaveValue('example-ident');
   await expect(slug).not.toBeEditable();
   await expect(page.getByLabel('Client Secret', { exact: true })).toHaveValue('');
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const logoUrl = '/media/providerlogo1234.png';
+  await page.route('**/api/admin/uploads', route=>route.fulfill({status:201,json:{url:logoUrl}}));
+  await page.getByLabel('Name *', { exact: true }).fill('Renamed Identity');
+  await expect(slug).toHaveValue('example-ident');
+  await expect(callback).toHaveText(redirectUri);
+  await page.getByLabel('Branding type').selectOption('logo');
+  await page.getByLabel('Logo', { exact: true }).setInputFiles({ name:'logo.png', mimeType:'image/png', buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=','base64') });
+  await expect(page.locator('form img')).toHaveAttribute('src',logoUrl);
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect.poll(() => submitted).toMatchObject({ name: 'Renamed Identity', redirectUri, logo: logoUrl, create: false });
+  expect(submitted).not.toHaveProperty('icon');
+  await expect(dropdown).toHaveCount(0);
 
   connections = providers;
   await page.reload();
@@ -809,11 +838,13 @@ test('admin connections render masked configuration and login lists configured p
     { provider: 'github', name: 'GitHub' },
     { provider: 'google', name: 'Google' },
     { provider: 'discord', name: 'Discord' },
+    { provider: 'custom-acme', name: 'Acme Identity', logo: '/media/providerlogo1234.png' },
   ] } }));
   await page.addInitScript(() => localStorage.setItem('wiki-theme', 'dark'));
   await page.goto(`${origin}/login`);
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   for (const name of ['GitHub', 'Google', 'Discord']) await expect(page.getByRole('button', { name: new RegExp(name) })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Acme Identity/ }).locator('img')).toHaveAttribute('src','/media/providerlogo1234.png');
   await page.getByRole('textbox', { name: 'Email or username' }).fill('reader@example.test');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByLabel('Password', { exact: true })).toBeVisible();

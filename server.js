@@ -5227,6 +5227,7 @@ app.post(
     'pages.create_edit',
     'header_links.create_edit',
     'categories.create_edit',
+    'connections.manage',
   ]),
   uploadImageMiddleware,
   async (req, res, next) => {
@@ -5235,11 +5236,16 @@ app.post(
       const purpose = String(req.body.purpose || 'wiki-posts');
       const purposePermissions = {
         logo: ['settings.identity'], 'logo-light': ['settings.identity'], 'logo-dark': ['settings.identity'], favicon: ['settings.identity'], seo_image: ['settings.seo'],
+        'oauth-logos': ['connections.manage'],
         categories: ['categories.create_edit'], 'docs-spaces': ['spaces.create', 'spaces.edit'],
         'wiki-posts': ['pages.create_edit', 'settings.identity', 'settings.seo', 'spaces.create', 'spaces.edit', 'categories.create_edit'],
       };
       if (!Object.hasOwn(purposePermissions, purpose)) return res.status(400).json({ error: 'Invalid image purpose.' });
       if (!await canUser(req.session.user.id, purposePermissions[purpose])) return res.sendStatus(403);
+      if (purpose === 'oauth-logos') {
+        const [account] = await query('SELECT is_primary_admin FROM users WHERE id=?', [req.session.user.id]);
+        if (!account?.is_primary_admin) return res.sendStatus(403);
+      }
       const imageName = slugify(req.body.name || '');
       if (['categories', 'docs-spaces'].includes(purpose) && !imageName)
         return res.status(400).json({ error: 'Enter the category or space name before uploading its image.' });
@@ -5274,22 +5280,23 @@ app.post(
           .status(400)
           .json({ error: 'No se pudo convertir esta imagen. Prueba con otro archivo PNG, JPG, GIF o WebP.' });
       }
+      const randomImage = purpose === 'wiki-posts' || purpose === 'oauth-logos';
       const alt = String(req.body.alt || '')
           .trim()
           .slice(0, 300),
-        dir = path.resolve(__dirname, 'uploads', ['logo', 'logo-light', 'logo-dark', 'favicon', 'seo_image'].includes(purpose) ? 'site-identity' : purpose);
+        dir = path.resolve(__dirname, 'uploads', ['logo', 'logo-light', 'logo-dark', 'favicon', 'seo_image'].includes(purpose) ? 'site-identity' : randomImage ? 'wiki-posts' : purpose);
       await require('./scripts/media/upload-storage').ensureDirectory(dir);
       const versionedImage = ['logo-light', 'logo-dark', 'favicon'].includes(purpose);
       let filename,
         saved = false;
       for (let attempt = 0; attempt < 5 && !saved; attempt++) {
-        filename = purpose === 'wiki-posts'
+        filename = randomImage
           ? `${crypto.randomBytes(24 + attempt).toString('base64url').replace(/[-_]/g, '')}.png`
           : versionedImage ? `site-${purpose}_${crypto.randomBytes(6).toString('hex')}.png`
           : ['logo', 'seo_image'].includes(purpose) ? `site-${purpose}.png`
           : `${purpose === 'categories' ? 'category' : 'space'}-${imageName}.png`;
         try {
-          await require('./scripts/media/upload-storage').writeImage(dir, filename, optimized, { replace: purpose !== 'wiki-posts' && !versionedImage });
+          await require('./scripts/media/upload-storage').writeImage(dir, filename, optimized, { replace: !randomImage && !versionedImage });
           saved = true;
         } catch (error) {
           if (error.code === 'EEXIST' && attempt < 4) continue;

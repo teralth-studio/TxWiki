@@ -1,0 +1,1 @@
+import{n as e}from"./screens-CsfNT0L2.js";var t=e;export{t as component};

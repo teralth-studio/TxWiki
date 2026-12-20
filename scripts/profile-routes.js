@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const multer = require('multer');
 const sharp = require('sharp');
-const { providers, createSecretStore, validateConnection, providerIdentity, customProvider, oauthSetting, normalizeCustomProvider } = require('./oauth-providers');
+const { providers, createSecretStore, validateConnection, providerIdentity, customProvider, oauthSetting, normalizeCustomProvider, customProviderSlug, providerBrand } = require('./oauth-providers');
 const { binding } = require('./two-factor');
 const { credentialBinding, persistAuthenticatedSession } = require('./session-security');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -65,7 +65,7 @@ function registerProfileRoutes(app, deps) {
   const fingerprint = (connection, config) => digest(JSON.stringify([connection.client_id, connection.secret_ciphertext, connection.redirect_uri, config]));
   const primary = async req => { const account = await user(req); return Boolean(account?.is_primary_admin); };
   app.get('/api/auth/connections', noStore, wrap(async (req, res) => {
-    res.json({ connections: (await catalog()).map(({ provider, name }) => ({ provider, name })) });
+    res.json({ connections: (await catalog()).map(({ provider, name, customConfig }) => ({ provider, name, ...providerBrand(customConfig) })) });
   }));
   app.get('/api/admin/connections', auth, requirePermission('connections.manage'), wrap(async (req, res) => {
     const connections = await catalog();
@@ -82,6 +82,8 @@ function registerProfileRoutes(app, deps) {
       await conn.beginTransaction();
       const [[existing]] = await conn.execute('SELECT client_id,secret_ciphertext FROM oauth_connections WHERE provider=? FOR UPDATE', [provider]);
       if (custom && req.body.create === true && existing) throw fail('That provider slug is already in use.', 409);
+      if (custom && !existing && provider !== 'custom-' + customProviderSlug(config.name))
+        throw fail('The provider slug must be generated from its name.');
       if (existing && req.body.clientId !== existing.client_id && !req.body.clientSecret) throw fail('Enter the Client Secret when changing Client ID.');
       const input = validateConnection({ ...req.body, provider }, baseUrl(req), existing?.secret_ciphertext);
       if (custom && existing) {
@@ -127,7 +129,7 @@ function registerProfileRoutes(app, deps) {
     profile.usernameChangeAvailableAt=usernameChange?Number(usernameChange.changed_at)+30*86400000:null;
     const linked = await query('SELECT provider,display_name AS displayName FROM oauth_identities WHERE user_id=?', [account.id]);
     const configured = await catalog();
-    res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile, timeZones: TIME_ZONES, connections: configured.map(row => ({ provider: row.provider, name: row.name, linked: linked.find(item => item.provider === row.provider) || null })) });
+    res.json({ user: { ...await publicUserView(account), createdAt: account.created_at }, profile, timeZones: TIME_ZONES, connections: configured.map(row => ({ provider: row.provider, name: row.name, ...providerBrand(row.customConfig), linked: linked.find(item => item.provider === row.provider) || null })) });
   }));
   app.put('/api/profile', auth, limiter, wrap(async (req, res) => {
     const username = String(req.body.username || '').trim(), fullName = String(req.body.fullName || '').trim(), language = String(req.body.preferredLanguage || '');

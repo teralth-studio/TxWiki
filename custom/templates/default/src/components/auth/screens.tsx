@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { usePrefs, useT, useViewState } from "@/lib/prefs";
 import { Brand, LangMenu, PasswordField, Spinner, TextField, ThemeToggle } from "@/components/common/ui";
-import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
+import { PROVIDER_NAME, ProviderIcon, type OAuthBrand } from "@/components/common/icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { wikiConfigQuery } from "@/data/live-wiki";
@@ -60,16 +60,16 @@ function Divider() {
 function Providers({ onPick }: { onPick: (id: string) => void }) {
   const t = useT();
   const configured = useQuery({ queryKey: ["login-providers"],
-    queryFn: ({ signal }) => listProviders<{ connections: { provider: string; name: string }[] }>({ signal }), retry: false });
+    queryFn: ({ signal }) => listProviders<{ connections: (OAuthBrand & { provider: string; name: string })[] }>({ signal }), retry: false });
   const providers = configured.data?.connections || [];
   if (!providers.length) return null;
   return (
     <>
       <Divider />
       <div className="grid gap-2">
-        {providers.map(({provider:p,name}) => (
+        {providers.map(({provider:p,name,...brand}) => (
           <Button key={p} type="button" variant="outline" className="justify-center bg-card font-normal" onClick={() => onPick(p)}>
-            <ProviderIcon id={p} className="size-4" />{t("Continuar con {p}", { p: PROVIDER_NAME[p] ?? name })}
+            <ProviderIcon id={p} {...brand} className="size-4" />{t("Continuar con {p}", { p: PROVIDER_NAME[p] ?? name })}
           </Button>
         ))}
       </div>

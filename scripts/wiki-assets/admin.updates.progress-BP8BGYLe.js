@@ -1,1 +1,0 @@
-import{n as e}from"./system-DDdO83h3.js";var t=e;export{t as component};

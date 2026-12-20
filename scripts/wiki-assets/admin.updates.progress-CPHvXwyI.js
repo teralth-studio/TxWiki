@@ -1,0 +1,1 @@
+import{n as e}from"./system-D17biZij.js";var t=e;export{t as component};

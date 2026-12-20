@@ -1,0 +1,1 @@
+import{Jt as e}from"./dropdown-menu--vB_o_Jc.js";import{t}from"./screens-XxOv5k4L.js";var n=e(),r=()=>(0,n.jsx)(t,{view:`support-card`});export{r as component};

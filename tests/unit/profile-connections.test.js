@@ -229,33 +229,39 @@ for (const decodedSettings of [false, true]) test(
     name: 'Example Identity', clientId: 'example-client', clientSecret: 'example-secret',
     authorize: 'https://login.example.test/authorize', token: 'https://login.example.test/token',
     user: 'https://login.example.test/me', scope: 'profile', subjectField: 'id', displayField: 'login',
-    tokenAuth: 'client_secret_basic', create: true,
+    tokenAuth: 'client_secret_basic', create: true, icon: 'shield',
   };
-  assert.equal((await request('/api/admin/connections/custom-example', 'PUT', custom)).status, 200);
+  assert.equal((await request('/api/admin/connections/custom-arbitrary', 'PUT', custom)).status, 400);
+  assert.equal((await request('/api/admin/connections/custom-example-ident', 'PUT', { ...custom, icon: '', logo: 'https://other.test/logo.png' })).status, 400);
+  assert.equal((await request('/api/admin/connections/custom-example-ident', 'PUT', custom)).status, 200);
   const adminCatalog = await request('/api/admin/connections');
   assert.equal(adminCatalog.status, 200);
-  assert.equal((await adminCatalog.json()).connections.find(row => row.provider === 'custom-example').customConfig.name, custom.name);
+  assert.equal((await adminCatalog.json()).connections.find(row => row.provider === 'custom-example-ident').customConfig.name, custom.name);
   const catalog = await (await request('/api/auth/connections')).json();
-  assert.deepEqual(catalog.connections.find(entry => entry.provider === 'custom-example'), { provider: 'custom-example', name: 'Example Identity' });
-  assert.equal((await request('/api/admin/connections/custom-example', 'PUT', custom)).status, 409);
+  assert.deepEqual(catalog.connections.find(entry => entry.provider === 'custom-example-ident'), { provider: 'custom-example-ident', name: 'Example Identity', icon: 'shield' });
+  assert.equal((await request('/api/admin/connections/custom-example-ident', 'PUT', custom)).status, 409);
   revoked.delete('account.connections');
-  const customStart = new URL((await (await request('/api/profile/connections/custom-example/start', 'POST', { password: 'correct' })).json()).url);
+  const customStart = new URL((await (await request('/api/profile/connections/custom-example-ident/start', 'POST', { password: 'correct' })).json()).url);
   assert.equal(customStart.hostname, 'login.example.test');
   assert.equal(customStart.searchParams.get('code_challenge_method'), 'S256');
-  assert.equal(customStart.searchParams.get('redirect_uri'), 'https://wiki.test/auth/oauth/custom-example/callback');
+  assert.equal(customStart.searchParams.get('redirect_uri'), 'https://wiki.test/auth/oauth/custom-example-ident/callback');
   subject = 'custom-alice';
-  assert.equal((await request(`/auth/oauth/custom-example/finish?state=${customStart.searchParams.get('state')}&code=valid-code`)).headers.get('location'), '/settings/connections');
-  assert.equal((await request('/api/admin/connections/custom-example', 'PUT', { ...custom, create: false, subjectField: 'otherId' })).status, 409);
+  assert.equal((await request(`/auth/oauth/custom-example-ident/finish?state=${customStart.searchParams.get('state')}&code=valid-code`)).headers.get('location'), '/settings/connections');
+  assert.equal((await request('/api/admin/connections/custom-example-ident', 'PUT', { ...custom, create: false, subjectField: 'otherId' })).status, 409);
+  const logo = '/media/providerlogo1234.png';
+  assert.equal((await request('/api/admin/connections/custom-example-ident', 'PUT', { ...custom, name: 'Renamed Identity', create: false, icon: '', logo })).status, 200);
+  const updated = await (await request('/api/auth/connections')).json();
+  assert.deepEqual(updated.connections.find(entry => entry.provider === 'custom-example-ident'), { provider: 'custom-example-ident', name: 'Renamed Identity', logo });
   await request('/test/logout', 'POST'); cookie = '';
-  const customLogin = new URL((await (await request('/api/auth/oauth/custom-example/start', 'POST', {})).json()).url);
-  assert.equal((await request(`/auth/oauth/custom-example/finish?state=${customLogin.searchParams.get('state')}&code=valid-code`)).headers.get('location'), '/two-factor');
+  const customLogin = new URL((await (await request('/api/auth/oauth/custom-example-ident/start', 'POST', {})).json()).url);
+  assert.equal((await request(`/auth/oauth/custom-example-ident/finish?state=${customLogin.searchParams.get('state')}&code=valid-code`)).headers.get('location'), '/two-factor');
   await request('/test/session/2', 'POST');
-  assert.equal((await request('/api/admin/connections/custom-example', 'DELETE')).status, 403);
+  assert.equal((await request('/api/admin/connections/custom-example-ident', 'DELETE')).status, 403);
   await request('/test/session/1', 'POST');
-  assert.equal((await request('/api/admin/connections/custom-example', 'DELETE')).status, 200);
+  assert.equal((await request('/api/admin/connections/custom-example-ident', 'DELETE')).status, 200);
   assert.deepEqual(await query('SELECT provider FROM oauth_connections'), [{ provider: 'google' }]);
   assert.deepEqual(await query('SELECT provider FROM oauth_identities'), [{ provider: 'google' }]);
-  assert.deepEqual(await query('SELECT setting_value FROM settings WHERE setting_key=?', ['oauth_custom-example']), []);
+  assert.deepEqual(await query('SELECT setting_value FROM settings WHERE setting_key=?', ['oauth_custom-example-ident']), []);
 
 
 });

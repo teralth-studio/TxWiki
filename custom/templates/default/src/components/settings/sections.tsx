@@ -19,7 +19,7 @@ import { RasterPreviewCanvas } from "@/components/common/raster-preview-canvas";
 import { SITE } from "@/data/site";
 import type { User, Visibility } from "@/data/users";
 import { CopyButton, EmptyState, ErrorState, PasswordDialog, PasswordField, Pill, RoleBadge, Spinner, TextField, UserAvatar } from "@/components/common/ui";
-import { PROVIDER_NAME, ProviderIcon } from "@/components/common/icons";
+import { PROVIDER_NAME, ProviderIcon, type OAuthBrand } from "@/components/common/icons";
 import { Captcha, CodeInput, PasswordRules, passwordValid } from "@/components/auth/screens";
 import { BioEditor } from "@/components/editor/bio-editor";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,7 @@ type AccountData = {
   profile: { fullName?: string; preferredLanguage?: Lang; timeZone?: string; usernameChangeAvailableAt?: number;
     loginNotifications?: boolean; followerNotifications?: boolean; feedPostNotifications?: boolean; feedReplyNotifications?: boolean };
   timeZones: string[];
-  connections: { provider: string; name: string; linked: { displayName: string } | null }[];
+  connections: (OAuthBrand & { provider: string; name: string; linked: { displayName: string } | null })[];
 };
 function useAccountData() {
   return useQuery({ queryKey: ["account-details"], queryFn: ({signal}) => readAccount<AccountData>({signal}), retry: false });
@@ -339,7 +339,7 @@ export function ConnectionsSection() {
             const as=connection.linked?.displayName;
             return (
               <li key={p} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 rounded-md border p-3.5 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-                <span className="flex size-10 items-center justify-center rounded-md border bg-background"><ProviderIcon id={p} className="size-5" /></span>
+                <span className="flex size-10 items-center justify-center rounded-md border bg-background"><ProviderIcon id={p} logo={connection.logo ?? ""} icon={connection.icon ?? ""} className="size-5" /></span>
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-2 font-medium">{connection.name}{as ? <Pill tone="success"><Check className="size-3" aria-hidden />{t("Conectado")}</Pill> : <Pill>{t("Disponible")}</Pill>}</p>
                   <p className="text-sm text-muted-foreground">{as ? <>{t("Conectado como")} <strong className="break-all text-foreground">{as}</strong></> : t("Sin vincular")}</p>

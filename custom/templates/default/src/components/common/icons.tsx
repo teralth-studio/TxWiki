@@ -1,11 +1,11 @@
 import {
-  Activity, AlertTriangle, Archive, Blocks, BookOpen, Braces, Download, FileText, Folder, Home, Info, KeyRound,
+  Activity, AlertTriangle, Archive, Blocks, BookOpen, Braces, Download, FileText, Folder, Globe, Home, Info, KeyRound,
   Layers, Link as LinkIcon, MessageSquare, PenLine, RefreshCw, Search, Shield, SlidersHorizontal, type LucideIcon,
 } from "lucide-react";
 import type { SVGProps } from "react";
 
 const MAP: Record<string, LucideIcon> = {
-  book: BookOpen, download: Download, sliders: SlidersHorizontal, layers: Layers, search: Search,
+  book: BookOpen, globe: Globe, download: Download, sliders: SlidersHorizontal, layers: Layers, search: Search,
   shield: Shield, archive: Archive, refresh: RefreshCw, home: Home, blocks: Blocks, pen: PenLine,
   message: MessageSquare, file: FileText, braces: Braces, key: KeyRound, alert: AlertTriangle,
   info: Info, activity: Activity, link: LinkIcon, "fa-link": LinkIcon, "fa-folder": Folder, "fa-file-lines": FileText, "fa-book": BookOpen,
@@ -37,9 +37,14 @@ export const DiscordIcon = (p: P) => (
     <path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 2.9l-.6 1.2a18.3 18.3 0 0 0-5.5 0l-.6-1.2A19.7 19.7 0 0 0 3.7 4.4 20.3 20.3 0 0 0 .2 18.1a19.9 19.9 0 0 0 6 3l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.1 0l.5.4a12.9 12.9 0 0 1-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3 20.2 20.2 0 0 0-3.6-13.7ZM8.1 15.4c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm7.8 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Z" />
   </svg>
 );
-export function ProviderIcon({ id, className }: { id: string; className?: string }) {
+export type OAuthBrand = { logo?: string; icon?: string };
+
+export function ProviderIcon({ id, className, logo, icon }: OAuthBrand & { id: string; className?: string }) {
   if (id === "google") return <GoogleIcon className={className} />;
   if (id === "discord") return <DiscordIcon className={className} />;
-  return <GitHubIcon className={className} />;
+  if (id === "github") return <GitHubIcon className={className} />;
+  if (logo) return <img src={logo} alt="" className={`object-contain ${className ?? ""}`} />;
+  const Icon = icon && Object.hasOwn(MAP, icon) ? MAP[icon] ?? Globe : Globe;
+  return <Icon className={className} aria-hidden />;
 }
 export const PROVIDER_NAME: Record<string, string> = { google: "Google", discord: "Discord", github: "GitHub" };

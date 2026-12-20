@@ -8,6 +8,15 @@ const { targetUrl, resolvePublic } = require('./editor-link-checker');
 const https = require('node:https');
 const customProvider = value => /^custom-[a-z0-9][a-z0-9-]{0,12}$/.test(value);
 const oauthSetting = provider => 'oauth_' + provider;
+const customProviderSlug = name => name.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-/, '').slice(0, 13).replace(/-$/, '');
+const customIcons = new Set(['globe', 'shield', 'key', 'book', 'blocks', 'home']);
+const logoPath = /^\/media\/[A-Za-z0-9]{16,40}\.png$/;
+function providerBrand(config) {
+  if (typeof config?.logo === 'string' && logoPath.test(config.logo)) return { logo: config.logo };
+  if (customIcons.has(config?.icon)) return { icon: config.icon };
+  return {};
+}
 function normalizeCustomProvider(body) {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   const scope = typeof body.scope === 'string' ? body.scope.trim() : '';
@@ -17,13 +26,16 @@ function normalizeCustomProvider(body) {
       [subjectField, displayField].some(field => !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(field)) ||
       !['client_secret_basic', 'client_secret_post'].includes(body.tokenAuth))
     throw Object.assign(new Error('Check the provider name, scopes, identity fields and token authentication.'), { status: 400 });
+  const brand = providerBrand(body);
+  if ((body.logo && !brand.logo) || (body.icon && !brand.icon) || (body.logo && body.icon))
+    throw Object.assign(new Error('Choose a valid logo or icon for the provider.'), { status: 400 });
   try {
     const [authorize, token, user] = ['authorize', 'token', 'user'].map(field => {
       const url = targetUrl(body[field]);
       if (url.protocol !== 'https:' || url.port || url.hash) throw new Error();
       return url.href;
     });
-    return { name, scope, subjectField, displayField, authorize, token, user, tokenAuth: body.tokenAuth, pkce: true };
+    return { name, scope, subjectField, displayField, authorize, token, user, tokenAuth: body.tokenAuth, pkce: true, ...brand };
   } catch { throw Object.assign(new Error('Enter public HTTPS URLs for authorization, token and user information.'), { status: 400 }); }
 }
 async function requestCustomJson(value, options) {
@@ -120,4 +132,4 @@ async function providerIdentity(provider, connection, code, verifier, secret, fe
   const account = custom ? Object.hasOwn(identity, config.displayField) && identity[config.displayField] : provider === 'google' ? identity.email : provider === 'discord' ? identity.username : identity.login;
   return { subject, displayName: String(account || identity.name || identity.global_name || rawIdentifier).slice(0, 255) };
 }
-module.exports = { providers, createSecretStore, validateConnection, providerIdentity, customProvider, oauthSetting, normalizeCustomProvider };
+module.exports = { providers, createSecretStore, validateConnection, providerIdentity, customProvider, oauthSetting, normalizeCustomProvider, customProviderSlug, providerBrand };
