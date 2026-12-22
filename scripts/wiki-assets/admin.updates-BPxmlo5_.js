@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-Bhh1vgom.js";import{i as t}from"./settings-BxSzDpH8.js";import{t as n}from"./screens-C14ercir.js";import{V as r}from"./index-rkLeTnBg.js";var i=e();function a(){let{pathname:e}=t();return e.endsWith(`/progress`)?(0,i.jsx)(r,{}):(0,i.jsx)(n,{view:`updates`})}export{a as component};

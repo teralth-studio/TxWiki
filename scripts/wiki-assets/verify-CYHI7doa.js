@@ -1,0 +1,1 @@
+import{l as e}from"./screens-qBfgDM_D.js";var t=e;export{t as component};

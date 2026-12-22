@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import katex from "katex";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AlertTriangle, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useOptionalPrefs, useT } from "@/lib/prefs";
@@ -108,14 +107,18 @@ export function Diagram({engine,state,source}:{engine:"Mermaid"|"PlantUML";state
   </figure>;
 }
 
+const Formula = lazy(() => import("./math-renderer"));
+
 export function MathInline({ tex }: { tex: string }) {
-  return <span dangerouslySetInnerHTML={{ __html: katex.renderToString(tex, { throwOnError: false, trust: false }) }} />;
+  return <Suspense fallback={<span>{tex}</span>}><Formula tex={tex} /></Suspense>;
 }
 export function MathBlock({ tex, align = "center" }: { tex: string; align?: "center" | "left" }) {
   const t = useT();
   return (
     <div className="flex items-center gap-3 rounded-md border bg-card px-4 py-3">
-      <div className={cn("tx-scroll-x min-w-0 flex-1", align === "center" ? "text-center" : "text-left [&_.katex-display>.katex]:text-left")} dangerouslySetInnerHTML={{ __html: katex.renderToString(tex, { throwOnError: false, displayMode: true }) }} />
+      <div className={cn("tx-scroll-x min-w-0 flex-1", align === "center" ? "text-center" : "text-left [&_.katex-display>.katex]:text-left")}>
+        <Suspense fallback={<span>{tex}</span>}><Formula tex={tex} display /></Suspense>
+      </div>
       <CopyButton text={tex} label={t("Copiar fórmula")} />
     </div>
   );

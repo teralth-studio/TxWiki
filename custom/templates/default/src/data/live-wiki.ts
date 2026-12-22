@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { readConfig, readWiki } from "@wiki-client/endpoints";
+import { readConfig, readWiki, readWikiNavigation } from "@wiki-client/endpoints";
 import { usePrefs } from "@/lib/prefs";
 import type { Language } from "@/lib/i18n";
 import type { Page, Space, TreeNode } from "./wiki";
@@ -12,9 +12,9 @@ type PageRow = {
   updated_at?: string; updated_by?: number; updated_by_name?: string;
 };
 type CategoryRow = { id: number; parent_id?: number; names: Localized; icon?: string; is_open?:number };
-export type WikiResult = {
-  pages?: PageRow[]; categories?: CategoryRow[]; page?: PageRow | null; homePageSlug?: string;
-  reactions?: { mood: string; count: number }[]; myReaction?: string | null;
+type WikiNavigation = { pages?: PageRow[]; categories?: CategoryRow[]; homePageSlug?: string | null };
+export type WikiResult = WikiNavigation & {
+  page?: PageRow | null; reactions?: { mood: string; count: number }[]; myReaction?: string | null;
 };
 export type SiteLink = { url: string; titles?: Localized; icon?: string; id?: string; kind?: string; type?: string };
 export type SiteSupport = { enabled?: boolean; background?: string; backgroundEnd?: string; buttonBackground?:string; buttonBackgroundEnd?:string; translations?: Record<string,{title:string;description:string;button:string}> };
@@ -44,7 +44,7 @@ export const wikiConfigQuery = {
 };
 export const localize = (text: Localized | undefined, lang: string) =>
   text?.[lang] || text?.[lang.split("-")[0] ?? lang] || text?.["en"] || Object.values(text || {})[0] || "";
-export const wikiPath = (space: string, slug?: string, home?: string) =>
+export const wikiPath = (space: string, slug?: string, home?: string | null) =>
   [space === "main" ? "" : space, slug === home ? "" : slug].filter(Boolean).map(part => encodeURIComponent(part!)).join("/");
 export const moods = ["happy", "neutral", "sad"] as const;
 export function getCounts(reactions: WikiResult["reactions"]): Page["reactions"] {
@@ -66,14 +66,33 @@ export function useLivePage(space: string, slug?: string, navigation = false, en
     enabled, retry: false,
   });
 }
-export function wikiTree(space: string, data: WikiResult, lang: string) {
-  const pages = (data.pages ?? []).filter(page => page.publication_status !== "draft");
-  const categories = data.categories || [];
+export function useWikiNavigation(space: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["wiki-navigation", space],
+    queryFn: ({ signal }) => readWikiNavigation<WikiNavigation>({ space, signal }),
+    enabled, staleTime: 60_000, retry: false,
+  });
+}
+
+function byParent<T>(items: T[], parentOf: (item: T) => number | undefined) {
+  const groups = new Map<number, T[]>();
+  for (const item of items) {
+    const parent = Number(parentOf(item)) || 0;
+    const siblings = groups.get(parent);
+    if (siblings) siblings.push(item);
+    else groups.set(parent, [item]);
+  }
+  return groups;
+}
+
+export function wikiTree(space: string, data: WikiNavigation, lang: string) {
+  const pages = byParent((data.pages ?? []).filter(page => page.publication_status !== "draft"), page => page.category_id);
+  const categories = byParent(data.categories ?? [], category => category.parent_id);
   function branch(parent: number, visited: ReadonlySet<number>): TreeNode[] {
-    const leaves = pages.filter(page => (Number(page.category_id) || 0) === parent).map<TreeNode>(page => ({
+    const leaves = (pages.get(parent) || []).map<TreeNode>(page => ({
       title: localize(page.titles, lang) || page.slug, ...(page.icon ? { icon: page.icon } : {}), path: wikiPath(space, page.slug, data.homePageSlug),
     }));
-    const children = categories.filter(category => (Number(category.parent_id) || 0) === parent && !visited.has(category.id));
+    const children = (categories.get(parent) || []).filter(category => !visited.has(category.id));
     return [...leaves, ...children.map(category => ({
       title: localize(category.names, lang), expanded:Number(category.is_open) === 1,
       ...(category.icon?.startsWith("/media/")?{logo:category.icon}:category.icon?{icon:category.icon}:{}),

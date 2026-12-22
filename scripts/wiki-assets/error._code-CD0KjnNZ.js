@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-Bhh1vgom.js";import{h as t,s as n}from"./index-rkLeTnBg.js";var r=e();function i(){let{code:e}=n.useParams();return(0,r.jsx)(t,{code:e})}export{i as component};

@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-Bhh1vgom.js";import{h as t}from"./index-rkLeTnBg.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`maintenance`});export{r as component};

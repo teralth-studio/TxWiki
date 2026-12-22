@@ -64,7 +64,7 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
     const context = { app, pool, query, auth, requirePermission, activeSpace, publicationInput, publicPage, safePageContent, activeDatabaseType: 'sqlite', json: parse, clean: cleanContent, languageKeys: async()=>['en'], validLanguageCode: value => value === 'en', slugify: value => value, capturePageRevision, hash: value => crypto.createHash('sha256').update(value).digest('hex'), crypto, backupTimeZone: 'UTC', process: { env: { SESSION_SECRET: 'test-only' } }, console };
     context.siteStatistics = createStatistics({ query, timeZone: () => 'UTC', secret: 'test' });
     context.recordStatistic = () => {};
-    const publicStart = source.indexOf("app.get('/api/pages', async") , publicEnd = source.indexOf("app.post('/api/pages/:id/reactions'", publicStart);
+    const publicStart = source.indexOf('async function publicWikiNavigation(') , publicEnd = source.indexOf("app.post('/api/pages/:id/reactions'", publicStart);
     vm.runInNewContext(source.slice(publicStart, publicEnd), context);
     const saveStart = source.indexOf("app.put('/api/admin/pages/:slug'"), saveEnd = source.indexOf('\napp.get(', saveStart);
     context.editorContent = require('../../scripts/editor-content');
@@ -76,6 +76,19 @@ test('drafts remain private, WIP content is redacted, tags search stays in its s
     const request = async (url, options) => { const response = await fetch(origin+url,options); return { status: response.status, body: await response.json() }; };
     const listing = await request('/api/pages');
     assert.equal(listing.status, 200, JSON.stringify(listing.body)); assert.deepEqual(listing.body.pages.map(page => page.slug).sort(), ['guide','wip']);
+    const menu = await request('/api/pages?view=navigation');
+    assert.equal(menu.status, 200);
+    assert.deepEqual(menu.body.pages.map(page => page.slug).sort(), ['guide', 'wip']);
+    assert.equal(Object.hasOwn(menu.body, 'page'), false);
+    assert.ok(menu.body.pages.every(page => !Object.hasOwn(page, 'content') && !Object.hasOwn(page, 'tags')));
+    const article = await request('/api/pages?view=page&slug=guide');
+    assert.equal(article.status, 200);
+    assert.match(article.body.page.content.en, /Visible searchable body/);
+    assert.equal(Object.hasOwn(article.body, 'pages'), false);
+    assert.equal(Object.hasOwn(article.body, 'categories'), false);
+    const otherSpace = { headers: { 'X-Wiki-Space': 'other' } };
+    assert.deepEqual((await request('/api/pages?view=navigation', otherSpace)).body.pages.map(page => page.slug), ['other']);
+    assert.equal((await request('/api/pages?view=page&slug=guide', otherSpace)).body.page, null);
     assert.equal((await request('/api/pages/draft')).status, 404);
     assert.equal((await request('/api/pages/draft', { headers: { 'X-Test-Editor': 'yes' } })).status, 404);
     const requestedDraft = await request('/api/pages?slug=draft', { headers: { 'X-Test-Editor': 'yes' } });

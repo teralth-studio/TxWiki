@@ -45,7 +45,7 @@ export function ListScreen({view}:{view:View}) {
     setBusy(true);setError("");
     try {
       await operation();
-      await Promise.all([cache.invalidateQueries({queryKey:["admin-list",view]}),cache.invalidateQueries({queryKey:["wiki-config"]}),cache.invalidateQueries({queryKey:["admin-config"]}),cache.invalidateQueries({queryKey:["wiki-page"]})]);
+      await Promise.all([cache.invalidateQueries({queryKey:["admin-list",view]}),cache.invalidateQueries({queryKey:["wiki-config"]}),cache.invalidateQueries({queryKey:["admin-config"]}),cache.invalidateQueries({queryKey:["wiki-page"]}),cache.invalidateQueries({queryKey:["wiki-navigation"]})]);
       finished?.();toast.success(t("Cambios guardados"));
     } catch(reason) {setError(reason instanceof Error?reason.message:String(reason));}
     finally{setBusy(false);}

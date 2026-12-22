@@ -65,7 +65,7 @@ function normalizeHeaderLink(input, languages, { internalNotes = false, previous
   };
 }
 
-function normalizeHeaderLinks(value, languages, { metadataOnly = false, internalNotes = false } = {}) {
+function normalizeHeaderLinks(value, languages, { metadataOnly = false, internalNotes = false, contentId } = {}) {
   if (!Array.isArray(value) || value.length > HEADER_LINK_LIMIT)
     throw Object.assign(new Error('No se pueden crear más de 5 enlaces.'), { status: 400 });
   const ids = new Set();
@@ -78,7 +78,7 @@ function normalizeHeaderLinks(value, languages, { metadataOnly = false, internal
     const normalized = normalizeHeaderLink({
       ...link,
       titles: Object.keys(titles).length ? titles : { en: Object.values(link.titles || {})[0] || 'Navigation' },
-      ...(link.type === 'page' ? { content: metadataOnly ? {} : activeFields(link.content) } : {}),
+      ...(link.type === 'page' ? { content: metadataOnly || (contentId !== undefined && contentId !== link.id) ? {} : activeFields(link.content) } : {}),
     }, languages, { internalNotes });
     if (normalized.type === 'page') normalized.url = '/navigation/' + link.id;
     return { id: link.id, ...normalized };

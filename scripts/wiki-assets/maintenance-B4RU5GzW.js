@@ -1,1 +1,0 @@
-import{Jt as e}from"./dropdown-menu--vB_o_Jc.js";import{h as t}from"./index-BTVpfkLN.js";var n=e(),r=()=>(0,n.jsx)(t,{code:`maintenance`});export{r as component};

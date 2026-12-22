@@ -1,0 +1,1 @@
+import{n as e}from"./system-DPF_POKr.js";var t=e;export{t as component};

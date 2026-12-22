@@ -30,7 +30,7 @@ function useWrite() {
     setBusy(true);setError("");
     try {
       await operation();
-      await Promise.all(["admin-catalog","admin-config","wiki-config","admin-list"].map(key=>cache.invalidateQueries({queryKey:[key]})));
+      await Promise.all(["admin-catalog","admin-config","wiki-config","admin-list","wiki-navigation","wiki-page"].map(key=>cache.invalidateQueries({queryKey:[key]})));
       onSuccess?.();toast.success(t("Cambios guardados"));
     } catch (reason) {setError(reason instanceof Error?reason.message:String(reason));}
     finally {setBusy(false);}

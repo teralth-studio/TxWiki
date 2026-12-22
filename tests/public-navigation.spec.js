@@ -273,3 +273,47 @@ test('previous and next follow the sidebar order across categories', async ({ pa
   await previous.click();
   await expect(page).toHaveURL(fixture.origin + '/handbook/advanced');
 });
+
+test('articles load independently and reuse the same space navigation', async ({ page }) => {
+  let finishNavigation;
+  const navigationReady = new Promise(resolve => { finishNavigation = resolve; });
+  const requestedPages = [];
+  let navigationRequests = 0;
+
+  await page.route(/\/api\/pages(?:\?.*)?$/, async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('view') === 'navigation') {
+      navigationRequests++;
+      await navigationReady;
+      return route.fulfill({ json: { categories, pages, homePageSlug: 'intro' } });
+    }
+    expect(params.get('view')).toBe('page');
+    const slug = params.get('slug');
+    requestedPages.push(slug);
+    return route.fulfill({ json: {
+      homePageSlug: 'intro',
+      page: slug === 'quick'
+        ? { ...pages[1], content: { en: '<h1>Quick start</h1><div data-math="block">x^2</div>' } }
+        : pages[0],
+    } });
+  });
+
+  const assets = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/wiki-assets/')) assets.push(request.url());
+  });
+  try {
+    await page.goto(fixture.origin);
+    await expect(page.getByRole('article')).toContainText('Existing documentation stays intact.');
+    expect(requestedPages).toEqual([null]);
+    expect(assets.some(url => /katex|math-renderer/i.test(url))).toBe(false);
+  } finally {
+    finishNavigation();
+  }
+
+  await navigation(page).getByRole('link', { name: 'Quick start', exact: true }).click();
+  await expect(page.getByRole('article')).toContainText('Quick start');
+  await expect(page.getByRole('article').locator('.katex')).toBeVisible();
+  expect(requestedPages).toEqual([null, 'quick']);
+  expect(navigationRequests).toBe(1);
+});

@@ -149,6 +149,7 @@ function Fields({ owner, route, space, lang, languages, page, categories }: { ow
         cache.invalidateQueries({ queryKey: ["admin-list", "pages", space] }),
         cache.invalidateQueries({ queryKey: ["admin-page", space, target] }),
         cache.invalidateQueries({ queryKey: ["wiki-page"] }),
+        cache.invalidateQueries({ queryKey: ["wiki-navigation", space] }),
       ]);
       toast.success(t(draft ? "Borrador guardado" : "Cambios guardados"));
     } catch (reason) {

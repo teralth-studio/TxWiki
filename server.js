@@ -2776,10 +2776,34 @@ app.get('/api/admin/statistics', auth, requirePermission('admin.view'), async (r
     res.set('Cache-Control', 'private, no-store').json(report);
   } catch (error) { next(error); }
 });
+async function publicWikiNavigation(space, compact) {
+  const columns = compact ? 'id,slug,icon,titles,category_id' :
+    'id,slug,icon,page_type,redirect_url,titles,category_id,sort_order,tags,is_wip';
+  const [pages, categories, spaces] = await Promise.all([
+    query(
+      "SELECT " + columns + " FROM pages WHERE space_slug=? AND publication_status='published' ORDER BY category_id,sort_order,slug",
+      [space],
+    ),
+    query('SELECT id,parent_id,icon,names,sort_order,is_open FROM categories WHERE space_slug=? ORDER BY sort_order,id', [space]),
+    query('SELECT home_page_slug FROM spaces WHERE slug=?', [space]),
+  ]);
+  return {
+    pages: pages.map(page => ({
+      ...page, titles: json(page.titles), ...(compact ? {} : { tags: json(page.tags) || [] }),
+    })),
+    categories: categories.map(category => ({ ...category, names: json(category.names) })),
+    homePageSlug: spaces[0]?.home_page_slug || null,
+  };
+}
+
 app.get('/api/pages', async (req, res, next) => {
   try {
-    const space = activeSpace(req),
-      userId = req.session.user ? Number(req.session.user.id) : 0,
+    const space = activeSpace(req);
+    const view = req.query.view;
+    res.set('Cache-Control', 'private, no-store');
+    if (view === 'navigation') return res.json(await publicWikiNavigation(space, true));
+
+    const userId = req.session.user ? Number(req.session.user.id) : 0,
       ipHash = userId ? '' : hash(req.ip + ':' + process.env.SESSION_SECRET),
       requestedSlug = String(req.query.slug || '').trim(),
       pageColumns =
@@ -2789,23 +2813,16 @@ app.get('/api/pages', async (req, res, next) => {
       : req.session.user?.id
         ? `user:${req.session.user.id}`
         : `ip:${req.ip}`;
-    const selectedPageSql = requestedSlug
-      ? `SELECT ${pageColumns} FROM pages p LEFT JOIN users u ON u.id=p.updated_by LEFT JOIN user_profiles up ON up.user_id=p.updated_by WHERE p.space_slug=? AND p.publication_status='published' AND p.slug=? LIMIT 1`
-      : `SELECT ${pageColumns} FROM pages p LEFT JOIN users u ON u.id=p.updated_by LEFT JOIN user_profiles up ON up.user_id=p.updated_by LEFT JOIN spaces s ON s.slug=p.space_slug WHERE p.space_slug=? AND p.publication_status='published' ORDER BY (p.slug=s.home_page_slug) DESC,p.sort_order,p.slug LIMIT 1`;
+    const pageOrder = requestedSlug ? 'AND p.slug=?' : 'ORDER BY (p.slug=s.home_page_slug) DESC,p.sort_order,p.slug';
     const selectedParams = requestedSlug ? [space, slugify(requestedSlug)] : [space];
-    const [pages, categories, spaces, selectedRows] = await Promise.all([
-      query(
-        "SELECT id,slug,icon,page_type,redirect_url,titles,category_id,sort_order,tags,is_wip FROM pages WHERE space_slug=? AND publication_status='published' ORDER BY category_id,sort_order,slug",
-        [space],
-      ),
-      query(
-        'SELECT id,parent_id,icon,names,sort_order,is_open FROM categories WHERE space_slug=? ORDER BY sort_order,id',
-        [space],
-      ),
-      query('SELECT home_page_slug FROM spaces WHERE slug=?', [space]),
-      query(selectedPageSql, selectedParams),
+    const [selectedRows, navigation] = await Promise.all([
+      query(`SELECT ${pageColumns},s.home_page_slug FROM pages p LEFT JOIN users u ON u.id=p.updated_by
+        LEFT JOIN user_profiles up ON up.user_id=p.updated_by LEFT JOIN spaces s ON s.slug=p.space_slug
+        WHERE p.space_slug=? AND p.publication_status='published' ${pageOrder} LIMIT 1`, selectedParams),
+      view === 'page' ? null : publicWikiNavigation(space, false),
     ]);
-    const selected = await publicPage(selectedRows[0], query, safePageContent);
+    const { home_page_slug: homePageSlug, ...row } = selectedRows[0] || {};
+    const selected = await publicPage(selectedRows.length ? row : null, query, safePageContent);
     if (selected?.id && selected.page_type === 'content') {
       res.once('finish', () => {
         if (res.statusCode === 200) recordStatistic(() => siteStatistics.viewed(selected.id, userId, viewer));
@@ -2826,14 +2843,9 @@ app.get('/api/pages', async (req, res, next) => {
       reactions = counts.map((row) => ({ mood: row.mood, count: Number(row.count) }));
       myReaction = ownRows[0]?.mood || null;
     }
-    res.set('Cache-Control', 'private, no-store');
     res.json({
-      pages: pages.map((page) => ({ ...page, titles: json(page.titles), tags: json(page.tags) || [] })),
-      categories: categories.map((category) => ({ ...category, names: json(category.names) })),
-      homePageSlug: spaces[0]?.home_page_slug || null,
-      page: selected
-        ? selected
-        : null,
+      ...(navigation || { homePageSlug: homePageSlug || null }),
+      page: selected,
       reactions,
       myReaction,
     });
@@ -3539,7 +3551,7 @@ app.get('/api/navigation/:id', async (req, res, next) => {
   try {
     if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.sendStatus(404);
     const [row] = await query("SELECT setting_value FROM settings WHERE setting_key='header_links'");
-    const link = normalizeHeaderLinks(row ? json(row.setting_value) : [], await activeHeaderLanguages())
+    const link = normalizeHeaderLinks(row ? json(row.setting_value) : [], await activeHeaderLanguages(), { contentId: req.params.id })
       .find(item => item.id === req.params.id && item.type === 'page');
     if (!link) return res.sendStatus(404);
     res.json({ page: { titles: link.titles, slug: link.id, content: link.content }, pages: [], categories: [] });

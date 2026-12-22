@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-Bhh1vgom.js";import{t}from"./screens-C14ercir.js";var n=e(),r=()=>(0,n.jsx)(t,{view:`support-card`});export{r as component};

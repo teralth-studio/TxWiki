@@ -6,7 +6,6 @@
 @source "../src";
 @source "../../../panel_templates/default/components";
 @import "tw-animate-css";
-@import "katex/dist/katex.min.css";
 @import "@fontsource/ibm-plex-sans/latin-400.css";
 @import "@fontsource/ibm-plex-sans/latin-500.css";
 @import "@fontsource/ibm-plex-sans/latin-600.css";

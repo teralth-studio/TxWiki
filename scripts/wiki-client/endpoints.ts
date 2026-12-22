@@ -159,7 +159,11 @@ export function listProviders<T>(options?: RequestOptions) {
 export function readWiki<T>(navigation: boolean, slug: string | null | undefined, options?: RequestOptions) {
   return api<T>(navigation
       ? "/api/navigation/" + encodeURIComponent(slug || "")
-      : "/api/pages" + (slug ? "?slug=" + encodeURIComponent(slug) : ""), options);
+      : "/api/pages?view=page" + (slug ? "&slug=" + encodeURIComponent(slug) : ""), options);
+}
+
+export function readWikiNavigation<T>(options?: RequestOptions) {
+  return api<T>("/api/pages?view=navigation", options);
 }
 
 export function signOut<T>(options?: RequestOptions) {
