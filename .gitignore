@@ -108,5 +108,6 @@ LOV_EXTR.md
 admin_panel/
 disenio_admin/
 
-graphify-out/
+# Local Graphify reports, graphs, and cache
+/graphify-out/
 
