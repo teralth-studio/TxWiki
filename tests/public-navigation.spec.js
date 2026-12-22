@@ -311,6 +311,9 @@ test('articles load independently and reuse the same space navigation', async ({
     finishNavigation();
   }
 
+  if (page.viewportSize().width < 1024) {
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  }
   await navigation(page).getByRole('link', { name: 'Quick start', exact: true }).click();
   await expect(page.getByRole('article')).toContainText('Quick start');
   await expect(page.getByRole('article').locator('.katex')).toBeVisible();

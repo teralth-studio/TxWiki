@@ -80,7 +80,12 @@ test('uses an installed external theme from the server and keeps the built-in de
     theme: { slug: active, version: '2', stylesheet: `/theme-assets/${active}/theme.css`, values: { 'primary-color': '#123456' } },
   } }));
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }));
-  await page.route('**/api/pages', route => route.fulfill({ json: { pages: [], categories: [] } }));
+  await page.route(/\/api\/pages\?view=(page|navigation)$/, route => {
+    const view = new URL(route.request().url()).searchParams.get('view');
+    return route.fulfill({ json: view === 'page'
+      ? { page: null, homePageSlug: null }
+      : { pages: [], categories: [], homePageSlug: null } });
+  });
   await page.route('**/theme-assets/**', route => route.fulfill({
     contentType: 'text/css', body: 'body { --external-theme-color: var(--theme-setting-primary-color); }',
   }));
@@ -102,7 +107,12 @@ test('shows the default support card before configuration and respects the saved
     spaces: [{ slug: 'main', name: 'Docs' }], languages: ['en'],
   } }));
   await page.route('**/api/auth/me', route => route.fulfill({ json: { user: null } }));
-  await page.route('**/api/pages', route => route.fulfill({ json: { pages: [], categories: [] } }));
+  await page.route(/\/api\/pages\?view=(page|navigation)$/, route => {
+    const view = new URL(route.request().url()).searchParams.get('view');
+    return route.fulfill({ json: view === 'page'
+      ? { page: null, homePageSlug: null }
+      : { pages: [], categories: [], homePageSlug: null } });
+  });
   await page.goto(origin);
   const card = page.getByRole('region', { name: 'Need help?' });
   await expect(card).toBeVisible();

@@ -32,7 +32,14 @@ test.beforeEach(async({page})=>{
     else if(endpoint==='/api/admin/settings/wip')data={languages:['en','es'],wipContent:{en:'<h1>Under maintenance</h1>'}};
     else if(endpoint==='/api/admin/pages/preview')data={html:sanitizePagePreview(request.postDataJSON().html)};
     else if(endpoint==='/api/config')data={site:{name:'Teralth Wiki',supportUrl:'https://support.example.test/',wipContent:{en:'<h1>Under maintenance</h1>'}},spaces:[{slug:'main',name:'Documentation'}],languages:['en','es'],captcha:{enabled:false},headerLinks:[{url:'https://example.test',titles:{en:'Website'},external:true}]};
-    else if(endpoint==='/api/pages'||endpoint==='/api/admin/pages')data={pages:endpoint==='/api/pages'?pages.filter(p=>p.publication_status!=='draft'):pages,categories:[],homePageSlug:'home',page:pages[0],reactions:[]};
+    else if(endpoint==='/api/pages'){
+      if(url.searchParams.get('view')==='navigation') data={pages:pages.filter(p=>p.publication_status!=='draft').map(({id,slug,titles})=>({id,slug,titles})),categories:[],homePageSlug:'home'};
+      else {
+        const slug=url.searchParams.get('slug')||'home';
+        data={homePageSlug:'home',page:pages.find(p=>p.slug===slug&&p.publication_status!=='draft')||null,reactions:[]};
+      }
+    }
+    else if(endpoint==='/api/admin/pages')data={pages,categories:[],homePageSlug:'home'};
     else if(endpoint.startsWith('/api/admin/pages/')&&request.method()==='PUT'){const value=request.postDataJSON(),slug=endpoint.split('/').at(-1),p={id:pages.length+1,slug,titles:value.titles,content:value.content,tags:value.tags,is_wip:value.isWip?1:0,page_type:value.pageType,publication_status:value.publicationStatus};const index=pages.findIndex(p=>p.slug===slug);if(index>=0)pages[index]={...p,id:pages[index].id};else pages.push(p);data={ok:true,slug,space:'main'};}
     else if(endpoint.startsWith('/api/pages/')||endpoint.startsWith('/api/admin/pages/')){const p=pages.find(p=>p.slug===endpoint.split('/').at(-1));data={page:p,reactions:[]};}
     else if(endpoint==='/api/search'){const q=url.searchParams.get('q')||'',tag=url.searchParams.get('tag')||'';data={tags:['Guide','API'],results:pages.filter(p=>p.publication_status!=='draft'&&(!tag||p.tags.includes(tag))&&JSON.stringify(p).toLowerCase().includes(q.toLowerCase())).map(p=>({slug:p.slug,title:p.titles.en,excerpt:'Public documentation.'}))};}
@@ -197,11 +204,11 @@ test('a custom navigation page exposes the full editor and saves components', as
   await expect(page.getByText('Changes saved', { exact: true })).toBeVisible();
 });
 test('WIP articles display maintenance content and hide article reactions',async({page})=>{
-  await page.route('**/api/pages',route=>route.fulfill({json:{pages:[{id:1,slug:'home',titles:{en:'Home'}}],categories:[],homePageSlug:'home',page:{id:1,slug:'home',titles:{en:'Home'},content:{en:'<h1>Under maintenance</h1>'},is_wip:1,tags:[]},reactions:[]}}));
+  await page.route(/\/api\/pages\?view=page$/,route=>route.fulfill({json:{homePageSlug:'home',page:{id:1,slug:'home',titles:{en:'Home'},content:{en:'<h1>Under maintenance</h1>'},is_wip:1,tags:[]},reactions:[]}}));
   await page.goto(origin);await expect(page.getByRole('article').getByRole('heading', { name: 'Under maintenance' })).toBeVisible();await expect(page.getByRole('region', { name: 'Was this page helpful?' })).toHaveCount(0);
 });
 test('tags remain available on an article without headings or editing metadata',async({page})=>{
-  await page.route('**/api/pages',route=>route.fulfill({json:{pages:[{id:1,slug:'home',titles:{en:'Home'}}],categories:[],homePageSlug:'home',page:{id:1,slug:'home',titles:{en:'Home'},content:{en:'<p>A plain article.</p>'},tags:['Guide']},reactions:[]}}));
+  await page.route(/\/api\/pages\?view=page$/,route=>route.fulfill({json:{homePageSlug:'home',page:{id:1,slug:'home',titles:{en:'Home'},content:{en:'<p>A plain article.</p>'},tags:['Guide']},reactions:[]}}));
   await page.goto(origin);await expect(page.getByTestId('wiki-outline-scroll').getByRole('button', { name: /Guide/ })).toBeVisible();
 });
 test('search controls follow the selected interface language',async({page})=>{await page.addInitScript(()=>localStorage.setItem('txwiki.lang','es'));await page.goto(origin);await expect(page.getByRole('article')).toBeVisible();await page.keyboard.press('Control+k');await expect(page.getByRole('dialog',{name:'Buscar en la documentación'})).toBeVisible();await page.getByRole('dialog').getByRole('combobox').press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);});
